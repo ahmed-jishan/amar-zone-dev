@@ -1,6 +1,6 @@
 {
   "name": "amar-zone",
-  "version": "1.1.0",
+  "version": "1.2.1",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/patch-google-auth-drive-scope.cjs",
@@ -16,6 +16,7 @@
     "test": "node --require ./tests/register.cjs --test --test-concurrency=2 \"tests/*.test.cjs\"",
     "typecheck": "tsc --noEmit --incremental false",
     "test:browser": "node scripts/smoke-browser.cjs",
+    "test:postroom": "node scripts/smoke-postroom.cjs",
     "cap:add:android": "npx cap add android && node scripts/ensure-android-permissions.cjs && node scripts/generate-app-icons.cjs",
     "cap:sync": "node scripts/validate-google-auth-env.cjs && node scripts/patch-google-auth-drive-scope.cjs && cap sync android && node scripts/ensure-android-permissions.cjs",
     "cap:open:android": "npx cap open android"
@@ -37,6 +38,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^3.6.0",
     "framer-motion": "^12.40.0",
+    "htmlparser2": "10.0.0",
     "jspdf": "4.2.1",
     "jspdf-autotable": "5.0.9",
     "lucide-react": "^0.383.0",

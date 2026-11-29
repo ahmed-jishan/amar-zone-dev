@@ -6,7 +6,7 @@ const exact = new Set<string>([
   'amar-zone-tasks', 'amar-zone-settings', 'amar-zone-namaz', 'amar-zone-money-v2', 'amar-zone-gdrive-token', 'amar-zone-gdrive-backup-file-id',
   'selfsync-storage-repair-version', 'selfsync-device-id', 'selfsync-permission-onboarding-v1', 'selfsync-pin-retry-v1', 'selfsync-task-schedule-v1',
   'selfsync-fired-alerts-v1', 'selfsync-bell-position', 'selfsync-ai-v1', 'selfsync-calculator-v2', 'az-tasks-onboarding-seen', 'az-zakat-market-cache', 'quran-playback-state',
-  'selfsync-money-skipped-schedule-v1', 'selfsync-gmail-protected-senders',
+  'selfsync-money-skipped-schedule-v1', 'selfsync-gmail-protected-senders', 'selfsync-gmail-accounts-v1',
 ])
 export function getDeviceDataKeys(storage: Storage): string[] {
   const keys = []

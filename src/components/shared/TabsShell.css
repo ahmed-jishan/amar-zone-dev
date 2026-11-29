@@ -1,50 +1,125 @@
 .app-shell {
+  --shell-glass: 242 248 246;
+  --shell-label: #425b57;
+  --shell-accent: #105e51;
+  --shell-wash: #d9ebe3;
+  --shell-ink: #194f45;
+  --shell-paper: #f4fff9;
+  --shell-rim: rgb(47 91 77 / .31);
+  --shell-glint: rgb(255 255 255 / .92);
+  --shell-target: max(52px, 3.25rem);
+  --shell-bottom: max(8px, env(safe-area-inset-bottom));
+  --shell-overlap: calc(var(--shell-target) + 8px + var(--shell-bottom));
   display: grid;
   height: 100%;
   grid-template: "bar" auto "main" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
 }
-.shell-bar, .shell-nav { background: rgb(var(--bg)); }
+.dark .app-shell {
+  --shell-glass: 24 37 37;
+  --shell-label: #baccc7;
+  --shell-accent: #a4e8d0;
+  --shell-wash: #29463f;
+  --shell-ink: #a4e1ca;
+  --shell-paper: #133c32;
+  --shell-rim: rgb(153 194 178 / .35);
+  --shell-glint: rgb(221 255 241 / .19);
+}
 .shell-bar {
   grid-area: bar;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  background: rgb(var(--bg));
   border-bottom: 1px solid rgb(var(--border));
 }
 .shell-brand, .shell-startup strong {
   font: 750 1.15rem/1.2 system-ui, sans-serif;
   letter-spacing: -.045em;
 }
-.shell-brand { display: inline-flex; align-items: center; min-height: 48px; }
-.shell-tools { display: flex; align-items: center; gap: 4px; }
+.shell-brand { display: inline-flex; align-items: center; min-width: 44px; min-height: 48px; }
+.shell-tools { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
 .shell-tool { display: grid; place-items: center; width: 46px; height: 46px; border-radius: .7rem; }
-.shell-content { grid-area: main; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior-y: contain; }
-.shell-nav {
-  grid-area: nav;
-  padding: 3px max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
-  border-top: 1px solid rgb(var(--border));
+.shell-mail-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: .65rem;
+  border-radius: .65rem;
+  color: var(--shell-accent);
+  font-size: .875rem;
+  font-weight: 650;
 }
-.bottom-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+.shell-mail-link[aria-current] { background: var(--shell-wash); }
+/* The dock owns its grid row, even when labels wrap. Only this padded strip
+   of the scrollport passes underneath it, never the last reachable control. */
+.shell-content {
+  grid-area: main;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  margin-block-end: calc(0px - var(--shell-overlap));
+  padding-block-end: calc(var(--shell-overlap) + .5rem);
+  scroll-padding-block: .75rem calc(var(--shell-overlap) + .5rem);
+}
+/* The prayer subnav belongs to this scrollport, below the shared header. */
+.shell-content .namaz-root .namaz-topbar { position: sticky; top: 0; padding-top: .25rem; }
+.shell-content .namaz-topbar-spacer { display: none; }
+.shell-nav { grid-area: nav; position: relative; z-index: 12; pointer-events: none; }
+.bottom-nav { padding: 4px max(8px, env(safe-area-inset-right)) var(--shell-bottom) max(8px, env(safe-area-inset-left)); }
+.shell-dock {
+  position: relative;
+  width: min(100%, 32rem);
+  margin-inline: auto;
+  padding: 3px;
+  border: 1px solid var(--shell-rim);
+  border-radius: 1.1rem;
+  background-color: rgb(var(--shell-glass));
+  box-shadow: inset 0 1px 0 var(--shell-glint), 0 4px 16px rgb(11 33 29 / .16);
+  pointer-events: auto;
+  transition-property: none;
+}
+.shell-destinations { display: grid; grid-template-columns: repeat(5, minmax(44px, 1fr)); gap: 2px; }
+/* Presence of the portal, not the pathname alone, replaces the mobile links. */
+.shell-mail-host:empty, .shell-mail-host:not(:empty) + .shell-destinations { display: none; }
 .shell-destination {
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
   gap: 2px;
-  min-height: 52px;
-  min-width: 0;
-  padding: 4px 1px;
-  border-radius: .6rem;
-  color: rgb(var(--muted));
+  min-height: var(--shell-target);
+  min-width: 44px;
+  padding: 3px 1px;
+  border-radius: .86rem;
+  color: var(--shell-label);
   font-size: .75rem;
+  font-weight: 550;
   line-height: 1.35;
+  text-align: center;
   overflow-wrap: anywhere;
 }
-.shell-destination[aria-current="page"] { background: rgba(var(--brand), .13); color: rgb(var(--fg)); font-weight: 700; }
-.shell-destination[aria-current="page"] svg { color: rgb(var(--brand)); stroke-width: 2.4; }
+.shell-symbol { display: grid; place-items: center; width: 2.25rem; max-width: 100%; min-height: 1.55rem; border-radius: .45rem .65rem; }
+.shell-destination[data-center] .shell-symbol { background: var(--shell-ink); color: var(--shell-paper); }
+.shell-destination[aria-current] { background: var(--shell-wash); color: var(--shell-accent); font-weight: 750; box-shadow: inset 0 -2px 0 currentColor; }
+.shell-destination[aria-current] svg { stroke-width: 2.3; }
+.shell-destination:disabled { color: rgb(var(--muted)); cursor: not-allowed; }
+.shell-destination:disabled .shell-symbol { background: transparent; color: inherit; opacity: .7; }
+.shell-nav :focus-visible, .shell-bar :is(.shell-brand, .shell-mail-link, .shell-tool):focus-visible { outline: 2px solid var(--shell-accent); outline-offset: -2px; }
+@supports ((backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px))) {
+  .shell-dock { background-color: rgb(var(--shell-glass) / .83); background-image: linear-gradient(138deg, var(--shell-glint) -48%, transparent 34%, transparent 72%, rgb(130 200 175 / .12)); -webkit-backdrop-filter: blur(8px) saturate(120%); backdrop-filter: blur(8px) saturate(120%); }
+}
 @media (hover: hover) {
-  .shell-tool:hover, .shell-destination:hover { background: rgb(var(--card)); }
+  .shell-tool:hover, .shell-mail-link:not([aria-current]):hover { background: rgb(var(--card)); }
+  .shell-destination:not(:disabled):not([aria-current]):hover { background: var(--shell-wash); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shell-destination, .shell-tool, .shell-mail-link { transition: background-color 120ms ease, color 120ms ease; }
 }
 .shell-startup { max-width: 44rem; margin: auto; padding: max(30px, env(safe-area-inset-top)) 6vw; }
 .shell-skeleton-lines { display: grid; gap: .75rem; margin-top: 3rem; }
@@ -52,10 +127,23 @@
 .shell-skeleton-lines i:first-child { width: 36%; height: 1.8rem; }
 .shell-skeleton-lines i:last-child { width: 48%; }
 @media (min-width: 840px) {
-  .app-shell { grid-template: "bar bar" auto "nav main" minmax(0, 1fr) / 6.4rem minmax(0, 1fr); }
+  .app-shell { --shell-overlap: 0px; grid-template: "bar bar" auto "nav main" minmax(0, 1fr) / calc(6.4rem + env(safe-area-inset-left)) minmax(0, 1fr); }
   .shell-bar { padding-inline: max(1.6rem, env(safe-area-inset-left)) max(1.6rem, env(safe-area-inset-right)); }
-  .shell-nav { display: flex; flex-direction: column; gap: .4rem; padding: 1rem .5rem; border-top: 0; border-right: 1px solid rgb(var(--border)); overflow-y: auto; }
-  /* There is no bottom bar for floating tool viewport calculations on tablets. */
+  .shell-content { padding-block-end: env(safe-area-inset-bottom); scroll-padding-block-end: max(.75rem, env(safe-area-inset-bottom)); }
+  .shell-nav { overflow-y: auto; padding: .9rem .5rem var(--shell-bottom) max(.5rem, env(safe-area-inset-left)); pointer-events: auto; }
+  /* Floating tools measure .bottom-nav. A side rail has no bottom footprint. */
   .bottom-nav { display: contents; }
-  .shell-destination { min-height: 64px; font-size: .82rem; gap: .25rem; }
+  .shell-mail-host { display: none; }
+  .shell-destinations, .shell-mail-host:not(:empty) + .shell-destinations { display: grid; grid-template-columns: minmax(44px, 1fr); gap: .25rem; }
+  .shell-destination { min-height: 64px; font-size: .8rem; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-reduced-motion: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .shell-dock { background-color: rgb(var(--shell-glass)); background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  .shell-dock { background: Canvas; border-color: CanvasText; box-shadow: none; }
+  .shell-destination[aria-current], .shell-mail-link[aria-current] { outline: 1px solid Highlight; outline-offset: -1px; box-shadow: none; }
+  .shell-destination[data-center] .shell-symbol { border: 1px solid ButtonText; }
+  .shell-destination:disabled .shell-symbol { border-color: GrayText; color: GrayText; opacity: 1; }
+  .shell-nav :focus-visible, .shell-bar :is(.shell-brand, .shell-mail-link, .shell-tool):focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
 }

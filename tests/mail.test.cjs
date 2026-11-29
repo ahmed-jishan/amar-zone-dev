@@ -17,17 +17,19 @@ const testRegistration = { targetProject: { id: 'fixture', number: '100000000001
 const clientFixture = test.mock.method(project, 'clientId', (value, platform) => validateClient(value, platform, testRegistration))
 test.after(() => clientFixture.mock.restore())
 const modules = ['@/lib/mail/gmailCleaner', '@/lib/mail/gmailAuth', '@/lib/sync/gdrive-auth']
-let loaded
 function reload(configured = true) {
   const ids = configured === true ? CLIENTS : configured || {}
   process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID = ids.web || ''
   process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID = ids.android || ''
   for (const path of modules) delete require.cache[require.resolve(path)]
-  loaded = { configured, app: Object.assign({}, ...modules.map(path => require(path))) }
-  return loaded.app
+  return Object.assign({}, ...modules.map(path => require(path)))
 }
 const json = (data, status = 200, headers) => Response.json(data, { status, headers })
 const sorted = labels => [...labels].sort()
+function onlyRoster(...accounts) {
+  assert.equal(localStorage.length, 1)
+  assert.deepEqual(JSON.parse(localStorage.getItem('selfsync-gmail-accounts-v1')), accounts)
+}
 function row(n, labels = n % 2 ? ['INBOX', 'UNREAD', 'Label_personal'] : ['UNREAD', 'Label_personal']) {
   return { id: `m${n}`, labels: new Set(labels), version: 1, from: `Synthetic Sender <sender${n}@example.test>`, subject: `Synthetic subject ${n}` }
 }
@@ -36,7 +38,7 @@ function fixture(count = 0, configured = true) {
   localStorage.clear()
   const f = {
     owner: 'a', deny: false, grants: [], requests: 0, lists: 0, labelWrites: 0, batches: [], rateLimit: false,
-    boxes: { a: new Map(), b: new Map() }, hook: null,
+    boxes: { a: new Map(), b: new Map() }, markers: { a: new Map(), b: new Map() }, hook: null,
   }
   for (let n = 1; n <= count; n++) f.boxes.a.set(`m${n}`, row(n))
   const google = { accounts: { oauth2: { initTokenClient(config) {
@@ -90,10 +92,17 @@ function fixture(count = 0, configured = true) {
       return json({ messages: ids.slice(start, start + 500).map(id => ({ id })), ...(start + 500 < ids.length && { nextPageToken: String(start + 500) }) })
     }
     if (path === '/labels') {
+      if (init.method === 'GET') return json({labels:[...f.markers[owner].values()]})
       assert.equal(init.method, 'POST')
       const label = JSON.parse(init.body)
       assert.equal(label.messageListVisibility, 'hide'); assert.equal(label.labelListVisibility, 'labelHide')
-      return json({ name: label.name, id: `Label_recovery${++f.labelWrites}`, type: 'user' })
+      const saved = {name:label.name, id:`Label_recovery${++f.labelWrites}`, type:'user'}
+      f.markers[owner].set(saved.id,saved); return json(saved)
+    }
+    if (path.startsWith('/labels/')) {
+      assert.equal(init.method, 'GET')
+      const stored = f.markers[owner].get(decodeURIComponent(path.slice('/labels/'.length)))
+      return stored ? json(stored) : json({},404)
     }
     if (path === '/messages/batchModify') {
       assert.equal(init.method, 'POST')
@@ -130,8 +139,7 @@ function fixture(count = 0, configured = true) {
     return json({ id: item.id, historyId: String(item.version), labelIds: [...item.labels],
       ...(fmt === 'metadata' && { payload: { headers: headers.map(name => ({ name, value: name === 'From' ? item.from : item.subject })) } }) })
   }
-  const app = loaded?.configured === configured ? loaded.app : reload(configured)
-  app.gmailAuth.disconnect(); void app.gdriveAuth.disconnect()
+  const app = reload(configured)
   return Object.assign(f, { app, google })
 }
 
@@ -206,14 +214,21 @@ test('mail: Android consent is opt-in and independent of an already connected Dr
   const account = await gmailAuth.connect()
   assert.equal(device.calls, 1); assert.equal(f.requests, before + 2); assert.equal(f.grants.length, 1)
   assert.deepEqual(account, { id: 'google-sub-b', email: 'b@example.test' }); assert.ok(Object.isFrozen(account))
-  assert.equal(gmailAuth.credential(account), 'fixture:mail:b'); assert.equal(localStorage.length, 0)
+  assert.equal(gmailAuth.credential(account), 'fixture:mail:b'); onlyRoster(account)
+  const session = gmailAuth.snapshot(), lease = gmailAuth.signalFor(account), grant = device.grant
   device.grant = async () => { throw Object.assign(new Error('private bridge detail'), { code: 'CANCELLED' }) }
   await assert.rejects(gmailAuth.connect(), { message: 'Gmail sign-in was cancelled.' })
-  assert.equal(gmailAuth.current(), null); assert.throws(() => gmailAuth.credential(account), /account changed/)
+  assert.equal(gmailAuth.snapshot(), session); assert.equal(gmailAuth.credential(account), 'fixture:mail:b')
   device.grant = () => { throw Object.assign(new Error('private bridge detail'), { code: 'SCOPES_REJECTED' }) }
   await assert.rejects(gmailAuth.connect(), /only the required permissions/)
   assert.equal(await gdriveAuth.getValidToken(), 'fixture:drive:a'); assert.equal(f.requests, before + 2)
-  assert.equal(f.grants.length, 1); assert.equal(device.registrations, 1); assert.equal(localStorage.length, 0)
+  assert.equal(gmailAuth.snapshot(), session); assert.equal(lease.aborted, false)
+  assert.equal(f.grants.length, 1); assert.equal(device.registrations, 1); onlyRoster(account)
+  device.grant = grant; f.owner = 'a'
+  await assert.rejects(gmailAuth.connect(account), /does not match/); assert.equal(gmailAuth.snapshot(), session)
+  const other = await gmailAuth.connect(), calls = device.calls
+  assert.equal(lease.aborted, true); assert.equal(gmailAuth.switchAccount(account.id), true); assert.equal(device.calls, calls)
+  assert.equal(gmailAuth.credential(account), 'fixture:mail:b'); assert.equal(await gdriveAuth.getValidToken(), 'fixture:drive:a'); onlyRoster(account, other)
 })
 
 test('mail: Android rejects malformed grants, missing identity scopes and unexpected permissions before sending a bearer', async t => {
@@ -247,7 +262,7 @@ test('mail: Android requires verified userinfo and a matching Gmail mailbox, inc
   }
   f.profile = email => json({ emailAddress: email.toUpperCase() })
   assert.equal((await gmailAuth.connect()).email, 'a@example.test'); assert.equal(f.requests, 9)
-  assert.deepEqual(f.grants, []); assert.equal(localStorage.length, 0)
+  assert.deepEqual(f.grants, []); onlyRoster(gmailAuth.current())
 })
 
 test('mail: disconnect and a superseding connect ignore late native consent and mailbox replies', async t => {
@@ -304,7 +319,7 @@ test('mail: denying a separate Gmail grant does not disconnect Drive or confer m
   f.deny = false; f.owner = 'b'
   assert.equal((await gmailAuth.connect()).email, 'b@example.test')
   assert.ok(f.grants.slice(1).every(c => c.scope === `openid email ${MAIL}` && c.prompt === 'consent select_account'))
-  assert.ok(f.grants.every(c => c.include_granted_scopes === false)); assert.equal(localStorage.length, 0)
+  assert.ok(f.grants.every(c => c.include_granted_scopes === false)); onlyRoster(gmailAuth.current())
   await gdriveAuth.disconnect(); assert.equal(gmailAuth.current().email, 'b@example.test')
   gmailAuth.disconnect(); assert.equal(gmailAuth.current(), null)
 })
@@ -374,7 +389,7 @@ test('mail: 1,001 mixed inbox/archive messages, partial move and Undo, lost ackn
   let [item] = app.getGmailHistory(account)
   assert.deepEqual([item.moved, item.uncertain, item.ready], [900, 100, 1])
   assert.equal([...box.values()].filter(m => m.labels.has('TRASH')).length, 937)
-  assert.doesNotMatch(localStorage.getItem(localStorage.key(0)), /fixture:|Synthetic subject|sender1@example/)
+  for (let i = 0; i < localStorage.length; i++) assert.doesNotMatch(localStorage.getItem(localStorage.key(i)), /fixture:|Synthetic subject|sender1@example/)
   box.get('m4').labels.add('Label_addedLater')
   box.get('m938').labels.add('TRASH'); box.get('m938').version++ // Trashed independently, with no operation label.
   app = reload(); assert.equal(app.gmailAuth.current(), null)

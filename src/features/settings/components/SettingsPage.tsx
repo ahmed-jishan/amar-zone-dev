@@ -91,7 +91,7 @@ const translations = {
     about: 'অ্যাপ সম্পর্কে',
     privacyPolicy: 'Privacy Policy',
     privacyPolicySub: 'Open app privacy details',
-    version: 'সংস্করণ ১.১.০ · লোকাল-ফার্স্ট',
+    version: 'সংস্করণ ১.২.১ · লোকাল-ফার্স্ট',
     storageUsed: 'স্থানীয় রেকর্ডের আনুমানিক আকার',
     dataSummary: 'ডেটা সারাংশ',
     localNote: 'কাজ, নোট ও হিসাব এই ডিভাইসে থাকে। অনলাইন কুরআন, অবস্থান অনুসন্ধান, বাজারদর, Google বা দ্রুত স্থানান্তর ব্যবহার করলে সংশ্লিষ্ট সেবার সঙ্গে সংযোগ হয়। অ্যাপ PIN পর্দা লক করে, সংরক্ষিত ডেটা এনক্রিপ্ট করে না।',
@@ -186,7 +186,7 @@ const translations = {
     about: 'About',
     privacyPolicy: 'Privacy Policy',
     privacyPolicySub: 'Open app privacy details',
-    version: 'Version 1.1.0 · Local-first',
+    version: 'Version 1.2.1 · Local-first',
     storageUsed: 'Estimated local record size',
     dataSummary: 'Data summary',
     localNote: 'Tasks, notes and finances are stored on this device. Online Quran, location lookups, market rates, Google services and fast transfers contact their providers when used. An app PIN locks the screen; it does not encrypt local records.',
@@ -547,7 +547,7 @@ export default function SettingsPage() {
             onClick={() => { window.location.href = '/mail/' }}
           >
             <Mail size={14} />
-            Mail Cleaner
+            {language === 'bn' ? 'মেইলবক্স ও মেইল পরিষ্কার' : 'Mailbox & cleanup'}
           </button>
           <button
             className={`st-quick-dock-pill ${notificationsEnabled ? 'st-quick-dock-pill--active' : ''}`}

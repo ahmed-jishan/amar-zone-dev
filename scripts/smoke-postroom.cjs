@@ -1,0 +1,705 @@
+'use strict'
+
+// Run against npm run build's out/, never against a deployed site or a real account.
+// For connected CI, set NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID at BUILD time to the public
+// web.clientId in android/gmail-registration.json and run this script --require-connected.
+// An intentionally unconfigured export runs the offline entry/layout checks instead.
+// Optional --screenshots writes synthetic mailbox images to ignored Android build reports.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const http = require('node:http')
+const path = require('node:path')
+const { chromium } = require('playwright-core')
+
+const root = path.resolve(__dirname, '../out')
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.txt': 'text/plain', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml' }
+const scope = 'https://www.googleapis.com/auth/gmail.modify'
+const gis = 'https://accounts.google.com/gsi/client'
+const identity = 'https://www.googleapis.com/oauth2/v3/userinfo'
+const gmail = 'https://gmail.googleapis.com/gmail/v1/users/me/'
+const lateSubject = 'Aster late-only letter'
+const draftSubject = 'Aster unsent correspondence'
+const draftBody = 'Private draft from the Aster desk.'
+const sentSubject = 'Birch approved dispatch'
+const sentBody = 'One explicit send from the Birch desk.'
+const recipient = 'recipient@example.test'
+
+async function serveExport() {
+  assert.ok(fs.existsSync(path.join(root, 'mail/index.html')), 'Missing out/mail/index.html; run npm run build first')
+  const server = http.createServer((req, res) => {
+    try {
+      const origin = `http://127.0.0.1:${server.address().port}`
+      const url = new URL(req.url, origin)
+      if (url.origin !== origin || req.headers.host !== new URL(origin).host || !['GET', 'HEAD'].includes(req.method)) return res.writeHead(403).end()
+      const name = decodeURIComponent(url.pathname)
+      let file = path.resolve(root, `.${name}`)
+      if (file !== root && !file.startsWith(root + path.sep)) return res.writeHead(404).end()
+      if (fs.statSync(file).isDirectory()) {
+        if (!name.endsWith('/')) return res.writeHead(308, { Location: url.pathname + '/' + url.search }).end()
+        file = path.join(file, 'index.html')
+      }
+      res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' })
+      if (req.method === 'HEAD') return res.end()
+      fs.createReadStream(file).on('error', () => res.destroy()).pipe(res)
+    } catch { res.writeHead(404).end() }
+  })
+  // This listener is also Chromium's deny proxy for requests that bypass routing. Never forward.
+  server.on('connect', (_req, socket) => socket.destroy())
+  server.on('upgrade', (_req, socket) => socket.destroy())
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
+  return server
+}
+
+function mailbox(name) {
+  const email = `${name.toLowerCase()}@example.test`
+  const messages = new Map()
+  const labels = new Map(['INBOX', 'SENT', 'DRAFT', 'SPAM', 'TRASH', 'STARRED', 'IMPORTANT', 'UNREAD'].map(id => [id, { id, name: id, type: 'system' }]))
+  labels.set('Label_keep', { id: 'Label_keep', name: 'Keep', type: 'user' })
+  labels.set('Label_proofs', { id: 'Label_proofs', name: 'Proofs', type: 'user' })
+  const subject = name === 'Aster' ? 'Saturday at the reading room' : 'The winter issue is ready for review'
+  const body = name === 'Aster' ? 'The reading circle will meet by the reference desk at four. Bring the edition with the blue cover.' : 'The corrected proof is ready. Please check the final paragraph before Thursday.'
+  function add(id, title, labels, content = `${name} fixture text.`, type = 'text/plain') {
+    const row = { id, title, labels, content, type, from: 'Correspondent <writer@example.test>', to: email, history: 100 + messages.size }
+    messages.set(id, row)
+    return row
+  }
+  // IDs are intentionally reused between accounts. A message ID is not a cache key by itself.
+  const first = add('shared-letter', subject, ['INBOX'], name === 'Aster' ? body : '', 'multipart/alternative')
+  first.html = `<p>${name === 'Aster' ? 'HTML-only alternative' : body}</p><img src="https://postroom-pixel.invalid/read.png" alt="">`
+  first.from = 'Eastbank Library <library@example.test>'; first.preview = body.split('. ')[0] + '.'
+  const selected = add('selected-letter', name === 'Aster' ? 'Your paper samples are ready' : 'Reference swatches from last month', ['INBOX', 'Label_keep'])
+  selected.from = 'Letterpress Studio <studio@example.test>'; selected.preview = 'The three uncoated stocks are at the studio. Collection is available until Friday.'
+  add('archived-letter', `${name} archived proof notes`, ['UNREAD', 'Label_proofs'])
+  add('spam-letter', `${name} spam sample`, ['SPAM', 'Label_keep'])
+  add('untouched-spam', `${name} starred spam`, ['SPAM', 'STARRED'])
+  add('untouched-trash', `${name} discarded circular`, ['TRASH', 'Label_keep'])
+  const subjects = ['Reading circle on Saturday', 'Proofs for the next issue', 'মাসিক পাঠচক্রের আমন্ত্রণ', 'Your workshop receipt', 'Updated meeting notes',
+    'New shelf measurements', 'Guest list for the book fair', 'Could you check the closing time?', 'Printing estimate', `Reference: ${'AB12345'.repeat(14)}`]
+  subjects.forEach((title, i) => {
+    const row = add(`filing-${i}`, title, i % 2 ? ['INBOX'] : ['INBOX', 'UNREAD'])
+    row.from = i % 2 ? 'Print Office <print@example.test>' : 'Reading Room <books@example.test>'
+    row.preview = ['We have a seat for you at the next discussion.', 'Here are the marked pages for the next edition.', 'শুক্রবার বিকেলের আলোচনায় আপনাকে আমন্ত্রণ।', 'Thank you for joining the workshop. The reference is below.'][i % 4]
+  })
+  if (name === 'Aster') add('late-a', lateSubject, ['INBOX'])
+  return { email, name, subject, body, messages, labels, add, drafts: new Map() }
+}
+
+function messageData(row, format, requestedHeaders = []) {
+  const threadId = `thread-${row.id}`
+  const result = { id: row.id, threadId, historyId: String(row.history), labelIds: [...row.labels], internalDate: '1795770000000', snippet: row.preview || row.title }
+  if (format === 'minimal') return result
+  let headers = Object.entries({ From: row.from, To: row.to, Subject: row.title, Date: 'Thu, 28 May 2026 20:26:40 +0000', 'Message-ID': `<${row.id}@example.test>`, 'Content-Type': `${row.type}; charset=utf-8` }).map(([name, value]) => ({ name, value }))
+  if (format === 'metadata' && requestedHeaders.length) headers = headers.filter(h => requestedHeaders.some(n => n.toLowerCase() === h.name.toLowerCase()))
+  result.payload = { mimeType: row.type, partId: '', filename: '', headers }
+  if (format === 'full') {
+    const encoded = text => ({ size: Buffer.byteLength(text), data: Buffer.from(text).toString('base64url') })
+    if (row.type === 'multipart/alternative') {
+      result.payload.body = { size: 0 }
+      result.payload.parts = [
+        { partId: '0', filename: '', mimeType: 'text/plain', headers: [], body: encoded(row.content) },
+        { partId: '1', filename: '', mimeType: 'text/html', headers: [], body: encoded(row.html) },
+      ]
+    } else result.payload.body = encoded(row.content)
+  }
+  return result
+}
+
+function outgoing(raw) {
+  assert.equal(typeof raw, 'string', 'A draft/send must carry the composer MIME')
+  const text = Buffer.from(raw, 'base64url').toString('utf8').replace(/\r\n/g, '\n')
+  const split = text.indexOf('\n\n')
+  assert.ok(split > 0, 'Missing MIME header/body boundary')
+  const headers = new Map(text.slice(0, split).replace(/\n[ \t]+/g, ' ').split('\n').map(line => {
+    const colon = line.indexOf(':')
+    return [line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim()]
+  }))
+  const title = headers.get('subject')?.replace(/=\?utf-8\?B\?([^?]+)\?=/gi, (_, b64) => Buffer.from(b64, 'base64').toString('utf8'))
+  const body = text.slice(split + 2)
+  return { title, from: headers.get('from'), to: headers.get('to'), body: (/^base64$/i.test(headers.get('content-transfer-encoding')) ? Buffer.from(body, 'base64').toString('utf8') : body).trimEnd() }
+}
+
+function fixture() {
+  const boxes = { a: mailbox('Aster'), b: mailbox('Birch') }
+  const f = { boxes, grants: [], tokens: new Map(), reads: [], writes: [], errors: [], nextGrant: null, permission: null, gisLoads: 0 }
+  f.grant = config => {
+    try {
+      assert.deepEqual(config.scope.split(/\s+/).sort(), ['openid', 'email', scope].sort(), 'Only separate Gmail + identity scopes may be requested')
+      assert.equal(config.include_granted_scopes, false)
+      assert.match(config.prompt, /select_account/)
+      const owner = f.nextGrant
+      assert.ok(owner && boxes[owner], 'No sign-in was requested by the test user')
+      f.nextGrant = null
+      f.grants.push(owner)
+      const token = `postroom-test-only-${owner}-${f.grants.length}`
+      f.tokens.set(`Bearer ${token}`, owner)
+      return { access_token: token, expires_in: 3600, scope: config.scope }
+    } catch (err) { f.errors.push(err.message); return { error: 'access_denied' } }
+  }
+  f.api = (req, url, bearer) => {
+    const owner = f.tokens.get(bearer)
+    assert.ok(owner, 'Google request did not use a fresh synthetic Gmail grant')
+    const box = boxes[owner], method = req.method(), params = url.searchParams, permission = f.permission
+    if (url.href === identity && method === 'GET') return { sub: `synthetic-sub-${owner}`, email: box.email, email_verified: true }
+    assert.ok(url.href.startsWith(gmail), `Unrecognized API origin/path: ${url.origin}${url.pathname}`)
+    const endpoint = url.pathname.slice(new URL(gmail).pathname.length)
+    const format = params.get('format')
+    if (method === 'GET') {
+      f.reads.push({ owner, endpoint, format, q: params.get('q') })
+      if (endpoint === 'profile') return { emailAddress: box.email }
+      if (endpoint === 'labels') {
+        assert.deepEqual([...params], [['fields', 'labels(id,name,type)']])
+        if (permission?.owner === owner && permission.action === 'trash') permission.listed = true
+        return { labels: [...box.labels.values()] }
+      }
+      if (endpoint.startsWith('labels/')) {
+        assert.deepEqual([...params], [['fields', 'id,name,type']])
+        const label = box.labels.get(endpoint.slice('labels/'.length))
+        assert.ok(label, `Unknown ${endpoint} in mailbox ${owner}`)
+        if (permission?.owner === owner && permission.action === 'trash' && label.id === permission.marker) permission.readBack = true
+        return label
+      }
+      if (endpoint === 'messages') {
+        const labels = params.getAll('labelIds'), q = params.get('q') || ''
+        if (/(?:^|[ (])in:spam\b/i.test(q)) labels.push('SPAM')
+        if (/(?:^|[ (])in:inbox\b/i.test(q)) labels.push('INBOX')
+        let rows = [...box.messages.values()].filter(row => labels.every(l => row.labels.includes(l)))
+        if (params.get('includeSpamTrash') !== 'true') rows = rows.filter(row => !row.labels.some(l => ['SPAM', 'TRASH'].includes(l)))
+        for (const [term, label] of Object.entries({inbox:'INBOX',sent:'SENT',drafts:'DRAFT',trash:'TRASH',spam:'SPAM'})) if (q.includes(`-in:${term}`)) rows = rows.filter(row => !row.labels.includes(label))
+        if (q.includes('late-only')) rows = rows.filter(row => row.title.includes('late-only'))
+        if (q.includes('-is:starred')) rows = rows.filter(row => !row.labels.includes('STARRED'))
+        const offset = Number(params.get('pageToken') || 0), limit = Number(params.get('maxResults') || 100)
+        return { messages: rows.slice(offset, offset + limit).map(row => ({ id: row.id, threadId: `thread-${row.id}` })), resultSizeEstimate: rows.length, ...(rows.length > offset + limit && { nextPageToken: String(offset + limit) }) }
+      }
+      if (endpoint === 'drafts') return { drafts: [...box.drafts].map(([id, row]) => ({ id, message: { id: row.id, threadId: `thread-${row.id}` } })), resultSizeEstimate: box.drafts.size }
+      const [kind, id] = endpoint.split('/')
+      assert.ok(id && ['messages', 'drafts'].includes(kind) && endpoint === `${kind}/${id}`, `Unexpected GET ${endpoint}`)
+      assert.ok(['metadata', 'minimal', 'full'].includes(format), `Unexpected message format ${format}`)
+      const row = (kind === 'messages' ? box.messages : box.drafts).get(id)
+      assert.ok(row, `Unknown ${kind}/${id} in mailbox ${owner}`)
+      const data = messageData(row, format, params.getAll('metadataHeaders'))
+      return kind === 'drafts' ? { id, message: data } : data
+    }
+    const body = req.postDataJSON()
+    f.writes.push({ owner, method, endpoint, body })
+    assert.equal(method, 'POST', `Unexpected mutation ${method} ${endpoint}`)
+    // Even the fake mailbox rejects writes unless the test user just confirmed that operation.
+    assert.equal(permission?.owner, owner, `Unconfirmed or wrong-account write: ${endpoint}`)
+    if (endpoint === 'drafts' || endpoint === 'messages/send') {
+      const draft = endpoint === 'drafts'
+      assert.equal(permission.action, draft ? 'save' : 'send')
+      f.permission = null
+      const mail = outgoing(draft ? body.message?.raw : body.raw)
+      assert.equal(mail.to, recipient)
+      assert.equal(mail.from, box.email)
+      assert.equal(mail.title, draft ? draftSubject : sentSubject)
+      assert.equal(mail.body, draft ? draftBody : sentBody)
+      const row = box.add(draft ? 'saved-letter' : 'sent-letter', mail.title, [draft ? 'DRAFT' : 'SENT'], mail.body)
+      row.to = mail.to; row.from = box.email
+      if (!draft) return messageData(row, 'minimal')
+      box.drafts.set('saved-draft', row)
+      return { id: 'saved-draft', message: messageData(row, 'minimal') }
+    }
+    if (endpoint === 'labels') {
+      assert.equal(permission.action, 'trash')
+      assert.ok(permission.listed && !permission.marker, 'Check existing labels before creating a single recovery label')
+      assert.match(body.name, /^SelfSync-Recovery-[a-zA-Z0-9_-]+$/)
+      assert.deepEqual(body, { name: body.name, messageListVisibility: 'hide', labelListVisibility: 'labelHide' })
+      assert.ok(![...box.labels.values()].some(label => label.name === body.name), 'Duplicate recovery label name')
+      // Opaque provider ID, deliberately not a Label_ prefix or a safely representable JS number.
+      const id = `9007199254740993${box.labels.size}`
+      box.labels.set(id, { id, name: body.name, type: 'user' }); permission.marker = id
+      return { id }
+    }
+    assert.equal(endpoint, 'messages/batchModify', `Unexpected Gmail write ${endpoint}`)
+    const { action, marker, remaining, before } = permission, undo = action === 'undo'
+    assert.ok(undo || action === 'trash' && permission.readBack, 'Read back the created label before moving any message')
+    assert.equal(box.labels.get(marker)?.type, 'user')
+    assert.ok(Array.isArray(body.ids) && body.ids.length > 0 && body.ids.length <= 100)
+    assert.equal(new Set(body.ids).size, body.ids.length, 'Repeated message ID in a batch')
+    assert.deepEqual([...(undo ? body.removeLabelIds : body.addLabelIds)].sort(), [marker, 'TRASH'].sort())
+    for (const id of body.ids) {
+      assert.ok(remaining.has(id), `Message outside the remaining confirmed IDs: ${id}`)
+      const row = box.messages.get(id)
+      if (undo) {
+        assert.ok(row.labels.includes('TRASH') && row.labels.includes(marker), 'Undo requires the actual marker on this message')
+        assert.deepEqual([...body.addLabelIds].sort(), before[id].filter(l => l === 'INBOX' || l === 'SPAM'))
+      } else {
+        assert.ok(!row.labels.some(l => ['STARRED', 'IMPORTANT', 'TRASH', 'SENT', 'DRAFT'].includes(l)), `Protected message: ${id}`)
+        assert.deepEqual([...body.removeLabelIds].sort(), ['INBOX', 'SPAM'])
+      }
+    }
+    for (const id of body.ids) {
+      const row = box.messages.get(id)
+      row.labels = [...new Set([...row.labels.filter(l => !body.removeLabelIds.includes(l)), ...body.addLabelIds])]
+      row.history++; remaining.delete(id)
+    }
+    if (!remaining.size) f.permission = null
+    return undefined
+  }
+  return f
+}
+
+async function open(browser, origin, width, height, language, theme) {
+  const f = fixture()
+  const context = await browser.newContext({ viewport: { width, height }, locale: language, colorScheme: theme, isMobile: width <= 1024, hasTouch: width <= 1024, timezoneId: 'Asia/Dhaka', reducedMotion: 'reduce', serviceWorkers: 'block' })
+  await context.exposeFunction('__postroomIssueFixtureGrant', f.grant)
+  await context.addInitScript(({ origin, language, theme }) => {
+    if (location.origin === origin && !localStorage.getItem('selfsync-settings')) localStorage.setItem('selfsync-settings', JSON.stringify({ version: 1, state: { language, theme } }))
+  }, { origin, language, theme })
+  await context.routeWebSocket('**/*', socket => { f.errors.push('Unexpected WebSocket'); socket.close() })
+  await context.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url())
+    const headers = { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PUT,OPTIONS', 'cache-control': 'no-store' }
+    try {
+      if (url.origin === origin) {
+        assert.ok(['GET', 'HEAD'].includes(req.method()), `Unexpected local mutation ${req.method()} ${url.pathname}`)
+        return await route.continue()
+      }
+      if (url.href === gis && req.method() === 'GET' && req.resourceType() === 'script') {
+        f.gisLoads++
+        return await route.fulfill({ contentType: 'application/javascript', body: `window.google = { accounts: { oauth2: { initTokenClient(config) { return { requestAccessToken() { const {scope, prompt, include_granted_scopes} = config; window.__postroomIssueFixtureGrant({scope,prompt,include_granted_scopes}).then(config.callback, config.error_callback) } } } } } }` })
+      }
+      assert.ok(url.href === identity || url.href.startsWith(gmail), `Blocked external ${req.resourceType()}: ${url.origin}${url.pathname}`)
+      if (req.method() === 'OPTIONS') return await route.fulfill({ status: 204, headers })
+      const data = f.api(req, url, await req.headerValue('authorization'))
+      return await route.fulfill(data === undefined ? { status: 204, headers } : { json: data, headers })
+    } catch (err) { f.errors.push(err.message); await route.abort('blockedbyclient').catch(() => {}) }
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(20000)
+  page.on('pageerror', err => f.errors.push(`Uncaught: ${err.message}`))
+  page.on('dialog', async dialog => { f.errors.push(`Unexpected browser ${dialog.type()}`); await dialog.dismiss() })
+  context.on('page', popup => { f.errors.push('Unexpected external window or sign-in prompt'); void popup.close() })
+  return { context, page, f }
+}
+
+const button = (within, name) => within.getByRole('button', { name, exact: true })
+const workspace = page => page.locator('.postroom')
+const readRow = (page, subject, bn = false) => button(workspace(page), `${bn ? 'পড়ুন:' : 'Read'} ${subject}`)
+const dock = page => page.locator('nav.shell-nav')
+
+async function checkLayout(page, language, theme, lastRow) {
+  const bn = language === 'bn'
+  await page.waitForFunction(({ language, theme }) => document.documentElement.lang === language && document.documentElement.classList.contains('dark') === (theme === 'dark'), { language, theme })
+  assert.equal(await page.evaluate(() => window.innerWidth), page.viewportSize().width, 'Layout viewport must match the emulated device')
+  if (bn) assert.match(await workspace(page).innerText(), /\p{Script=Bengali}/u, 'Mailbox must use Bengali, not only the shell')
+  const nav = dock(page)
+  const controls = nav.locator('a:visible,button:visible')
+  if (page.viewportSize().width < 840) {
+    await nav.getByRole('button').first().waitFor() // Wait for the mail dock to replace its five-link startup fallback.
+    assert.equal(await nav.getByRole('link').count(), 1)
+    assert.equal(await nav.getByRole('button').count(), 4)
+  } else assert.equal(await nav.getByRole('link').count(), 5, 'Wide screens must keep the global rail')
+  const targets = await controls.evaluateAll(els => els.map(e => {
+    const r = e.getBoundingClientRect()
+    return { name: e.textContent.trim(), w: r.width, h: r.height, onScreen: r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 }
+  }))
+  assert.ok(targets.length === 5 && targets.every(t => t.w >= 44 && t.h >= 44 && t.onScreen), `Dock targets: ${JSON.stringify(targets)}`)
+  const footer = workspace(page).getByRole('link', { name: bn ? 'Google-এর অনুমতি' : 'Google permissions', exact: true })
+  for (const target of [lastRow, footer].filter(Boolean)) {
+    await target.waitFor()
+    const reachable = await target.evaluate(async el => {
+      let scrolled = false
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) { p.scrollTop = p.scrollHeight; scrolled ||= p.scrollTop > 0 }
+      }
+      await new Promise(requestAnimationFrame)
+      const r = el.getBoundingClientRect(), x = r.left + r.width / 2
+      return { scrolled, reachable: [r.top + 2, r.bottom - 2].every(y => el.contains(document.elementFromPoint(x, y))) }
+    })
+    if (lastRow && page.viewportSize().width <= 390) assert.ok(reachable.scrolled, 'The phone fixture must exercise actual scrolling')
+    assert.ok(reachable.reachable, `Scrolled to the end, but the last ${target === footer ? 'footer link' : 'message button'} is behind the dock or clipped`)
+  }
+  await noOverflow(page)
+}
+
+async function noOverflow(page) {
+  const widths = await page.evaluate(() => [...document.querySelectorAll('html,body,.shell-content,.postroom,dialog[open]')].filter(el => el.clientWidth).map(el => [el.tagName, el.scrollWidth, el.clientWidth]))
+  assert.ok(widths.every(([, scroll, client]) => scroll <= client + 1), `Horizontal overflow (scroll/client): ${JSON.stringify(widths)}`)
+}
+
+async function chooseFolder(page, name) {
+  const menu = workspace(page).getByRole('combobox', { name: 'Mailbox folder' })
+  if (await menu.isVisible()) await menu.selectOption({ label: name })
+  else await button(workspace(page), name).click()
+}
+
+async function switchTo(page, box) {
+  await button(workspace(page), 'Manage accounts').click()
+  const menu = page.getByRole('dialog', { name: 'Mail accounts' })
+  await button(menu, `Switch to ${box.email}`).click()
+  await menu.waitFor({ state: 'hidden' })
+  await button(workspace(page), 'Manage accounts').getByText(box.email, { exact: true }).waitFor()
+}
+
+async function openLetter(page, box, bn = false) {
+  await readRow(page, box.subject, bn).press('Enter')
+  const reader = page.getByRole('dialog', { name: bn ? 'চিঠি' : 'Message', exact: true })
+  await reader.getByRole('heading', { name: box.subject, exact: true }).waitFor()
+  // The list snippet contains only the first sentence; it cannot pass for the opened MIME body.
+  await reader.getByText(box.body, { exact: true }).waitFor()
+  assert.equal(await reader.locator('[src*="postroom-pixel.invalid"],[srcset*="postroom-pixel.invalid"]').count(), 0, 'The reader must not instantiate remote mail media')
+  assert.equal(await reader.getByText('HTML-only alternative', { exact: true }).count(), 0)
+  return reader
+}
+
+async function readLetter(page, box, { bn = false, whileOpen, followUp = false } = {}) {
+  const reader = await openLetter(page, box, bn)
+  if (whileOpen) { await whileOpen(); assert.ok(await reader.getByText(box.body, { exact: true }).isVisible(), 'A late response replaced the open B letter') }
+  if (followUp) {
+    await button(reader, 'Follow up').click()
+    await reader.getByLabel('Task title', {exact:true}).fill('Prepare the reading list')
+    await reader.getByLabel('Due date', {exact:true}).fill('2027-01-15')
+    await button(reader,'Save follow-up task').click()
+    await button(reader,'Task saved').waitFor()
+    const task = await page.evaluate(() => JSON.parse(localStorage.getItem('selfsync-tasks')).state.tasks.find(t => t.title === 'Prepare the reading list'))
+    assert.equal(task.dueDate,'2027-01-15'); assert.ok(!JSON.stringify(task).includes(box.email) && !JSON.stringify(task).includes(box.body))
+  }
+  await noOverflow(page)
+  await page.keyboard.press('Escape')
+  await reader.waitFor({ state: 'hidden' })
+}
+
+async function compose(page, f, owner, sending) {
+  await button(dock(page), 'Compose').click()
+  const editor = page.getByRole('dialog')
+  const to = editor.getByLabel('To', { exact: true }), subject = editor.getByLabel('Subject', { exact: true }), message = editor.getByLabel('Message', { exact: true })
+  await to.waitFor()
+  assert.deepEqual(await Promise.all([to.inputValue(), subject.inputValue(), message.inputValue()]), ['', '', ''], 'New editor has no previous mailbox draft')
+  assert.ok((await editor.innerText()).includes(f.boxes[owner].email), 'Composer must identify the sending mailbox')
+  await to.fill(recipient); await subject.fill(sending ? sentSubject : draftSubject); await message.fill(sending ? sentBody : draftBody)
+  await noOverflow(page)
+  const start = f.writes.length
+  if (sending) {
+    await button(editor, 'Send').click()
+    const review = editor.getByRole('region', { name: 'Send this letter?' })
+    await review.getByText(recipient, { exact: true }).waitFor()
+    await review.getByText(sentSubject, { exact: true }).waitFor()
+  } else {
+    await page.goBack({ waitUntil: 'commit' })
+    await editor.getByRole('heading', { name: 'Discard unsaved changes?' }).waitFor()
+    await button(editor, 'Keep editing').press('Enter')
+    assert.equal(await message.inputValue(), draftBody, 'Browser Back must not lose unsaved text')
+  }
+  assert.equal(f.writes.length, start, 'Editing, review and Back must not send or save')
+  assert.equal(f.permission, null)
+  f.permission = { owner, action: sending ? 'send' : 'save' }
+  await button(editor, sending ? 'Confirm send' : 'Save draft').click()
+  await editor.waitFor({ state: 'hidden' })
+  assert.equal(f.permission, null, 'Explicit compose action did not reach Gmail')
+}
+
+async function reviewedTrash(page, f, source) {
+  const owner = 'b', box = f.boxes[owner], room = workspace(page), preset = source === 'spam'
+  const [folder, ids] = { reader: ['Inbox', ['shared-letter']], bulk: ['All mail', ['selected-letter', 'archived-letter']], spam: ['Spam', ['spam-letter']] }[source]
+  const targets = ids.map(id => box.messages.get(id)), count = ids.length, start = f.writes.length
+  const labelsOf = mailbox => Object.fromEntries([...mailbox.messages].map(([id, row]) => [id, [...row.labels].sort()]))
+  const before = labelsOf(box), other = labelsOf(f.boxes.a), oldTrash = box.messages.get('untouched-trash')
+  const desk = room.getByRole('region', { name: 'Cleaning desk', exact: true })
+  const previewTitle = preset ? 'Review results' : source === 'reader' ? 'Review this message for Trash' : `Review ${count} messages for Trash`
+  const preview = desk.getByRole('region', { name: previewTitle, exact: true })
+  const confirm = preset ? desk.getByRole('region', { name: /^Move up to 1 reviewed messages? to Trash\?$/ }) : preview
+  const listReads = () => f.reads.filter(r => r.endpoint === 'messages').length
+
+  async function enterReview() {
+    for (const row of targets) await readRow(page, row.title).waitFor()
+    let launcher
+    if (source === 'reader') {
+      const opened = f.reads.length, reader = await openLetter(page, box)
+      assert.deepEqual(f.reads.slice(opened).filter(r => r.format === 'full').map(r => [r.owner, r.endpoint]), [[owner, `messages/${ids[0]}`]])
+      launcher = button(reader, 'Review this message for Trash')
+    } else if (source === 'bulk') {
+      for (const row of targets) await room.getByRole('checkbox', { name: `Select ${row.title}`, exact: true }).check()
+      assert.equal(await room.getByRole('checkbox', { checked: true }).count(), count, 'Select individual rows, not the entire page')
+      launcher = button(room, previewTitle)
+    } else {
+      const starred = box.messages.get('untouched-spam')
+      await readRow(page, starred.title).waitFor()
+      assert.ok(await room.getByRole('checkbox', { name: `Select ${starred.title}`, exact: true }).isDisabled())
+      launcher = button(room, 'Review Spam folder')
+    }
+    const readStart = f.reads.length
+    await launcher.click()
+    await preview.getByText(box.email, { exact: true }).waitFor()
+    for (const row of targets) await preview.getByText(row.title, { exact: true }).waitFor()
+    const reads = f.reads.slice(readStart)
+    assert.ok(reads.every(r => r.owner === owner), 'Review escaped the active mailbox')
+    if (preset) {
+      const searches = reads.filter(r => r.endpoint === 'messages')
+      assert.equal(searches.length, 1); assert.match(searches[0].q, /\bin:spam\b/)
+      await button(preview, 'Move to Trash').click()
+      await confirm.getByText(box.email, { exact: true }).waitFor()
+    } else {
+      assert.deepEqual(reads.map(r => `${r.endpoint}:${r.format}`).sort(), ids.map(id => `messages/${id}:metadata`).sort(), 'Manual review must read only these exact IDs, without a mailbox search')
+    }
+    await button(confirm, 'Confirm move to Trash').and(page.locator(':enabled')).waitFor()
+    assert.equal(f.writes.length, start, 'Opening, selecting and reviewing must not write to Gmail')
+  }
+
+  await chooseFolder(page, folder)
+  await enterReview()
+  await button(confirm, 'Cancel').click()
+  await confirm.waitFor({ state: 'hidden' })
+  if (preset) await button(desk, 'Back to mailbox').click()
+  await readRow(page, targets[0].title).waitFor()
+  assert.equal(f.writes.length, start, 'Cancel must not create a label or move a message')
+  assert.deepEqual(labelsOf(box), before)
+
+  // Open a fresh review from the original UI, not a continuation of the cancelled one.
+  await enterReview()
+  const beforeMove = listReads(), move = { owner, action: 'trash', remaining: new Set(ids), before }
+  assert.equal(f.permission, null); f.permission = move
+  await button(confirm, 'Confirm move to Trash').click()
+  const entries = desk.getByRole('article').filter({ has: page.getByRole('heading', { name: preset ? 'Spam' : 'Selected messages', exact: true }) })
+  const moved = entries.filter({ hasText: `${count} moved, 0 restored` })
+  await button(moved, 'Undo / check').waitFor()
+  assert.equal(f.permission, null, 'Not all confirmed IDs reached Gmail')
+  assert.equal(listReads(), beforeMove, 'Moving mail must not re-run a reviewed search')
+  const operationId = box.labels.get(move.marker).name.slice('SelfSync-Recovery-'.length)
+  const record = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), `selfsync-gmail-op-v1:synthetic-sub-${owner}:${operationId}`)
+  assert.equal(record?.id, operationId, 'Recovery name must contain the actual saved operation ID')
+  assert.equal(record.marker, move.marker, 'The journal must preserve the exact opaque Gmail label ID')
+  const expected = { ...before }
+  for (const id of ids) expected[id] = [...before[id].filter(l => l !== 'INBOX' && l !== 'SPAM'), move.marker, 'TRASH'].sort()
+  assert.deepEqual(labelsOf(box), expected, 'Only the confirmed messages may move; preserve every other label')
+  assert.deepEqual(labelsOf(f.boxes.a), other, 'Same-ID mail in the other account must not move')
+
+  await button(desk, 'Back to mailbox').click()
+  await room.getByRole('heading', { name: folder, exact: true }).waitFor()
+  await chooseFolder(page, 'Trash')
+  for (const row of [oldTrash, ...targets]) await readRow(page, row.title).waitFor()
+  const trashRows = room.getByRole('list', { name: 'Messages', exact: true }).getByRole('listitem')
+  assert.equal(await trashRows.count(), count + 1, 'Trash must show only prior Trash and the newly moved rows')
+  await button(dock(page), 'Clean').click()
+  const beforeUndo = listReads(), writes = f.writes.length
+  await button(moved, 'Undo / check').click()
+  const undo = desk.getByRole('region', { name: `Undo this ${count}-message cleanup?`, exact: true })
+  await undo.getByText(box.email, { exact: true }).waitFor()
+  assert.equal(f.writes.length, writes, 'Undo preview must not mutate Gmail')
+  f.permission = { owner, action: 'undo', remaining: new Set(ids), before, marker: move.marker }
+  await button(undo, 'Confirm Undo').click()
+  await entries.filter({ hasText: `0 moved, ${count} restored` }).waitFor()
+  assert.equal(f.permission, null, 'Undo must cover every confirmed ID')
+  assert.equal(listReads(), beforeUndo, 'Undo must not search for new IDs')
+  assert.deepEqual(labelsOf(box), before, 'Undo must restore each original location and preserve other labels, including old Trash')
+  assert.deepEqual(labelsOf(f.boxes.a), other)
+  await button(desk, 'Back to mailbox').click()
+  await readRow(page, oldTrash.title).waitFor()
+  assert.equal(await trashRows.count(), 1, 'Only the unrelated old Trash remains after Undo')
+  await chooseFolder(page, folder)
+  for (const row of targets) await readRow(page, row.title).waitFor()
+}
+
+// Hold responses whose bytes have already arrived. Aborting pending network I/O alone
+// cannot win this race: the account must still be checked before results enter the UI.
+async function lateSearch(page, f) {
+  const { a, b } = f.boxes
+  await page.evaluate(base => {
+    const fetchNow = window.fetch
+    const needed = new Set(['shared-letter/full', 'late-a/metadata'])
+    window.__latePostroom = { gates: [], delivered: 0 }
+    window.fetch = async (...args) => {
+      const response = await fetchNow(...args)
+      if (!response.url.startsWith(base)) return response
+      const url = new URL(response.url), key = url.pathname.split('/').pop() + '/' + url.searchParams.get('format')
+      if (!needed.delete(key)) return response
+      if (!needed.size) window.fetch = fetchNow
+      const completed = new Response(await response.arrayBuffer(), { status: response.status, headers: response.headers })
+      Object.defineProperty(completed, 'url', { value: response.url })
+      await new Promise(resolve => window.__latePostroom.gates.push(resolve))
+      window.__latePostroom.delivered++
+      return completed
+    }
+  }, gmail + 'messages/')
+  await readRow(page, a.subject).press('Enter')
+  await page.waitForFunction(() => window.__latePostroom.gates.length === 1)
+  await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  const search = workspace(page).getByRole('searchbox', { name: 'Search mail' })
+  await search.fill('late-only'); await search.press('Enter')
+  await page.waitForFunction(() => window.__latePostroom.gates.length === 2)
+  assert.ok(f.reads.some(r => r.owner === 'a' && r.endpoint === 'messages' && r.q === 'late-only'))
+  await page.evaluate(({ email, forbidden }) => {
+    const watch = () => {
+      const room = document.querySelector('.postroom')
+      if (!room?.innerText.includes(email)) return
+      const text = document.body.innerText
+      if (forbidden.some(s => text.includes(s))) window.__latePostroomLeak = true
+    }
+    window.__postroomObserver = new MutationObserver(watch)
+    window.__postroomObserver.observe(document.body, { childList: true, subtree: true, characterData: true })
+  }, { email: b.email, forbidden: [lateSubject, a.subject, a.body, draftSubject, draftBody] })
+  await switchTo(page, b)
+  await readRow(page, b.subject).waitFor()
+  assert.equal(await search.inputValue(), '', 'A search leaked into B')
+  await readLetter(page, b, { whileOpen: async () => {
+    await page.evaluate(() => window.__latePostroom.gates.forEach(release => release()))
+    await page.waitForFunction(() => window.__latePostroom.delivered === 2)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  } })
+  await readRow(page, b.subject).waitFor()
+  assert.equal(await page.evaluate(() => { window.__postroomObserver.disconnect(); return Boolean(window.__latePostroomLeak) }), false, 'A content rendered while B was active')
+  assert.equal(await readRow(page, lateSubject).count(), 0)
+}
+
+async function journey(page, f) {
+  const room = workspace(page), { a, b } = f.boxes
+  const manage = button(room, 'Manage accounts'), menu = page.getByRole('dialog', { name: 'Mail accounts' })
+  const saved = button(room, `Open draft: ${draftSubject}`)
+  await readLetter(page, a, {followUp:true})
+  await compose(page, f, 'a', false)
+  await chooseFolder(page, 'Drafts'); await saved.waitFor()
+
+  await manage.press('Enter'); await menu.waitFor()
+  await page.keyboard.press('Tab')
+  assert.ok(await menu.evaluate(el => el.contains(document.activeElement)), 'Tab focus escaped the account dialog')
+  await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' })
+  assert.ok(await manage.evaluate(el => document.activeElement === el), 'Escape must return focus to Manage accounts')
+  await manage.click()
+  f.nextGrant = 'b'
+  await button(menu, 'Add Gmail account').click()
+  await readRow(page, b.subject).waitFor()
+  assert.equal(await readRow(page, a.subject).count(), 0)
+  await chooseFolder(page, 'Drafts'); await room.getByText('No drafts in this mailbox.', { exact: true }).waitFor()
+  assert.equal(await saved.count(), 0, 'B must not list A drafts')
+  await compose(page, f, 'b', true)
+  await chooseFolder(page, 'Sent'); await readRow(page, sentSubject).waitFor()
+  await chooseFolder(page, 'Inbox'); await readRow(page, b.subject).waitFor()
+
+  await switchTo(page, a)
+  await saved.waitFor() // A left Drafts; B last used Inbox.
+  await saved.click()
+  const draft = page.getByRole('dialog', { name: 'Gmail draft' })
+  await draft.getByLabel('Message', { exact: true }).waitFor()
+  assert.equal(await draft.getByLabel('Message', { exact: true }).inputValue(), draftBody)
+  assert.equal(await draft.getByLabel('Subject', { exact: true }).inputValue(), draftSubject)
+  await page.keyboard.press('Escape'); await draft.waitFor({ state: 'hidden' })
+  await chooseFolder(page, 'Inbox'); await readRow(page, a.subject).waitFor()
+  await lateSearch(page, f)
+  assert.deepEqual(f.grants, ['a', 'b'], 'Switching a live mailbox must never request a new grant')
+  assert.deepEqual(f.reads.filter(r => r.endpoint === 'profile').map(r => r.owner), ['a', 'b'])
+  assert.deepEqual(f.writes.filter(w => w.endpoint.endsWith('/send')).map(w => w.owner), ['b'])
+  console.log('PASS: two explicit grants; isolated inbox, MIME reader and saved draft; late A list and reader discarded under B; exactly one confirmed B send')
+
+  for (const source of ['reader', 'bulk', 'spam']) await reviewedTrash(page, f, source)
+  await switchTo(page, a)
+  await button(dock(page), 'Clean').click()
+  await room.getByText('No saved cleanups for this mailbox.', { exact: true }).waitFor()
+  const privateValues = [a.body, b.body, draftBody, draftSubject, sentSubject, sentBody, ...[...f.tokens.keys()].map(header => header.slice('Bearer '.length))]
+  assert.ok(await page.evaluate(values => {
+    const data = JSON.stringify([localStorage, sessionStorage])
+    return values.every(value => !data.includes(value))
+  }, privateValues), 'Storage must not contain bearer tokens, reader bodies or draft/send content')
+  const beforeReload = f.reads.length
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await button(room, 'Connect Gmail').waitFor()
+  await button(room, 'Manage accounts').click()
+  await button(menu, `Reconnect ${a.email}`).waitFor(); await button(menu, `Reconnect ${b.email}`).waitFor()
+  assert.deepEqual(f.grants, ['a', 'b'], 'Reload must not automatically reconnect')
+  assert.equal(f.reads.length, beforeReload, 'Local roster must not trigger a mailbox read')
+  assert.equal(f.writes.filter(w => w.endpoint.endsWith('/send')).length, 1, 'Send must never replay')
+  console.log('PASS: independent Cancel and Confirm from the reader, two selected Inbox/Archive rows, and Spam; verified thin label replies, exact Trash contents and Undo; reload retained only disconnected identities')
+
+  await page.clock.install()
+  f.nextGrant = 'a'; await button(menu, `Reconnect ${a.email}`).click()
+  await button(dock(page), 'Compose').click()
+  const editor = page.getByRole('dialog', {name:'New letter'})
+  const interrupted = 'Resume this A-only text after expiry.'
+  await editor.getByLabel('To', {exact:true}).fill(recipient)
+  await editor.getByLabel('Message', {exact:true}).fill(interrupted)
+  const writes = f.writes.length
+  await page.clock.fastForward(3601000)
+  await editor.waitFor({state:'hidden'})
+  await button(room, 'Manage accounts').click(); f.nextGrant = 'b'; await button(menu, `Reconnect ${b.email}`).click()
+  await readRow(page, b.subject).waitFor()
+  assert.equal(await room.getByRole('region',{name:'Interrupted letter'}).count(),0)
+  await button(room,'Manage accounts').click(); f.nextGrant='a'; await button(menu, `Reconnect ${a.email}`).click()
+  await button(dock(page),'Compose').click()
+  await room.getByText('Resume or discard this mailbox’s interrupted letter before starting another.',{exact:true}).waitFor()
+  assert.equal(await editor.count(),0,'Ordinary Compose must not silently restore an earlier recipient')
+  await button(room,'Resume unsent text').click()
+  await editor.getByLabel('Message',{exact:true}).waitFor()
+  assert.equal(await editor.getByLabel('Message',{exact:true}).inputValue(),interrupted)
+  assert.equal(await editor.getByLabel('To',{exact:true}).inputValue(),recipient)
+  await page.keyboard.press('Escape'); await button(editor,'Discard changes').click()
+  await editor.waitFor({state:'hidden'})
+  assert.equal(await room.getByRole('region',{name:'Interrupted letter'}).count(),0)
+  assert.equal(f.writes.length,writes,'Session interruption and recovery must never save or resend automatically')
+  assert.ok(await page.evaluate(value=>!JSON.stringify([localStorage,sessionStorage]).includes(value),interrupted))
+  console.log('PASS: expiry preserves an unsent RAM copy for A only; reconnect and discard cause no provider writes or persistent content')
+}
+
+async function checkProfile(browser, origin, width, height, language, theme) {
+  const { context, page, f } = await open(browser, origin, width, height, language, theme)
+  const bn = language === 'bn', room = workspace(page)
+  let configured
+  try {
+    await page.goto(origin + '/mail/', { waitUntil: 'domcontentloaded' })
+    const connect = button(room, bn ? 'Gmail যুক্ত করুন' : 'Connect Gmail')
+    const unavailable = room.getByRole('status').filter({ hasText: /Gmail is not configured in this build/i })
+    await connect.and(page.locator(':enabled')).or(unavailable).first().waitFor()
+    assert.equal(f.gisLoads + f.grants.length + f.reads.length + f.writes.length, 0, 'Opening Postroom must never contact Google')
+    configured = await connect.isEnabled()
+    if (configured) {
+      f.nextGrant = 'a'; await connect.click()
+      await readRow(page, f.boxes.a.subject, bn).waitFor()
+      assert.equal(f.gisLoads, 1); assert.deepEqual(f.grants, ['a'])
+      assert.ok(f.reads.every(r => r.format !== 'full'), 'Listing mail must not fetch bodies')
+    } else if (width < 840) {
+      await unavailable.waitFor()
+      const actions = dock(page).getByRole('group', { name: bn ? 'মেইলের কাজ' : 'Mail actions' })
+      await actions.waitFor()
+      for (const label of bn ? ['মেইলবক্স', 'লিখুন', 'পরিষ্কার'] : ['Mailbox', 'Compose', 'Clean']) assert.ok(await button(actions, label).isDisabled())
+      await button(actions, bn ? 'অ্যাকাউন্ট' : 'Accounts').press('Enter')
+      const dialog = page.getByRole('dialog', { name: bn ? 'মেইল অ্যাকাউন্ট' : 'Mail accounts' })
+      await dialog.waitFor(); assert.ok(await button(dialog, bn ? 'Gmail অ্যাকাউন্ট যোগ করুন' : 'Add Gmail account').isDisabled())
+      await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'hidden' })
+    }
+    await checkLayout(page, language, theme, configured ? readRow(page, lateSubject, bn) : null)
+    if (configured && process.argv.includes('--screenshots') && ((width === 390 && theme === 'dark') || (width === 1366 && bn && theme === 'light'))) {
+      const file = `android/app/build/reports/postroom/mailbox-${width}-${language}-${theme}.png`
+      await page.mouse.move(width - 2, 2)
+      await page.emulateMedia({reducedMotion: 'no-preference'})
+      await page.locator('main.shell-content').evaluate(async el => { el.scrollTop = 0; await document.fonts.ready; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))) })
+      await page.screenshot({ path: path.resolve(__dirname, '..', file), animations: 'disabled' })
+      await page.emulateMedia({reducedMotion:'reduce'})
+      console.log(`Screenshot: ${file}`)
+    }
+    if (configured && width === 390 && !bn && theme === 'dark') await journey(page, f)
+    else if (configured && (width === 320 || width === 1366)) await readLetter(page, f.boxes.a, { bn })
+  } catch (err) {
+    const alerts = await page.getByRole('alert').allTextContents().catch(() => [])
+    throw new Error(`${language}/${theme} ${width}px: ${[...f.errors, ...alerts, err.message].join('\n')}`, { cause: err })
+  } finally { await context.close() }
+  assert.deepEqual(f.errors, [], 'Unexpected browser, fixture or network activity')
+  return configured
+}
+
+async function main() {
+  const server = await serveExport(), origin = `http://127.0.0.1:${server.address().port}`
+  let browser, webAvailable
+  try {
+    browser = await chromium.launch({ headless: true, executablePath: process.env.SELFSYNC_CHROMIUM_PATH || undefined,
+      proxy: { server: origin, bypass: '127.0.0.1' },
+      args: ['--disable-background-networking', '--disable-quic', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
+    })
+    console.log(`Chromium ${browser.version()} | production out/ | synthetic Google endpoints only; external network blocked`)
+    for (const [width, height] of [[390, 844], [320, 640], [1024, 768], [1366, 900]]) {
+      for (const [language, theme] of [['en', 'dark'], ['bn', 'light'], ['en', 'light'], ['bn', 'dark']]) {
+        const configured = await checkProfile(browser, origin, width, height, language, theme)
+        if (webAvailable === undefined) webAvailable = configured
+        else assert.equal(configured, webAvailable, 'Web client availability changed with viewport, language or theme')
+      }
+      console.log(`PASS: ${width}x${height} ${webAvailable ? 'connected' : 'offline'}, English/Bengali in light/dark`)
+    }
+    if (!webAvailable) {
+      const reason = 'Connected journeys not run: this production export has no Web client. Set NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID to android/gmail-registration.json web.clientId before npm run build.'
+      if (process.argv.includes('--require-connected')) throw new Error(reason)
+      console.log('SKIP:', reason)
+    }
+  } finally {
+    if (browser) await browser.close()
+    await new Promise(resolve => server.close(resolve))
+  }
+}
+
+main().catch(err => { console.error(err); process.exitCode = 1 })

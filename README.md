@@ -9,9 +9,18 @@ SelfSync is a local-first productivity app for Android. Start in **Today** to ca
 | Prayer and Quran | Prayer times are calculated locally for the configured location and method. Check the location, calculation settings and device notification permissions. New Quran text/audio, reverse geocoding and nearby lookups may require internet. |
 | Notes, health and Zakat | Notes use Trash before permanent deletion. Previously stored password notes are not an encrypted vault. BMI handles metric and imperial measurements; Zakat distinguishes manual, online, cached and unavailable rates. |
 | Backup and privacy | Preview a versioned file before restore. Device credentials and password notes are not portable. The app PIN guards the interface, not the underlying record storage. Keep a verified backup before replacing an installation. |
-| Optional connections | Encrypted Drive backups are manual generations, not continuous two-way sync. Optical QR and internet-assisted peer transfer have different requirements. Gmail requires its own user-initiated grant, separate from Drive. Older local-only APKs do not acquire a connection when Cloud settings change. |
+| Postroom / ডাকঘর | A multi-account Gmail workspace. Read mail, search and filter folders, compose/reply/forward, reopen or save plain-text Gmail drafts, and turn a letter into a local follow-up task. Gmail permission is separate from Drive. |
+| Optional connections | Encrypted Drive backups are manual generations, not continuous two-way sync. Optical QR and internet-assisted peer transfer have different requirements. Older local-only APKs do not acquire a connection when Cloud settings change. |
 
 See the [Bengali audit and verification notes](SELFSYNC_AUDIT_BN.md). The original findings refer to commit `4913131`; check the implementation update for current results and outstanding device tests.
+
+## Using Postroom
+
+Open **Mail → Connect Gmail**. Use the active address or **Accounts → Add Gmail account** to add another mailbox. Switching between valid sessions does not prompt Google again. SelfSync remembers verified identities on this device, not bearer tokens; expired sessions or a reload require reconnecting. Removing a remembered address is not Google-wide revocation.
+
+Opening a readable message requests its body and marks it read. Remote images are not loaded. A follow-up task copies only the title and date you approve. Compose always shows the sender; saving a draft and confirming a send are separate, explicit actions. If authorization expires before submission, unsent edits can be recovered as a new letter after reconnecting the **same** account while this unlocked Mail screen remains open. Leaving or locking the app can discard this memory-only copy. Forwards are text only. Drafts containing unsupported formatting or attachments are not silently overwritten. If the result of sending is unknown, check Sent instead of sending another copy.
+
+Tap the subject to read; use the checkbox to select. Review a single message beside its subject, check multiple rows on the same page, or review a preset such as Spam. Confirm the **mailbox, single subject or eligible count** before moving to Trash. Starred, Important, protected senders, sent mail and drafts are excluded. If an older cleanup stopped while verifying its Undo label, use **Recovery ledger → Retry remaining** in the same mailbox. Do not clear app data. Gmail normally empties Trash after 30 days. SelfSync never issues permanent-delete requests.
 
 ## Develop and verify
 
@@ -25,9 +34,10 @@ npm run typecheck
 npm run build
 npx playwright-core install --only-shell chromium
 npm run test:browser
+npm run test:postroom
 ```
 
-The browser suite serves **the production export** on localhost, blocks external requests and uses fresh profiles. `SELFSYNC_BENCH_RUNS=20` additionally measures navigation-to-ready in fresh Chromium contexts with 500 tasks and 2,000 transactions. This is a desktop-browser measurement, not Android launch time or a comparison to Flutter.
+The browser suites serve **the production export** on localhost and use fresh profiles. The Postroom runner intercepts Google sign-in and Gmail with synthetic mailboxes, never a live account. For a configured web build, `npm run test:postroom -- --require-connected` makes the connected account-switching, draft, sending and Trash/Undo checks mandatory. `SELFSYNC_BENCH_RUNS=20` with `test:browser` additionally measures navigation-to-ready with 500 tasks and 2,000 transactions. This is a desktop-browser measurement, not Android launch time or a comparison to Flutter.
 
 ## Build an APK
 
@@ -40,7 +50,7 @@ From `android/`, run `bash gradlew :app:testDebugUnitTest :app:assemblePreview` 
 
 **Preview** is optimized and signed with a development key under `com.selfsync.app.preview`. It installs beside the original and **does not upgrade it or copy its data**. Development keys may differ between machines or CI runs. Do not uninstall an existing app to fix a signature mismatch. To bring portable records across, export and verify a backup in the original app first.
 
-**Production** retains `com.selfsync.app` and uses version code `2` (`1.1.0`). Set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` privately, then run `:app:assembleRelease :app:bundleRelease`. Use the same signing identity as the previously distributed app (or the existing Play App Signing/upload arrangement). The production build rejects missing signing configuration; it never substitutes a debug key. In GitHub Actions pushes build a preview; production requires an explicit workflow dispatch with `production` selected and signing secrets configured.
+**Production** retains `com.selfsync.app` and uses version code `4` (`1.2.1`). Set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` privately, then run `:app:assembleRelease :app:bundleRelease`. Use the same signing identity as the previously distributed app (or the existing Play App Signing/upload arrangement). The production build rejects missing signing configuration; it never substitutes a debug key. In GitHub Actions pushes build a preview; production requires an explicit workflow dispatch with `production` selected and signing secrets configured.
 
 Google client IDs are optional: leave **both** unset for a local-only build. The official Android Gmail registration is recorded in [`android/gmail-registration.json`](android/gmail-registration.json), not in the preview signing configuration. Confirm its Cloud project, set the public Android ID, and run `npm run google:check:android` before building a connected release. A Web ID is not needed for Android Gmail alone. Web Gmail uses a Web client; Android Drive requires both types. See [project and signer checks](GOOGLE_AUTH_FIX.md). Never bundle a client secret, private key or keystore password.
 

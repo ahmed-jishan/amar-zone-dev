@@ -11,8 +11,8 @@ android {
         applicationId "com.selfsync.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.1.0"
+        versionCode 4
+        versionName "1.2.1"
         resValue 'string', 'gmail_registered_package', gmailRegistration.packageName
         resValue 'string', 'gmail_registered_client_id', gmailRegistration.clientId
         resValue 'string', 'gmail_registered_certificate_sha1', gmailRegistration.certificateSha1

@@ -12,7 +12,7 @@ const sections = [
   ['/tasks/', 'Tasks', 'কাজ'],
   ['/money/', 'Money', 'টাকা'],
   ['/settings/', 'Settings', 'সেটিংস'],
-  ['/mail/', 'Gmail cleaner', 'জিমেইল ক্লিনার'],
+  ['/mail/', 'Postroom / Gmail', 'ডাকঘর / জিমেইল'],
 ] as const
 
 type Result = { title: string; href: string }

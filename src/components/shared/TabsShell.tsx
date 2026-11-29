@@ -1,11 +1,11 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter } from 'next/navigation'
 import { Capacitor } from '@capacitor/core'
-import { Bell, CalendarDays, CheckSquare, Moon, Search, Settings, Wallet } from 'lucide-react'
+import { Bell, CalendarDays, CheckSquare, Mail, Moon, Search, Settings, Wallet } from 'lucide-react'
 import AppLockGate from '@/components/security/AppLockGate'
 import DurableStorageNotice from '@/lib/store/DurableStorageNotice'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
@@ -30,6 +30,8 @@ const destinations = [
   { path: '/settings', icon: Settings, en: 'Settings', bn: 'সেটিংস' },
 ]
 
+export const MailDockHost = createContext<HTMLDivElement | null>(null)
+
 function StartupSkeleton() {
   return (
     <main className="shell-startup" aria-busy="true" aria-label="SelfSync">
@@ -42,7 +44,9 @@ function StartupSkeleton() {
 function dismissTopDialog() {
   const dialogs = Array.from(document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"], [aria-modal="true"], [data-modal-open="true"]'))
     .filter((el) => el.getClientRects().length > 0)
-  const modal = dialogs.filter((el) => el.tagName === 'DIALOG').at(-1) ?? dialogs.at(-1)
+  // The active native dialog can precede another open dialog in document order.
+  const focused = document.activeElement?.closest<HTMLElement>('dialog[open]')
+  const modal = focused && dialogs.includes(focused) ? focused : dialogs.filter((el) => el.tagName === 'DIALOG').at(-1) ?? dialogs.at(-1)
   if (!modal) return false
   const dismiss = modal.querySelector<HTMLElement>('[data-back-dismiss], button[aria-label="Close" i], button[aria-label^="Close " i]')
   if (dismiss) dismiss.click()
@@ -59,6 +63,8 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   const bn = useSettingsStore((s) => s.language === 'bn')
   const calculatorEnabled = useSettingsStore((s) => s.calculatorEnabled)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [mailHost, setMailHost] = useState<HTMLDivElement | null>(null)
+  const isMail = route === '/mail'
   const main = useRef<HTMLElement>(null)
   const positions = useRef(new Map<string, number>())
   const searchButton = useRef<HTMLButtonElement>(null)
@@ -109,6 +115,9 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
       <header className="shell-bar">
         <Link className="shell-brand" href="/home/" prefetch={false} lang="en">SelfSync</Link>
         <div className="shell-tools">
+          <Link className="shell-mail-link" href="/mail/" prefetch={false} scroll={false} aria-current={isMail ? 'page' : undefined}>
+            <Mail size={18} aria-hidden="true" /><span>{bn ? 'মেইল' : 'Mail'}</span>
+          </Link>
           <button ref={searchButton} className="shell-tool" type="button" aria-haspopup="dialog" aria-label={bn ? 'অ্যাপে খুঁজুন' : 'Search the app'} onClick={openSearch}>
             <Search size={20} aria-hidden="true" />
           </button>
@@ -117,16 +126,21 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
       </header>
       <main className="shell-content" ref={main} onScroll={(e) => positions.current.set(route, e.currentTarget.scrollTop)}>
         <DurableStorageNotice />
-        {children}
+        <MailDockHost.Provider value={isMail ? mailHost : null}>{children}</MailDockHost.Provider>
       </main>
       <nav className="shell-nav" aria-label={bn ? 'প্রধান নেভিগেশন' : 'Main navigation'}>
         <div className="bottom-nav">
-          {destinations.map(({ path, icon: Icon, en, bn: label }) => (
-            <Link key={path} href={`${path}/`} prefetch={false} scroll={false} className="shell-destination" aria-current={route === path ? 'page' : undefined}
-              onFocus={() => { if (route !== path) router.prefetch(`${path}/`) }} onPointerDown={() => { if (route !== path) router.prefetch(`${path}/`) }}>
-              <Icon size={20} aria-hidden="true" /><span>{bn ? label : en}</span>
-            </Link>
-          ))}
+          <div className="shell-dock">
+            {isMail && <div className="shell-mail-host" ref={setMailHost} />}
+            <div className="shell-destinations">
+              {destinations.map(({ path, icon: Icon, en, bn: label }) => (
+                <Link key={path} href={`${path}/`} prefetch={false} scroll={false} className="shell-destination" data-center={path === '/home' || undefined} aria-current={route === path ? 'page' : undefined}
+                  onFocus={() => { if (route !== path) router.prefetch(`${path}/`) }} onPointerDown={() => { if (route !== path) router.prefetch(`${path}/`) }}>
+                  <span className="shell-symbol"><Icon size={20} aria-hidden="true" /></span><span>{bn ? label : en}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
         </div>
       </nav>
       {searchOpen && <SearchPanel bn={bn} onClose={closeSearch} onNavigate={() => setSearchOpen(false)} />}

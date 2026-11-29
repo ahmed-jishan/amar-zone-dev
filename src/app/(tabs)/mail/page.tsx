@@ -1,195 +1,203 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { Capacitor } from '@capacitor/core'
-import { Mail, ShieldCheck, Trash2, Undo2 } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import dynamic from 'next/dynamic'
+import { Archive, ArrowUpRight, Check, ChevronDown, FilePenLine, Inbox, Mail, MailPlus, PenLine, Send, ShieldAlert, SlidersHorizontal, Star, Trash2, UsersRound, X } from 'lucide-react'
+import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import { gmailAuth, gmailUnavailable, type MailAccount } from '@/lib/mail/gmailAuth'
-import {
-  GMAIL_PRESETS, continueGmailOperation, getGmailHistory, getProtectedSenders, mailWriteDisabled,
-  previewGmail, setProtectedSender, trashGmailMatches, type GmailPreview, type MailHistory, type MailProgress,
-} from '@/lib/mail/gmailCleaner'
+import type { MailFolder } from '@/lib/mail/mailbox'
+import type { LetterFields } from '@/lib/mail/gmailCompose'
+import type { ComposeSeed } from '@/features/mail/MailComposer'
+import MailAccounts from '@/features/mail/MailAccounts'
+import MailboxList, { type MailHeading, type MailSelection } from '@/features/mail/MailboxList'
+import MailDock from '@/features/mail/MailDock'
+import { problem } from '@/features/mail/mailFormat'
+import '@/features/mail/postroom.css'
 
-const card = 'rounded-2xl border border-[rgba(var(--border),0.6)] bg-[rgba(var(--border),0.07)] p-4 sm:p-5'
-const muted = 'text-sm leading-6 text-[rgb(var(--muted))]'
-const button = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[rgba(var(--border),0.7)] px-4 py-2 text-sm font-semibold disabled:opacity-50'
-const primary = `${button} border-transparent bg-blue-600 text-white`
-const message = (err: unknown) => err instanceof Error ? err.message : 'The request did not finish.'
-type Job = { signal: AbortSignal; onProgress: (progress: MailProgress) => void }
+const MailReader = dynamic(() => import('@/features/mail/MailReader'), { ssr: false })
+const MailComposer = dynamic(() => import('@/features/mail/MailComposer'), { ssr: false })
+const MailDrafts = dynamic(() => import('@/features/mail/MailDrafts'), { ssr: false })
+const TriagePanel = dynamic(() => import('@/features/mail/TriagePanel'), { ssr: false })
 
-export default function MailCleanerPage() {
-  const [support, setSupport] = useState<string | null>('Checking availability...')
-  const [readOnly, setReadOnly] = useState<string | null>(null)
-  const [account, setAccount] = useState<MailAccount | null>(null)
-  const [selected, setSelected] = useState<string>(GMAIL_PRESETS[0].id)
-  const [preview, setPreview] = useState<GmailPreview | null>(null)
-  const [senders, setSenders] = useState<string[]>([]), [address, setAddress] = useState('')
-  const [history, setHistory] = useState<MailHistory[]>([]), [revision, setRevision] = useState(0)
-  const [storeError, setStoreError] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState('')
-  const [busy, setBusy] = useState(''), [stopping, setStopping] = useState(false)
-  const [progress, setProgress] = useState<MailProgress | null>(null)
-  const active = useRef<{ controller: AbortController; name: string } | null>(null)
-  const mounted = useRef(false)
+type Folder = MailFolder | 'drafts'
+type View = { folder: Folder; query: string; unread: boolean }
+type RecoveryBook = Map<string, { email: string; fields: Readonly<LetterFields> }>
+const inbox: View = { folder: 'inbox', query: '', unread: false }
+const accountKey = (account: MailAccount) => JSON.stringify([account.id, account.email])
+const folders = [
+  { id: 'inbox', en: 'Inbox', bn: 'ইনবক্স', Icon: Inbox }, { id: 'all', en: 'All mail', bn: 'সব চিঠি', Icon: Mail }, { id: 'starred', en: 'Starred', bn: 'তারকা চিহ্নিত', Icon: Star },
+  { id: 'sent', en: 'Sent', bn: 'পাঠানো', Icon: Send }, { id: 'drafts', en: 'Drafts', bn: 'ড্রাফট', Icon: FilePenLine },
+  { id: 'archive', en: 'Archive', bn: 'আর্কাইভ', Icon: Archive }, { id: 'spam', en: 'Spam', bn: 'স্প্যাম', Icon: ShieldAlert },
+  { id: 'trash', en: 'Trash', bn: 'ট্র্যাশ', Icon: Trash2 },
+] as const
+const empty = { active: null, accounts: [], epoch: 0 } as const
+const snapshot = () => gmailAuth.snapshot()
+const subscribe = (fn: () => void) => gmailAuth.subscribe(fn)
+
+function Seal() {
+  return <svg aria-hidden="true" className="post-seal" viewBox="0 0 93 44" fill="none"><g stroke="currentColor" strokeWidth="1.5"><circle cx="22" cy="22" r="19" /><circle cx="22" cy="22" r="15.5" strokeDasharray="2 2.8" /><path d="M12 18h20v11H12z M12 18l10 7 10-7 M41 15c10-6 14 6 25 0s15 5 24 0m-49 7c10-6 14 6 25 0s15 5 24 0m-49 7c10-6 14 6 25 0s15 5 24 0" /></g></svg>
+}
+
+function EnvelopeArt() {
+  return <svg className="post-envelope-art" aria-hidden="true" viewBox="0 0 230 152" fill="none">
+    <g transform="rotate(-8 116 78)"><path d="M29 31h171v101H29z" fill="var(--post-surface)" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M30 32l80 58a11 11 0 0 0 13 0l76-58M30 131l58-51m110 51l-55-49" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M35 27h160m-151-5h138" stroke="currentColor" opacity=".4" /><path d="M40 120h37m-37 5h27" stroke="currentColor" strokeWidth="1.5" /></g>
+    <g transform="rotate(9 175 44)"><rect x="154" y="20" width="43" height="48" rx="1" fill="var(--post-soft)" stroke="currentColor" strokeWidth="2.3" strokeDasharray="3 2" /><path d="M159 25h33v38h-33z" stroke="currentColor" opacity=".5" /><circle cx="176" cy="41" r="9" stroke="currentColor" /><path d="M170 41l4 4 8-8m-15 19h18" stroke="currentColor" strokeWidth="2" /></g>
+    <path d="M121 55c13-8 20 6 34-1s23 5 34-1m-67 9c13-8 21 6 34-1s22 5 34-1" stroke="var(--post-stamp)" strokeWidth="1.55" />
+  </svg>
+}
+
+function Workspace({ account, bn, initial, remember, recovery, onAccounts }: { account: MailAccount; bn: boolean; initial: View; remember: (v: View) => void; recovery: RecoveryBook; onAccounts: () => void }) {
+  const [view, setView] = useState(initial), [mode, setMode] = useState<'mailbox' | 'cleanup'>('mailbox')
+  const [selection, setSelection] = useState<MailSelection>(), [reader, setReader] = useState<MailHeading | null>(null), [seed, setSeed] = useState<ComposeSeed | null>(null)
+  const [initialPreset, setInitialPreset] = useState<'spam'>()
+  const [unsent, setUnsent] = useState(() => { const copy = recovery.get(account.id); return copy?.email === account.email ? copy.fields : undefined })
+  const [restoring, setRestoring] = useState(false), [discarding, setDiscarding] = useState(false)
+  const [notice, setNotice] = useState(''), [revision, setRevision] = useState(0)
+  const refresh = useCallback(() => setRevision(n => n + 1), [])
+  const folder = folders.find(f => f.id === view.folder) || folders[0]
+  function update(next: View) { setView(next); remember(next); setNotice('') }
+  function openFolder(id: Folder) { setMode('mailbox'); setSelection(undefined); setReader(null); update({ ...inbox, folder: id }) }
+  function cleanup(selected?: MailSelection, preset?: 'spam') { setReader(null); setSelection(selected); setInitialPreset(preset); setMode('cleanup'); setNotice('') }
+  function compose() { openEditor({kind:'new'}) }
+  function resume() { if (unsent) { setReader(null); setRestoring(true); setSeed({kind:'new'}); setNotice('') } }
+  function openEditor(next: ComposeSeed) {
+    setReader(null)
+    if (unsent) { setNotice(bn ? 'অন্য চিঠি লেখার আগে এই ঠিকানার অসমাপ্ত লেখাটি খুলুন বা বাদ দিন।' : 'Resume or discard this mailbox’s interrupted letter before starting another.'); return }
+    setRestoring(false); setSeed(next); setNotice('')
+  }
+  function clearCopy() { recovery.delete(account.id); setUnsent(undefined); setDiscarding(false) }
+  function interrupted(fields: Readonly<LetterFields>) {
+    if (gmailAuth.snapshot().accounts.some(e => e.account.id === account.id && e.account.email === account.email)) {
+      recovery.set(account.id, { email: account.email, fields: Object.freeze({ to: fields.to, cc: fields.cc, bcc: fields.bcc, subject: fields.subject, body: fields.body }) })
+    }
+  }
+  useEffect(() => {
+    if (mode !== 'cleanup') return
+    const back = (e: Event) => { e.preventDefault(); setMode('mailbox'); setSelection(undefined); refresh() }
+    window.addEventListener('selfsync:back', back)
+    return () => window.removeEventListener('selfsync:back', back)
+  }, [mode, refresh])
+
+  return <>
+    <div className="post-workbar">
+      <div className="post-mode" aria-label={bn ? 'ডাকঘরের অংশ' : 'Postroom sections'}>
+        <button type="button" aria-pressed={mode === 'mailbox'} onClick={() => { setMode('mailbox'); setSelection(undefined) }}><Mail size={16} aria-hidden="true" />{bn ? 'মেইলবক্স' : 'Mailbox'}</button>
+        <button type="button" aria-pressed={mode === 'cleanup'} onClick={() => cleanup()}><SlidersHorizontal size={16} aria-hidden="true" />{bn ? 'পরিষ্কার' : 'Cleanup'}</button>
+      </div>
+      <button type="button" className="post-btn post-btn--ink post-top-compose" onClick={compose}><PenLine size={17} aria-hidden="true" />{bn ? 'চিঠি লিখুন' : 'Compose'}</button>
+    </div>
+    {notice && <p role="status" className="post-notice post-success"><Check size={16} aria-hidden="true" />{notice}<button type="button" className="post-icon" aria-label={bn ? 'বার্তা সরান' : 'Dismiss notice'} onClick={() => setNotice('')}><X size={15} /></button></p>}
+    {unsent && !seed && <section className="post-recovery" aria-label={bn ? 'অসমাপ্ত চিঠি' : 'Interrupted letter'}>
+      <strong>{bn ? 'এই ঠিকানার অসমাপ্ত লেখা আছে' : 'An unfinished letter for this address'}</strong>
+      <p>{bn ? 'সেশন থামার আগের লেখা শুধু এই পর্দার মেমরিতে আছে। এটি Gmail ড্রাফট নয়। নতুন চিঠি হিসেবে খুলে প্রাপক যাচাই করুন।' : 'Your unsent text is still in this screen’s memory, not in Gmail. Reopen it as a new letter and check the recipients.'}</p>
+      <div className="post-tool-row"><button type="button" className="post-btn post-btn--ink" onClick={resume}>{bn ? 'অসমাপ্ত লেখা খুলুন' : 'Resume unsent text'}</button>
+        {discarding ? <><button type="button" className="post-btn post-btn--danger" onClick={clearCopy}>{bn ? 'স্থানীয় কপি বাদ দেওয়া নিশ্চিত করুন' : 'Confirm discard local copy'}</button><button type="button" className="post-btn" onClick={() => setDiscarding(false)}>{bn ? 'রাখুন' : 'Keep copy'}</button></> : <button type="button" className="post-btn" onClick={() => setDiscarding(true)}>{bn ? 'স্থানীয় কপি বাদ দিন' : 'Discard local copy'}</button>}
+      </div></section>}
+    {mode === 'cleanup' ? <TriagePanel account={account} bn={bn} selection={selection?.ids} listedMessage={selection?.single} initialPreset={initialPreset} reviewOnEntry={selection !== undefined || initialPreset === 'spam'} onRefresh={refresh} onBack={() => { setMode('mailbox'); setSelection(undefined); refresh() }} />
+      : <div className="post-desk">
+        <nav className="post-folders" aria-label={bn ? 'মেইল ফোল্ডার' : 'Mail folders'}><p className="post-eyebrow">{bn ? 'চিঠির খোপ' : 'Pigeonholes'}</p>
+          {folders.map(({id,en,bn:label,Icon}) => <button key={id} type="button" aria-pressed={view.folder === id} onClick={() => openFolder(id)}><Icon size={17} aria-hidden="true" />{bn ? label : en}</button>)}
+        </nav>
+        <section className="post-shelf" aria-label={bn ? folder.bn : folder.en}>
+          <header className="post-folder-head"><div><span className="post-eyebrow">{bn ? 'বর্তমান খোপ' : 'Current folder'}</span><h2>{bn ? folder.bn : folder.en}</h2></div>
+            <label className="post-folder-picker"><span>{bn ? 'ফোল্ডার' : 'Folders'}</span><ChevronDown size={15} aria-hidden="true" />
+              <select aria-label={bn ? 'মেইলবক্স ফোল্ডার' : 'Mailbox folder'} value={view.folder} onChange={e => { const next = folders.find(f => f.id === e.target.value); if (next) openFolder(next.id) }}>
+                {folders.map(f => <option value={f.id} key={f.id}>{bn ? f.bn : f.en}</option>)}
+              </select></label>
+          </header>
+          {view.folder === 'all' && <p className="post-folder-note">{bn ? 'ইনবক্স, পাঠানো ও আর্কাইভ একসঙ্গে খুঁজুন। ড্রাফট, স্প্যাম ও ট্র্যাশ আলাদা খোপে থাকে।' : 'Search Inbox, Sent and Archive together. Drafts, Spam and Trash have separate folders.'}</p>}
+          {view.folder === 'spam' && <div className="post-spam-entry"><p>{bn ? 'স্প্যাম ফোল্ডার পরিষ্কারের আগে সুরক্ষিত চিঠি বাদ দিয়ে যাচাই করুন।' : 'Review the Spam folder first. Protected messages stay out of the cleanup.'}</p><button type="button" className="post-btn" onClick={() => cleanup(undefined, 'spam')}><ShieldAlert size={16} />{bn ? 'স্প্যাম যাচাই করুন' : 'Review Spam folder'}</button></div>}
+          {view.folder === 'drafts' ? <MailDrafts bn={bn} account={account} revision={revision} onOpen={id => openEditor({kind:'draft', id})} />
+            : <MailboxList key={JSON.stringify(view)} account={account} bn={bn} folder={view.folder} query={view.query} unread={view.unread} revision={revision}
+                onSearch={query => update({...view, query})} onUnread={() => update({...view, unread:!view.unread})} onOpen={setReader} onReview={cleanup} />}
+        </section>
+      </div>}
+    {reader && <MailReader key={reader.id} bn={bn} account={account} id={reader.id} onClose={() => setReader(null)} onChange={refresh} onCompose={(kind, message) => openEditor({kind, message})} onTrash={id => { if (id === reader.id) cleanup({ ids: [id], single: reader }) }}
+      onMoved={msg => { setReader(null); refresh(); setNotice(msg) }} />}
+    {seed && <MailComposer bn={bn} account={account} seed={seed} initialFields={restoring ? unsent : undefined} onInterrupted={interrupted}
+      onDiscard={() => { if (restoring) clearCopy() }} onWriteStart={() => { if (restoring) clearCopy() }} onClose={() => setSeed(null)}
+      onSent={() => { refresh(); setNotice(bn ? 'Gmail এই অ্যাকাউন্ট থেকে মেইল পাঠানোর অনুরোধ গ্রহণ করেছে।' : 'Gmail accepted the message from this account.') }}
+      onSaved={() => { refresh(); setNotice(bn ? 'এই Gmail অ্যাকাউন্টে ড্রাফট সংরক্ষিত হয়েছে।' : 'Draft saved in this Gmail account.') }} />}
+    <MailDock bn={bn} connected active={mode} onInbox={() => openFolder('inbox')} onCompose={compose} onCleanup={() => cleanup()} onAccounts={onAccounts} />
+  </>
+}
+
+export default function PostroomPage() {
+  const bn = useSettingsStore(s => s.language === 'bn')
+  const state = useSyncExternalStore(subscribe, snapshot, () => empty)
+  const [accountsOpen, setAccountsOpen] = useState(false), [support, setSupport] = useState<string | null>('…')
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const connecting = useRef<object | null>(null), views = useRef(new Map<string, View>())
+  const recovery = useRef<RecoveryBook>(new Map())
+  const active = state.active
 
   useEffect(() => {
-    mounted.current = true
-    setSupport(gmailUnavailable()); setReadOnly(mailWriteDisabled()); setAccount(gmailAuth.current())
-    return () => {
-      mounted.current = false
-      active.current?.controller.abort()
-      if (active.current?.name === 'Connecting') gmailAuth.disconnect()
-    }
+    gmailAuth.hydrate(); setSupport(gmailUnavailable())
+    const book = recovery.current
+    return () => { book.clear(); if (connecting.current) gmailAuth.cancelConnect(); connecting.current = null }
   }, [])
-
   useEffect(() => {
-    if (!account) { setHistory([]); setSenders([]); setStoreError(''); return }
-    const reload = () => {
-      try {
-        setHistory(getGmailHistory(account)); setSenders(getProtectedSenders(account)); setStoreError('')
-      } catch (err) { setHistory([]); setSenders([]); setStoreError(message(err)) }
-    }
-    const changed = (event: StorageEvent) => {
-      if (event.key === null || event.key.startsWith('selfsync-gmail-')) { setPreview(null); reload() }
-    }
-    const expire = () => {
-      if (gmailAuth.current() !== account) {
-        setAccount(null); setPreview(null); setNotice('Gmail session ended. Reconnect the same account to access its history.')
-      }
-    }
-    reload()
-    const timer = setTimeout(expire, Math.max(0, gmailAuth.expiresAt() - Date.now() + 1))
-    window.addEventListener('storage', changed); window.addEventListener('focus', expire)
-    return () => { clearTimeout(timer); window.removeEventListener('storage', changed); window.removeEventListener('focus', expire) }
-  }, [account, revision])
-
-  async function perform(name: string, task: (job: Job) => Promise<void>) {
-    if (active.current) return
-    const controller = new AbortController()
-    active.current = { name, controller }
-    setBusy(name); setStopping(false); setError(''); setNotice(''); setProgress(null)
+    for (const [id, value] of recovery.current) if (!state.accounts.some(e => e.account.id === id && e.account.email === value.email)) recovery.current.delete(id)
+    const kept = new Set(state.accounts.map(e => accountKey(e.account)))
+    for (const key of views.current.keys()) if (!kept.has(key)) views.current.delete(key)
+  }, [state.accounts])
+  async function connect(expected?: MailAccount) {
+    if (connecting.current || support) return
+    const ticket = {}; connecting.current = ticket; setBusy(true); setError('')
     try {
-      await task({ signal: controller.signal, onProgress: p => { if (mounted.current && !controller.signal.aborted) setProgress(p) } })
-    } catch (err) {
-      if (mounted.current && !controller.signal.aborted) setError(message(err))
-    } finally {
-      active.current = null
-      if (mounted.current) {
-        if (controller.signal.aborted) setNotice(name === 'Connecting' ? 'Gmail sign-in cancelled. No mailbox was connected.' : 'Stopped. Check the operation history for any requests already sent.')
-        setAccount(gmailAuth.current()); setRevision(n => n + 1); setBusy(''); setStopping(false); setProgress(null)
-      }
-    }
+      await gmailAuth.connect(expected)
+      if (ticket === connecting.current) setAccountsOpen(false)
+    } catch (err) { if (ticket === connecting.current) setError(problem(err, bn)) }
+    finally { if (ticket === connecting.current) { connecting.current = null; setBusy(false) } }
   }
-
-  function connect() {
-    setPreview(null); setAccount(null); setAddress('')
-    void perform('Connecting', async () => { await gmailAuth.connect() })
+  function cancel() {
+    if (connecting.current) gmailAuth.cancelConnect()
+    connecting.current = null; setBusy(false); setError(''); setAccountsOpen(false)
   }
-
-  function stop() {
-    active.current?.controller.abort()
-    if (active.current?.name === 'Connecting') gmailAuth.disconnect()
-    setStopping(true)
+  function accounts() { setError(''); setAccountsOpen(true) }
+  function switchTo(account: MailAccount, connected: boolean) {
+    if (!connected) { void connect(account); return }
+    if (gmailAuth.switchAccount(account.id)) { setError(''); setAccountsOpen(false) }
+    else setError(bn ? 'সেশনের মেয়াদ শেষ। ঠিকানাটি আবার যুক্ত করুন।' : 'This session has ended. Reconnect the address to open it.')
   }
-
-  function review() {
-    if (!account) return
-    setPreview(null)
-    void perform('Previewing', async job => {
-      const snapshot = await previewGmail(account, selected, job)
-      if (mounted.current && !job.signal.aborted) setPreview(snapshot)
-    })
+  function forget(account: MailAccount) {
+    views.current.delete(accountKey(account)); recovery.current.delete(account.id)
+    try { gmailAuth.disconnect(account.id); setError('') }
+    catch (err) { setError(problem(err, bn)) }
   }
-
-  function move() {
-    const snapshot = preview
-    if (!snapshot || !window.confirm(`Move up to ${snapshot.entries.length} reviewed messages in ${snapshot.account.email} to Gmail Trash? Changed or newly protected messages will be skipped. Gmail normally deletes Trash after 30 days.`)) return
-    setPreview(null)
-    void perform('Moving', async job => { await trashGmailMatches(snapshot, job) })
-  }
-
-  function resume(item: MailHistory, action: 'retry' | 'undo') {
-    if (!account) return
-    const prompt = action === 'retry' ? `Retry only the remaining IDs from this ${item.total}-message review?` : 'Stop this cleanup and undo only messages still in Trash with its recovery label?'
-    if (!window.confirm(`${account.email}: ${prompt}`)) return
-    setPreview(null)
-    void perform(action === 'undo' ? 'Undoing' : 'Retrying', async job => { await continueGmailOperation(account, item.id, action, job) })
-  }
-
-  function protect(sender: string, value: boolean) {
-    if (!account) return
-    setPreview(null)
-    void perform('Updating sender list', async () => { await setProtectedSender(account, sender, value); if (mounted.current) setAddress('') })
-  }
-
-  const cannotWrite = Boolean(busy || readOnly || storeError)
-  const visible = preview && preview.account.id === account?.id && preview.account.email === account.email && preview.presetId === selected ? preview : null
-  return (
-    <main className="mx-auto max-w-[740px] space-y-4 px-4 pb-28 pt-6 text-[rgb(var(--fg))]">
-      <header className="flex items-center gap-3">
-        <div className="rounded-2xl bg-blue-500/15 p-3 text-blue-500"><Mail aria-hidden size={24} /></div>
-        <div><h1 className="text-xl font-bold">Mail Cleaner</h1><p className={muted}>Review a Gmail search before changing anything.</p></div>
+  return <section className="post-theme postroom" lang={bn ? 'bn' : 'en'} aria-labelledby="postroom-title">
+    <div className="post-wrap">
+      <header className={`post-masthead${active ? ' post-masthead--active' : ''}`}><div className="post-mast-copy"><p className="post-byline"><span className="post-mark" aria-hidden="true"><Mail size={14} /></span><span lang="en">SELFSYNC</span><span className="post-rule" aria-hidden="true" /><span className="post-byline-caption">{bn ? 'ব্যক্তিগত চিঠিপত্র' : 'Personal correspondence'}</span></p>
+        <h1 id="postroom-title">{bn ? 'ডাকঘর' : 'Postroom'}<span className="post-stop" aria-hidden="true">.</span></h1></div>
+        {active ? <button type="button" className="post-identity" aria-haspopup="dialog" aria-label={bn ? 'অ্যাকাউন্ট পরিচালনা' : 'Manage accounts'} onClick={accounts}>
+          <span className="post-avatar is-current" aria-hidden="true">{active.email.slice(0,1).toLocaleUpperCase()}</span>
+          <span className="post-account-type"><small>{bn ? 'সক্রিয় মেইলবক্স' : 'Active mailbox'}</small><b dir="ltr">{active.email}</b></span><ChevronDown size={17} aria-hidden="true" />
+        </button> : <Seal />}
       </header>
-
-      {!account ? <section className={card}>
-        <h2 className="font-bold">Optional Gmail access</h2>
-        <p className={`mt-2 ${muted}`}>This tab requests Gmail modify permission separately from Drive backup. The cleaner reads labels, senders and sample subjects, not message bodies or attachments. It never permanently deletes messages.</p>
-        <p className={`mt-2 ${muted}`}>A confirmed cleanup adds a hidden recovery label in Gmail. Undo uses it together with a record on this device. An empty label can remain after Undo. Reconnect the same mailbox after closing or refreshing this tab.</p>
-        {support && <p className="mt-3 text-sm font-medium" role="status">{support}</p>}
-        <button type="button" className={`mt-4 ${primary}`} disabled={!!busy || !!support} onClick={connect}>Connect Gmail</button>
-      </section> : <>
-        <section className={`${card} flex flex-wrap items-center justify-between gap-2`}>
-          <div className="min-w-0"><h2 className="text-xs font-bold uppercase tracking-wide text-[rgb(var(--muted))]">Mailbox for this tab</h2><p className="break-all font-semibold">{account.email}</p></div>
-          <div className="flex flex-wrap gap-2"><button className={button} disabled={!!busy} onClick={connect}>{Capacitor.getPlatform() === 'android' ? 'Reconnect Gmail' : 'Switch account'}</button>
-            <button className={button} disabled={!!busy} onClick={() => { gmailAuth.disconnect(); setAccount(null); setPreview(null); setError(''); setAddress(''); setNotice('Disconnected from this tab. To revoke Google permissions, use your Google Account settings.') }}>Disconnect</button></div>
-        </section>
-
-        <section className={card}>
-          <h2 className="font-bold">1. Choose a search</h2>
-          <div className="mt-3 flex flex-wrap gap-2">{GMAIL_PRESETS.map(preset => <button key={preset.id} type="button" aria-pressed={selected === preset.id} disabled={!!busy}
-            onClick={() => { setSelected(preset.id); setPreview(null); setError('') }} className={`${button} ${selected === preset.id ? 'border-blue-500 bg-blue-500/10' : ''}`}>{preset.title}</button>)}</div>
-          <p className={`mt-3 ${muted}`}>Search: <code>{GMAIL_PRESETS.find(p => p.id === selected)?.query}</code>. Starred, Important, sent, draft, trashed and protected-sender messages are excluded. Unknown senders are skipped.</p>
-          <details className="mt-3 rounded-xl border border-[rgba(var(--border),0.5)] p-3">
-            <summary className="cursor-pointer text-sm font-semibold"><ShieldCheck className="mr-1 inline" size={17} aria-hidden /> Protected senders ({senders.length})</summary>
-            <p className={`mt-2 ${muted}`}>Protect an exact From address. Changing this list clears the preview.</p>
-            <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); protect(address, true) }}>
-              <input type="email" required aria-label="Sender email address" placeholder="sender@example.com" value={address} disabled={cannotWrite} onChange={e => setAddress(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-[rgba(var(--border),0.6)] bg-transparent px-3 py-2 text-sm" />
-              <button className={button} disabled={cannotWrite || !address.trim()}>Protect</button>
-            </form>
-            {senders.map(sender => <div key={sender} className="mt-2 flex items-center justify-between gap-2"><span className="break-all text-sm">{sender}</span><button className={button} disabled={cannotWrite} onClick={() => protect(sender, false)} aria-label={`Stop protecting ${sender}`}>Remove</button></div>)}
-          </details>
-          <button type="button" className={`mt-4 ${primary}`} disabled={!!busy || !!storeError} onClick={review}>{visible ? 'Refresh preview' : 'Preview eligible messages'}</button>
-        </section>
-
-        {visible && <section className={card}>
-          <h2 className="font-bold">2. Review {visible.entries.length.toLocaleString()} eligible messages</h2>
-          <p className={`mt-1 break-words ${muted}`}>{visible.account.email}: <code>{visible.query}</code></p>
-          <p className={`mt-2 ${muted}`}>Checked {visible.scanned.toLocaleString()} IDs; {(visible.scanned - visible.entries.length).toLocaleString()} excluded. {visible.limited ? 'Limited to the first 2,000 listed IDs. Later results are not included.' : 'No later matches will be added to this review.'}</p>
-          {visible.samples.length > 0 && <><h3 className="mt-3 text-sm font-semibold">Sample from these eligible IDs</h3><ul className="mt-1 divide-y divide-[rgba(var(--border),0.5)]">{visible.samples.map(sample => <li key={sample.id} className="py-2"><p className="break-words text-sm" dir="auto">{sample.subject}</p><p className="break-all text-xs text-[rgb(var(--muted))]">{sample.sender}</p></li>)}</ul></>}
-          <p className={muted}>Only these IDs are rechecked. Messages changed since review are skipped. Gmail has no atomic check against edits made at the same instant. Gmail normally empties Trash after 30 days.</p>
-          <button type="button" className={`mt-3 ${button} bg-red-600 text-white`} disabled={cannotWrite || !visible.entries.length} onClick={move}><Trash2 size={16} aria-hidden /> Move reviewed messages to Trash</button>
-        </section>}
-
-        <section className={card}>
-          <h2 className="font-bold">Cleanup history</h2>
-          <p className={`mt-1 ${muted}`}>For this mailbox on this device. Only IDs, label state and operation details are saved, not subjects or bodies. Clearing site data loses Undo. Do not remove a recovery label while you need Undo.</p>
-          {!history.length && !storeError && <p className={`mt-2 ${muted}`}>No saved cleanups for this mailbox.</p>}
-          {history.map(item => <article key={item.id} className="mt-3 border-t border-[rgba(var(--border),0.5)] pt-3">
-            <h3 className="text-sm font-semibold">{item.title}: {item.total.toLocaleString()} reviewed</h3>
-            <p className="text-xs text-[rgb(var(--muted))]">{new Date(item.created).toLocaleString()}</p>
-            <p className={`mt-1 ${muted}`}>{item.moved} moved, {item.restored} restored, {item.ready} not yet sent, {item.skipped} skipped, {item.changed} changed or missing.</p>
-            {item.uncertain > 0 && <p className="text-sm font-semibold">{item.uncertain} unverified. Retry or Undo checks the recovery label, not just Trash.</p>}
-            <div className="mt-2 flex flex-wrap gap-2">{item.canRetry && <button className={button} disabled={cannotWrite} onClick={() => resume(item, 'retry')}>Retry reviewed cleanup</button>}
-              {(item.canUndo || item.canRetry) && <button className={button} disabled={cannotWrite} onClick={() => resume(item, 'undo')}><Undo2 size={16} aria-hidden />{item.canUndo ? 'Undo / check' : 'Stop remaining cleanup'}</button>}</div>
-          </article>)}
-        </section>
-      </>}
-
-      {busy && <section className={card} aria-label="Current operation"><p role="status" className="text-sm font-medium">{stopping ? 'Stopping after the current request...' : progress?.phase || busy}{progress && !stopping ? `: ${progress.done}${progress.total ? ` / ${progress.total}` : ''}` : ''}</p>
-        {progress && progress.total > 0 && <progress aria-label={progress.phase} value={progress.done} max={progress.total} className="mt-2 w-full" />}
-        <button type="button" className={`mt-2 ${button}`} disabled={stopping} onClick={stop}>Stop</button></section>}
-      {account && readOnly && <p className={card} role="status">{readOnly}</p>}
-      {storeError && <p className={card} role="alert">Device history or protection rules are unavailable. No changes can be made. {storeError}</p>}
-      {notice && <p className={card} role="status">{notice}</p>}
-      {error && <p className={card} role="alert">{error}</p>}
-    </main>
-  )
+      {active ? <Workspace key={`${state.epoch}:${active.id}`} account={active} bn={bn} initial={views.current.get(accountKey(active)) || inbox} remember={view => views.current.set(accountKey(active), view)} recovery={recovery.current} onAccounts={accounts} />
+        : <>
+          <div className="post-welcome"><div className="post-intro"><span className="post-eyebrow">{bn ? 'নিজস্ব মেইল ডেস্ক' : 'Your mail desk'}</span>
+            <h2>{bn ? 'এক ডেস্কে, আলাদা মেইলবক্স।' : 'One desk. Separate mailboxes.'}</h2>
+            <p>{bn ? 'একাধিক Gmail থেকে চিঠি পড়ুন, উত্তর লিখুন আর অপ্রয়োজনীয় মেইল গুছিয়ে নিন। যে ঠিকানা খোলা, প্রতিটি কাজ হবে শুধু সেই ঠিকানায়।' : 'Read, reply, and clear the mail you no longer need. Switch addresses without mixing their messages or drafts.'}</p>
+            <div className="post-tool-row"><button type="button" className="post-btn post-btn--ink" disabled={!!support || busy} onClick={() => void connect()}><MailPlus size={18} aria-hidden="true" />{busy ? (bn ? 'Google-এর অপেক্ষায়…' : 'Waiting for Google…') : (bn ? 'Gmail যুক্ত করুন' : 'Connect Gmail')}</button>
+              {!!state.accounts.length && <button type="button" className="post-btn" aria-label={bn ? 'অ্যাকাউন্ট পরিচালনা' : 'Manage accounts'} onClick={accounts}><UsersRound size={17} />{bn ? 'আমার ঠিকানা' : 'My accounts'}</button>}
+              {busy && !accountsOpen && <button className="post-text-btn" type="button" onClick={cancel}>{bn ? 'বাতিল' : 'Cancel'}</button>}
+            </div>
+          </div><div className="post-art-panel"><EnvelopeArt /><span className="post-edition" lang="en">SS / CORRESPONDENCE</span></div></div>
+          {support && support !== '…' && <p role="status" className="post-notice">{support}</p>}
+          {recovery.current.size > 0 && <p role="status" className="post-notice">{bn ? 'অসমাপ্ত লেখা আছে। এই পর্দা না ছেড়ে একই Gmail আবার যুক্ত করলে তা ফিরে পাবেন।' : 'Unsent text is waiting in memory. Reconnect the same address before leaving this screen to recover it.'}</p>}
+          {error && !accountsOpen && <p role="alert" className="post-notice post-notice--error">{error}</p>}
+          <div className="post-guide"><div><span className="post-eyebrow">{bn ? 'কীভাবে কাজ করে' : 'Desk notes'}</span><h3>{bn ? 'আপনার নিয়ন্ত্রণে' : 'You stay in control'}</h3></div><ol>
+            <li><span aria-hidden="true">01</span><p>{bn ? 'পড়ার মতো চিঠি খুললে সেটি পঠিত হয়। বাইরের ছবি ও ট্র্যাকিং পিক্সেল লোড হয় না।' : 'Opening a readable letter marks it read. Remote images and tracking pixels stay off.'}</p></li>
+            <li><span aria-hidden="true">02</span><p>{bn ? 'মেইল পাঠানোর আগে প্রেরক ও প্রাপক দেখুন। Gmail-এর অনুমতি Drive ব্যাকআপ থেকে আলাদা।' : 'See the sending address before you send. Gmail permission is separate from Drive backup.'}</p></li>
+            <li><span aria-hidden="true">03</span><p>{bn ? 'স্প্যাম বা বাছাই করা মেইল আগে পর্যালোচনা করুন। SelfSync Trash-এ সরায়, স্থায়ীভাবে মুছে না।' : 'Review spam or a selection before moving it to Trash. SelfSync does not permanently delete mail.'}</p></li>
+          </ol></div>
+          <MailDock bn={bn} active="mailbox" connected={false} onInbox={() => {}} onCleanup={() => {}} onCompose={() => {}} onAccounts={accounts} />
+        </>}
+      <footer className="post-footer"><span lang="en">SELFSYNC / POSTROOM</span><a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{bn ? 'Google-এর অনুমতি' : 'Google permissions'}<ArrowUpRight size={13} aria-hidden="true" /></a></footer>
+    </div>
+    {accountsOpen && <MailAccounts bn={bn} accounts={state.accounts} active={active} onClose={cancel} pending={busy} blocked={support} error={error} onAdd={() => void connect()} onSwitch={switchTo} onRemove={forget} />}
+  </section>
 }
