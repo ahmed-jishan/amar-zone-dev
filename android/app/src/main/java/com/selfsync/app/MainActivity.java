@@ -1,6 +1,7 @@
 package com.selfsync.app;
 
 import android.os.Bundle;
+import android.os.Build;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -9,6 +10,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AzanNativePlugin.class);
         registerPlugin(NativeFileSavePlugin.class);
         registerPlugin(QuranMediaNotificationPlugin.class);
+        registerPlugin(CaptureInboxPlugin.class);
         super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
     }
 }

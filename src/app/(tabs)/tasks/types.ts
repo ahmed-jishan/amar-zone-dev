@@ -33,6 +33,7 @@ export type TaskReminder = {
   remindAt: string; // ISO
   message?: string;
   triggered: boolean;
+  dismissed?: boolean; // in-app dismissal, independent of confirmed device delivery
 };
 
 export type TaskDependency = {
@@ -45,6 +46,8 @@ export type TimeSession = {
   startedAt: string;
   endedAt?: string;
   durationSeconds: number;
+  elapsedMs?: number; // accrued before the current running segment
+  runningSince?: string | null; // null while paused
   type: "focus" | "pomodoro" | "deep_work";
 };
 
@@ -64,8 +67,11 @@ export type Task = {
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
+  resumeStatus?: Exclude<TaskStatus, 'completed' | 'archived'>;
   completedDates: string[];
   recurring: "none" | "daily" | "weekly" | "monthly";
+  /** Explicit daily habit: target check-in days per Monday-to-Sunday week (1..7). */
+  habitGoalPerWeek?: number;
   // ── Premium additions ──
   position: number; // for drag-and-drop ordering
   timeEstimate?: number; // minutes

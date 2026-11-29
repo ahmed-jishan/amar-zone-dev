@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { formatCurrency } from '../utils'
 import type { Loan } from '@/lib/types'
+import { loanProgress } from '../ledger'
 
 export default function LoanHistoryModal({ loan, onClose, translations: t, currencySymbol }: { loan: Loan; onClose: () => void; translations: any; currencySymbol: string }) {
   const [mounted, setMounted] = useState(false)
@@ -15,6 +16,7 @@ export default function LoanHistoryModal({ loan, onClose, translations: t, curre
   }, [])
 
   const sortedEntries = [...loan.entries].reverse()
+  const { principal, repaid } = loanProgress(loan)
 
   if (!mounted) return null
 
@@ -44,7 +46,7 @@ export default function LoanHistoryModal({ loan, onClose, translations: t, curre
               <h3 className="text-[17px] font-bold tracking-[-0.3px]" style={{ color: 'var(--mon-text-1)' }}>
                 {loan.personName}
               </h3>
-              <p className="text-[12px]" style={{ color: 'var(--mon-text-3)' }}>{t.history} · {loan.entries.length} entries</p>
+              <p className="text-[12px]" style={{ color: 'var(--mon-text-3)' }}>{t.history} · {loan.entries.length} changes to outstanding principal</p>
             </div>
           </div>
           <button
@@ -63,7 +65,7 @@ export default function LoanHistoryModal({ loan, onClose, translations: t, curre
         >
           <div className="text-center flex-1">
             <p className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>{t.principal}</p>
-            <p className="text-[18px] font-black mt-1" style={{ color: 'var(--mon-text-1)' }}>{formatCurrency(loan.initialAmount, currencySymbol)}</p>
+            <p className="text-[18px] font-black mt-1" style={{ color: 'var(--mon-text-1)' }}>{formatCurrency(principal, currencySymbol)}</p>
           </div>
           <div className="w-px h-10" style={{ background: 'var(--mon-border)' }} />
           <div className="text-center flex-1">
@@ -74,9 +76,9 @@ export default function LoanHistoryModal({ loan, onClose, translations: t, curre
           </div>
           <div className="w-px h-10" style={{ background: 'var(--mon-border)' }} />
           <div className="text-center flex-1">
-            <p className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>Repaid</p>
+            <p className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>Recorded repayments</p>
             <p className="text-[18px] font-black mt-1" style={{ color: 'var(--mon-income)' }}>
-              {formatCurrency(loan.initialAmount - loan.currentBalance, currencySymbol)}
+              {formatCurrency(repaid, currencySymbol)}
             </p>
           </div>
         </div>
@@ -91,7 +93,7 @@ export default function LoanHistoryModal({ loan, onClose, translations: t, curre
                 📭
               </div>
               <p className="text-[14px] font-semibold" style={{ color: 'var(--mon-text-2)' }}>No activity yet</p>
-              <p className="text-[12px] mt-1" style={{ color: 'var(--mon-text-3)' }}>Transactions will appear here</p>
+              <p className="text-[12px] mt-1" style={{ color: 'var(--mon-text-3)' }}>No additions or repayments recorded.</p>
             </div>
           ) : (
             sortedEntries.map((entry, i) => (
@@ -116,7 +118,7 @@ export default function LoanHistoryModal({ loan, onClose, translations: t, curre
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-[13px] font-semibold" style={{ color: 'var(--mon-text-1)' }}>
-                    {entry.type === 'repaid' ? 'Repayment' : 'Addition'}
+                     {entry.type === 'repaid' ? 'Principal repaid' : 'Principal added'}
                   </p>
                   {entry.note && (
                     <p className="text-[11px] truncate" style={{ color: 'var(--mon-text-3)' }}>{entry.note}</p>
@@ -129,7 +131,7 @@ export default function LoanHistoryModal({ loan, onClose, translations: t, curre
                   }}>
                     {entry.type === 'repaid' ? '-' : '+'}{formatCurrency(entry.amount, currencySymbol)}
                   </p>
-                  <p className="text-[10px]" style={{ color: 'var(--mon-text-4)' }}>Bal: {formatCurrency(entry.balanceAfter, currencySymbol)}</p>
+                  <p className="text-[10px]" style={{ color: 'var(--mon-text-4)' }}>Outstanding: {formatCurrency(entry.balanceAfter, currencySymbol)}</p>
                 </div>
               </div>
             ))

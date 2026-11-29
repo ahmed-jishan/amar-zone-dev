@@ -9,8 +9,13 @@ import IslamicEducationCard from '../ui/IslamicEducationCard'
 import { formatBDT } from '../../types'
 
 export default function StepResults() {
-  const { results, inputs } = useZakatStore()
-  if (!results) return null
+  const { results, inputs, setCurrentStep } = useZakatStore()
+  if (!results.canEstimate) return <div className="zk-card space-y-3">
+    <h2 className="font-bold">Cannot estimate Zakat yet</h2>
+    <p>A positive price is needed for the selected nisab metal and for each metal you hold.</p>
+    <button className="zk-nav-btn" onClick={() => setCurrentStep(1)}>Review prices</button>
+    <DisclaimerCard />
+  </div>
 
   const method = inputs.nisabMethod === 'gold' ? 'Gold' : 'Silver'
 
@@ -30,14 +35,14 @@ export default function StepResults() {
         <ResultCard icon={<Scale size={18} />} label="Total Assets" value={formatBDT(results.totalAssets)} accent="var(--zk-accent)" />
         <ResultCard icon={<Receipt size={18} />} label="Total Liabilities" value={formatBDT(results.totalLiabilities)} accent="var(--zk-red)" />
         <ResultCard icon={<Scale size={18} />} label="Net Wealth" value={formatBDT(results.netWealth)} accent="var(--zk-accent)" large />
-        <ResultCard icon={results.isEligible ? <CheckCircle2 size={18} /> : <XCircle size={18} />} label="Zakat Eligibility" value={results.isEligible ? 'YES - Eligible' : 'Not Eligible'} accent={results.isEligible ? 'var(--zk-green)' : 'var(--zk-red)'} />
-        {results.isEligible && <ResultCard icon={<HandCoins size={22} />} label="Zakat Due (2.5%)" value={formatBDT(results.zakatDue)} accent="var(--zk-green)" large />}
+        <ResultCard icon={results.isEligible ? <CheckCircle2 size={18} /> : <XCircle size={18} />} label="Wealth threshold" value={results.isEligible ? 'Nisab reached' : 'Below nisab'} accent={results.isEligible ? 'var(--zk-green)' : 'var(--zk-red)'} />
+        {results.isEligible && <ResultCard icon={<HandCoins size={22} />} label="Estimated Zakat (2.5%)" value={formatBDT(results.zakatDue)} accent="var(--zk-green)" large />}
       </div>
 
       {results.netWealth > 0 && results.selectedNisabThreshold > 0 && (
         <div className="zk-card zk-card-info">
           <p className="text-xs text-[var(--zk-muted)]">
-            Net wealth <strong>{formatBDT(results.netWealth)}</strong> is {results.isEligible ? 'above' : 'below'} the {method.toLowerCase()} nisab of <strong>{formatBDT(results.selectedNisabThreshold)}</strong>.{results.isEligible ? ' Zakat is due.' : ' No zakat is due at this time.'}
+            Net wealth <strong>{formatBDT(results.netWealth)}</strong> is {results.isEligible ? 'at or above' : 'below'} the {method.toLowerCase()} nisab of <strong>{formatBDT(results.selectedNisabThreshold)}</strong>.
           </p>
         </div>
       )}

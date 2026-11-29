@@ -1,53 +1,40 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { durablePersist } from './durablePersist';
 import type { Task, CreateTaskInput, SortMode, ViewMode, TimeSession, TaskReminder } from '@/app/(tabs)/tasks/types';
-import { generateId, todayISO } from '@/lib/utils/helpers';
+import { generateId, offsetDay, todayISO } from '@/lib/utils/helpers';
+import { isActive, isToday } from '@/app/(tabs)/tasks/utils/taskFilters';
+import { changeTask, restoreTask, rollRecurring } from '@/app/(tabs)/tasks/utils/taskTransitions';
+import { completionDays } from '@/app/(tabs)/tasks/utils/taskActivity';
+import { openSession, settleSession } from '@/app/(tabs)/tasks/utils/taskSessions';
 
-// ─── Undo Action Types ───
-type UndoAction =
-  | { type: 'delete'; task: Task }
-  | { type: 'update'; id: string; previous: Partial<Task> }
-  | { type: 'bulkDelete'; tasks: Task[] }
-  | { type: 'bulkUpdate'; ids: string[]; previous: Partial<Task>[] };
-
+type UndoAction = { deleted: Task[] } | { before: Map<string, Partial<Task>> };
 export interface TaskState {
   tasks: Task[];
   focusedTask: Task | null;
   setFocusedTask: (task: Task | null) => void;
-
-  // ── Existing Core ──
   addTask: (task: CreateTaskInput) => void;
   updateTask: (id: string, updates: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   toggleComplete: (id: string) => void;
   toggleTask: (id: string) => void;
   getTodaysTasks: () => Task[];
-
-  // ── Premium: Undo ──
+  refreshRecurring: (day?: string) => void;
   undoStack: UndoAction[];
   canUndo: boolean;
   undo: () => void;
-
-  // ── Premium: Multi-Select ──
   selectedIds: string[];
   toggleSelect: (id: string) => void;
   selectAll: (ids: string[]) => void;
   clearSelection: () => void;
   isSelectionMode: boolean;
   setSelectionMode: (v: boolean) => void;
-
-  // ── Premium: Search & Sort ──
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   sortMode: SortMode;
   setSortMode: (m: SortMode) => void;
   viewMode: ViewMode;
   setViewMode: (m: ViewMode) => void;
-
-  // ── Premium: Reorder ──
   reorderTasks: (orderedIds: string[]) => void;
-
-  // ── Premium: Bulk ──
   bulkDelete: () => void;
   bulkComplete: (completed: boolean) => void;
   bulkArchive: () => void;
@@ -55,401 +42,183 @@ export interface TaskState {
   bulkSetStatus: (status: Task['status']) => void;
   bulkSetDueDate: (dueDate: string | undefined) => void;
   archiveCompletedOlderThan: (days: number) => void;
-
-  // ── Premium: Archive ──
   archiveTask: (id: string) => void;
   unarchiveTask: (id: string) => void;
-
-  // ── Premium: Time Tracking ──
-  startSession: (taskId: string, type: TimeSession['type']) => string; // returns sessionId
+  startSession: (taskId: string, type: TimeSession['type']) => string;
+  pauseSession: (taskId: string, sessionId: string) => void;
   endSession: (taskId: string, sessionId: string) => void;
-
-  // ── Premium: Reminders ──
   addReminder: (taskId: string, reminder: Omit<TaskReminder, 'id' | 'triggered'>) => void;
   removeReminder: (taskId: string, reminderId: string) => void;
-  markReminderTriggered: (taskId: string, reminderId: string) => void;
-
-  // ── Premium: Dependencies ──
+  markReminderTriggered: (taskId: string, reminderId: string, expectedAt?: string) => void;
   canComplete: (taskId: string) => boolean;
   getBlockedTasks: (taskId: string) => Task[];
 }
 
-const initialTaskState = (task: CreateTaskInput): Omit<Task, 'id' | 'createdAt' | 'updatedAt'> => ({
-  completedDates: [],
-  position: task.position ?? Date.now(),
-  sessions: [],
-  reminders: [],
-  dependencies: [],
-  ...task,
-});
+const focusFrom = (tasks: Task[]) => tasks.find((t) => isActive(t) && openSession(t)) ?? null;
+const deselect = { selectedIds: [], isSelectionMode: false };
 
-export const useTaskStore = create<TaskState>()(
-  persist(
-    (set, get) => ({
-      tasks: [],
-      focusedTask: null,
-      undoStack: [],
-      canUndo: false,
-      selectedIds: [],
-      isSelectionMode: false,
-      searchQuery: '',
-      sortMode: 'manual',
-      viewMode: 'list',
-
-      setFocusedTask: (task) => set({ focusedTask: task }),
-
-      addTask: (task) =>
-        set((state) => ({
-          tasks: [
-            ...state.tasks,
-            {
-              ...initialTaskState(task),
-              id: generateId(),
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            } as Task,
-          ],
-        })),
-
-      updateTask: (id, updates) =>
-        set((state) => {
-          const previous = state.tasks.find((t) => t.id === id);
-          if (!previous) return state;
-          const action: UndoAction = { type: 'update', id, previous: {} };
-          // Store only changed fields for undo
-          (Object.keys(updates) as Array<keyof Task>).forEach((key) => {
-            if (key in previous) {
-              (action.previous as Record<string, unknown>)[key] = previous[key];
-            }
-          });
-          return {
-            tasks: state.tasks.map((t) =>
-              t.id === id ? { ...t, ...updates, updatedAt: new Date().toISOString() } : t
-            ),
-            undoStack: [action, ...state.undoStack].slice(0, 50),
-            canUndo: true,
-          };
-        }),
-
-      deleteTask: (id) =>
-        set((state) => {
-          const task = state.tasks.find((t) => t.id === id);
-          if (!task) return state;
-          const action: UndoAction = { type: 'delete', task };
-          return {
-            tasks: state.tasks.filter((t) => t.id !== id),
-            undoStack: [action, ...state.undoStack].slice(0, 50),
-            canUndo: true,
-            selectedIds: state.selectedIds.filter((sid) => sid !== id),
-          };
-        }),
-
-      toggleComplete: (id) =>
-        set((state) => {
-          const today = todayISO();
-          return {
-            tasks: state.tasks.map((t) => {
-              if (t.id !== id) return t;
-              const completed = !t.completed;
-              const completedDates = completed
-                ? Array.from(new Set([...t.completedDates, today]))
-                : t.completedDates.filter((d) => d !== today);
-              return { ...t, completed, completedDates, updatedAt: new Date().toISOString() };
-            }),
-          };
-        }),
-
-      toggleTask: (id) =>
-        set((state) => {
-          const today = todayISO();
-          return {
-            tasks: state.tasks.map((t) => {
-              if (t.id !== id) return t;
-              const completed = !t.completed;
-              const completedDates = completed
-                ? Array.from(new Set([...t.completedDates, today]))
-                : t.completedDates.filter((d) => d !== today);
-              return { ...t, completed, completedDates, updatedAt: new Date().toISOString() };
-            }),
-          };
-        }),
-
-      getTodaysTasks: () => {
-        const today = todayISO();
-        return get().tasks.filter(
-          (t) =>
-            t.recurring !== 'none' || t.dueDate === today || t.createdAt.startsWith(today)
-        );
-      },
-
-      // ── Undo ──
-      undo: () =>
-        set((state) => {
-          const [action, ...rest] = state.undoStack;
-          if (!action) return { canUndo: false };
-
-          let newTasks = state.tasks;
-          if (action.type === 'delete') {
-            newTasks = [...state.tasks, action.task];
-          } else if (action.type === 'update') {
-            newTasks = state.tasks.map((t) =>
-              t.id === action.id ? { ...t, ...action.previous, updatedAt: new Date().toISOString() } : t
-            );
-          } else if (action.type === 'bulkDelete') {
-            newTasks = [...state.tasks, ...action.tasks];
-          } else if (action.type === 'bulkUpdate') {
-            newTasks = state.tasks.map((t) => {
-              const idx = action.ids.indexOf(t.id);
-              if (idx === -1) return t;
-              return { ...t, ...action.previous[idx], updatedAt: new Date().toISOString() };
-            });
-          }
-
-          return {
-            tasks: newTasks,
-            undoStack: rest,
-            canUndo: rest.length > 0,
-          };
-        }),
-
-      // ── Multi-Select ──
-      toggleSelect: (id) =>
-        set((state) => ({
-          selectedIds: state.selectedIds.includes(id)
-            ? state.selectedIds.filter((sid) => sid !== id)
-            : [...state.selectedIds, id],
-        })),
-
-      selectAll: (ids) => set({ selectedIds: ids, isSelectionMode: true }),
-
-      clearSelection: () => set({ selectedIds: [], isSelectionMode: false }),
-
-      setSelectionMode: (v) => set({ isSelectionMode: v, selectedIds: v ? [] : [] }),
-
-      // ── Search & Sort ──
-      setSearchQuery: (q) => set({ searchQuery: q }),
-      setSortMode: (m) => set({ sortMode: m }),
-      setViewMode: (m) => set({ viewMode: m }),
-
-      // ── Reorder ──
-      reorderTasks: (orderedIds) =>
-        set((state) => {
-          const taskMap = new Map(state.tasks.map((t) => [t.id, t]));
-          const reordered = orderedIds
-            .map((id) => taskMap.get(id))
-            .filter(Boolean) as Task[];
-          const newTasks = reordered.map((t, i) => ({ ...t, position: i }));
-          const remaining = state.tasks.filter((t) => !orderedIds.includes(t.id));
-          return { tasks: [...newTasks, ...remaining] };
-        }),
-
-      // ── Bulk ──
-      bulkDelete: () =>
-        set((state) => {
-          const toDelete = state.tasks.filter((t) => state.selectedIds.includes(t.id));
-          const action: UndoAction = { type: 'bulkDelete', tasks: toDelete };
-          return {
-            tasks: state.tasks.filter((t) => !state.selectedIds.includes(t.id)),
-            undoStack: [action, ...state.undoStack].slice(0, 50),
-            canUndo: true,
-            selectedIds: [],
-            isSelectionMode: false,
-          };
-        }),
-
-      bulkComplete: (completed) =>
-        set((state) => {
-          const today = todayISO();
-          const previous = state.tasks
-            .filter((t) => state.selectedIds.includes(t.id))
-            .map((t) => ({ completed: t.completed, completedDates: t.completedDates }));
-          const action: UndoAction = { type: 'bulkUpdate', ids: [...state.selectedIds], previous };
-          return {
-            tasks: state.tasks.map((t) => {
-              if (!state.selectedIds.includes(t.id)) return t;
-              const completedDates = completed
-                ? Array.from(new Set([...t.completedDates, today]))
-                : t.completedDates.filter((d) => d !== today);
-              return { ...t, completed, completedDates, updatedAt: new Date().toISOString() };
-            }),
-            undoStack: [action, ...state.undoStack].slice(0, 50),
-            canUndo: true,
-            selectedIds: [],
-            isSelectionMode: false,
-          };
-        }),
-
-      bulkArchive: () =>
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            state.selectedIds.includes(t.id)
-              ? { ...t, status: 'archived' as const, archivedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
-              : t
-          ),
-          selectedIds: [],
-          isSelectionMode: false,
-        })),
-
-      bulkSetPriority: (priority) =>
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            state.selectedIds.includes(t.id) ? { ...t, priority, updatedAt: new Date().toISOString() } : t
-          ),
-          selectedIds: [],
-          isSelectionMode: false,
-        })),
-
-      bulkSetStatus: (status) =>
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            state.selectedIds.includes(t.id) ? { ...t, status, updatedAt: new Date().toISOString() } : t
-          ),
-          selectedIds: [],
-          isSelectionMode: false,
-        })),
-
-      bulkSetDueDate: (dueDate) =>
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            state.selectedIds.includes(t.id) ? { ...t, dueDate, updatedAt: new Date().toISOString() } : t
-          ),
-          selectedIds: [],
-          isSelectionMode: false,
-        })),
-
-      archiveCompletedOlderThan: (days) =>
-        set((state) => {
-          const now = Date.now()
-          const cutoff = now - days * 24 * 60 * 60 * 1000
-          return {
-            tasks: state.tasks.map((t) => {
-              if (t.status === 'archived' || !t.completed) return t
-              const completedAt = t.completedAt || t.updatedAt || t.createdAt
-              const completedTime = Date.parse(completedAt)
-              if (!Number.isFinite(completedTime) || completedTime > cutoff) return t
-              return { ...t, status: 'archived' as const, archivedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
-            }),
-          }
-        }),
-
-      // ── Archive ──
-      archiveTask: (id) =>
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            t.id === id
-              ? { ...t, status: 'archived' as const, archivedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
-              : t
-          ),
-        })),
-
-      unarchiveTask: (id) =>
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            t.id === id
-              ? { ...t, status: 'inbox' as const, archivedAt: undefined, updatedAt: new Date().toISOString() }
-              : t
-          ),
-        })),
-
-      // ── Time Tracking ──
-      startSession: (taskId, type) => {
-        const sessionId = generateId();
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            t.id === taskId
-              ? {
-                  ...t,
-                  sessions: [
-                    ...t.sessions,
-                    { id: sessionId, startedAt: new Date().toISOString(), durationSeconds: 0, type },
-                  ],
-                  updatedAt: new Date().toISOString(),
-                }
-              : t
-          ),
-        }));
-        return sessionId;
-      },
-
-      endSession: (taskId, sessionId) =>
-        set((state) => ({
-          tasks: state.tasks.map((t) => {
-            if (t.id !== taskId) return t;
-            const now = new Date().toISOString();
-            const sessions = t.sessions.map((s) =>
-              s.id === sessionId
-                ? { ...s, endedAt: now, durationSeconds: Math.floor((new Date(now).getTime() - new Date(s.startedAt).getTime()) / 1000) }
-                : s
-            );
-            const actualTime = Math.floor(sessions.reduce((acc, s) => acc + (s.durationSeconds || 0), 0) / 60);
-            return { ...t, sessions, actualTime, updatedAt: now };
-          }),
-        })),
-
-      // ── Reminders ──
-      addReminder: (taskId, reminder) =>
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            t.id === taskId
-              ? {
-                  ...t,
-                  reminders: [...t.reminders, { ...reminder, id: generateId(), triggered: false }],
-                  updatedAt: new Date().toISOString(),
-                }
-              : t
-          ),
-        })),
-
-      removeReminder: (taskId, reminderId) =>
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            t.id === taskId
-              ? { ...t, reminders: t.reminders.filter((r) => r.id !== reminderId), updatedAt: new Date().toISOString() }
-              : t
-          ),
-        })),
-
-      markReminderTriggered: (taskId, reminderId) =>
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            t.id === taskId
-              ? {
-                  ...t,
-                  reminders: t.reminders.map((r) =>
-                    r.id === reminderId ? { ...r, triggered: true } : r
-                  ),
-                  updatedAt: new Date().toISOString(),
-                }
-              : t
-          ),
-        })),
-
-      // ── Dependencies ──
-      canComplete: (taskId) => {
-        const task = get().tasks.find((t) => t.id === taskId);
-        if (!task) return true;
-        const required = Array.isArray(task.dependencies) ? task.dependencies.filter((d) => d.type === 'requires') : [];
-        return required.every((d) => {
-          const dep = get().tasks.find((t) => t.id === d.taskId);
-          return dep?.completed ?? true;
-        });
-      },
-
-      getBlockedTasks: (taskId) => {
-        return get().tasks.filter((t) =>
-          t.dependencies.some((d) => d.taskId === taskId && d.type === 'requires' && !t.completed)
-        );
-      },
-    }),
-    {
-      name: 'selfsync-tasks',
-      partialize: (state) => ({
-        tasks: state.tasks,
-        focusedTask: state.focusedTask,
-        sortMode: state.sortMode,
-        viewMode: state.viewMode,
-        // Don't persist transient UI state
-      }),
-    }
-  )
-);
+export const useTaskStore = create<TaskState>()(durablePersist((set, get) => {
+  function writeTasks(tasks: Task[], extra?: Partial<TaskState>) {
+    set({ tasks, focusedTask: focusFrom(tasks), ...extra });
+  }
+  function history(action: UndoAction) {
+    return { undoStack: [action, ...get().undoStack].slice(0, 50), canUndo: true };
+  }
+  function edit(ids: string[], changes: Partial<Task>, bulk = false) {
+    const selected = new Set(ids);
+    const before = new Map<string, Partial<Task>>();
+    const now = new Date();
+    const tasks = get().tasks.map((task) => {
+      if (!selected.has(task.id)) return task;
+      if (!task.completed && (changes.completed || changes.status === 'completed') && !get().canComplete(task.id)) return task;
+      const next = changeTask(task, changes, now);
+      const fields = (Object.keys(next) as (keyof Task)[]).filter((key) => key !== 'updatedAt' && next[key] !== task[key]);
+      if (!fields.length) return task;
+      // Reopening or undoing a task edit must not restart a closed timer.
+      before.set(task.id, Object.fromEntries(fields.filter((key) => key !== 'sessions' && key !== 'actualTime').map((key) => [key, task[key]])));
+      return next;
+    });
+    if (before.size) writeTasks(tasks, { ...history({ before }), ...(bulk ? deselect : {}) });
+    else if (bulk) set(deselect);
+  }
+  function remove(ids: string[]) {
+    const selected = new Set(ids);
+    const deleted = get().tasks.filter((t) => selected.has(t.id)).map((t) => {
+      const active = openSession(t);
+      return active ? settleSession(t, active.id, Date.now()) : t;
+    });
+    if (deleted.length) writeTasks(get().tasks.filter((t) => !selected.has(t.id)), { ...history({ deleted }), ...deselect });
+  }
+  function settle(id: string, sid: string, pause: boolean) {
+    const tasks = get().tasks;
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return;
+    const next = settleSession(task, sid, Date.now(), pause);
+    if (next !== task) writeTasks(tasks.map((t) => t === task ? next : t));
+  }
+  return {
+    tasks: [], focusedTask: null, undoStack: [], canUndo: false, ...deselect,
+    searchQuery: '', sortMode: 'manual', viewMode: 'list',
+    addTask(input) {
+      const now = new Date();
+      const task: Task = { ...input, id: generateId(), completed: false, status: 'inbox', completedDates: [],
+        sessions: [], reminders: [], dependencies: [], position: input.position ?? now.getTime(), createdAt: now.toISOString(), updatedAt: now.toISOString() };
+      const done = input.completed || input.status === 'completed';
+      const next = changeTask(task, { status: input.status === 'archived' ? 'archived' : done ? 'completed' : input.status, completed: done }, now);
+      writeTasks([...get().tasks, next]);
+    },
+    updateTask: (id, changes) => edit([id], changes),
+    deleteTask: (id) => remove([id]),
+    toggleComplete(id) {
+      const t = get().tasks.find((task) => task.id === id);
+      if (t && t.status !== 'archived') edit([id], { completed: !t.completed });
+    },
+    toggleTask: (id) => get().toggleComplete(id),
+    getTodaysTasks() {
+      const day = todayISO();
+      return get().tasks.filter((t) => isToday(t, day));
+    },
+    refreshRecurring(day = todayISO()) {
+      const previous = get().tasks;
+      const next = previous.map((t) => rollRecurring(t, day));
+      if (next.some((t, i) => t !== previous[i])) writeTasks(next);
+    },
+    undo() {
+      const [action, ...rest] = get().undoStack;
+      if (!action) return;
+      const tasks = get().tasks;
+      const now = new Date();
+      const next = 'deleted' in action ? [...tasks, ...action.deleted.filter((d) => !tasks.some((t) => t.id === d.id))] : tasks.map((task) => {
+        const previous = action.before.get(task.id);
+        if (!previous) return task;
+        const restored = { ...task, ...previous, updatedAt: now.toISOString() };
+        const session = openSession(restored);
+        return session && !isActive(restored) ? settleSession(restored, session.id, now.getTime()) : restored;
+      });
+      writeTasks(next, { undoStack: rest, canUndo: rest.length > 0 });
+    },
+    toggleSelect: (id) => set(({ selectedIds }) => ({ selectedIds: selectedIds.includes(id) ? selectedIds.filter((v) => v !== id) : [...selectedIds, id] })),
+    selectAll: (ids) => set({ selectedIds: ids, isSelectionMode: true }), clearSelection: () => set(deselect),
+    setSelectionMode: (isSelectionMode) => set({ selectedIds: [], isSelectionMode }),
+    setSearchQuery: (searchQuery) => set({ searchQuery }), setSortMode: (sortMode) => set({ sortMode }), setViewMode: (viewMode) => set({ viewMode }),
+    reorderTasks(ids) {
+      const positions = new Map(ids.map((id, i) => [id, i]));
+      writeTasks(get().tasks.map((t) => positions.has(t.id) ? { ...t, position: positions.get(t.id)! } : t));
+    },
+    bulkDelete: () => remove(get().selectedIds),
+    bulkComplete: (completed) => edit(get().selectedIds, { completed }, true),
+    bulkSetPriority: (priority) => edit(get().selectedIds, { priority }, true),
+    bulkSetStatus: (status) => edit(get().selectedIds, { status }, true),
+    bulkSetDueDate: (dueDate) => edit(get().selectedIds, { dueDate }, true),
+    bulkArchive: () => edit(get().selectedIds, { status: 'archived' }, true),
+    archiveTask: (id) => edit([id], { status: 'archived' }),
+    unarchiveTask(id) {
+      const task = get().tasks.find((t) => t.id === id);
+      if (task?.status === 'archived') edit([id], { status: task.completed ? 'completed' : 'inbox' });
+    },
+    archiveCompletedOlderThan(days) {
+      const cutoff = offsetDay(todayISO(), -Math.max(0, days));
+      const ids = get().tasks.filter((t) => {
+        const last = completionDays(t).sort().pop();
+        return t.completed && t.status !== 'archived' && (!t.recurring || t.recurring === 'none') && last && last <= cutoff;
+      }).map((t) => t.id);
+      if (ids.length) edit(ids, { status: 'archived' });
+    },
+    setFocusedTask(task) {
+      if (task) get().startSession(task.id, 'focus');
+      else {
+        const active = get().focusedTask;
+        const session = active && openSession(active);
+        if (active && session) get().endSession(active.id, session.id);
+      }
+    },
+    startSession(taskId, type) {
+      const target = get().tasks.find((t) => t.id === taskId && isActive(t));
+      if (!target) return '';
+      const existing = openSession(target);
+      const resume = existing?.type === type;
+      if (resume && existing.runningSince) return existing.id;
+      const id = resume ? existing.id : generateId();
+      const now = Date.now();
+      const at = new Date(now).toISOString();
+      writeTasks(get().tasks.map((t) => {
+        const active = openSession(t);
+        if (t === target && resume) return { ...t, sessions: t.sessions.map((s) => s === existing ? { ...s, runningSince: at } : s), updatedAt: at };
+        const closed = active ? settleSession(t, active.id, now) : t;
+        return t !== target ? closed : { ...closed, updatedAt: at, sessions: [...closed.sessions,
+          { id, startedAt: at, runningSince: at, elapsedMs: 0, durationSeconds: 0, type }] };
+      }));
+      return id;
+    },
+    pauseSession: (id, sid) => settle(id, sid, true), endSession: (id, sid) => settle(id, sid, false),
+    addReminder(id, reminder) {
+      const task = get().tasks.find((t) => t.id === id && isActive(t));
+      if (task && Date.parse(reminder.remindAt) > Date.now()) edit([id], { reminders: [...task.reminders, { ...reminder, id: generateId(), triggered: false }] });
+    },
+    removeReminder(id, rid) {
+      const task = get().tasks.find((t) => t.id === id);
+      if (task) edit([id], { reminders: task.reminders.filter((r) => r.id !== rid) });
+    },
+    markReminderTriggered(id, rid, expectedAt) {
+      const task = get().tasks.find((t) => t.id === id && isActive(t));
+      const reminder = task?.reminders.find((r) => r.id === rid);
+      if (!task || !reminder || reminder.triggered || !(Date.parse(reminder.remindAt) <= Date.now()) || (expectedAt && reminder.remindAt !== expectedAt)) return;
+      writeTasks(get().tasks.map((t) => t === task ? { ...t, updatedAt: new Date().toISOString(), reminders: t.reminders.map((r) => r === reminder ? { ...r, triggered: true } : r) } : t));
+    },
+    canComplete(id) {
+      const tasks = get().tasks;
+      const t = tasks.find((task) => task.id === id);
+      return (t?.dependencies || []).every((d) => d.type !== 'requires' || (tasks.find((dep) => dep.id === d.taskId)?.completed ?? true));
+    },
+    getBlockedTasks: (id) => get().tasks.filter((t) => isActive(t) && t.dependencies?.some((d) => d.taskId === id && d.type === 'requires')),
+  };
+}, {
+  name: 'selfsync-tasks',
+  partialize: ({ tasks, focusedTask, sortMode, viewMode }) => ({ tasks, focusedTask, sortMode, viewMode }),
+  merge: (stored, current) => {
+    const data = stored as Partial<TaskState> | undefined;
+    const day = todayISO();
+    const tasks = (data?.tasks || current.tasks).map((task) => restoreTask(task, day));
+    return { ...current, tasks, focusedTask: focusFrom(tasks), sortMode: data?.sortMode ?? current.sortMode, viewMode: data?.viewMode ?? current.viewMode };
+  },
+}));

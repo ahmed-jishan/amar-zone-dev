@@ -1,220 +1,129 @@
-// ── Zakat Zustand Store with localStorage Persistence ──
-
 import { create } from 'zustand'
-import {
-  type ZakatInputs,
-  type ZakatResults,
-  type NisabMethod,
-  type MarketMode,
-  type WeightUnit,
-  DEFAULT_ZAKAT_INPUTS,
-  computeZakat,
-  STORAGE_KEYS,
-} from '../types'
+import { computeZakat, DEFAULT_ZAKAT_INPUTS, fromGrams, STORAGE_KEYS, toGrams,
+  type ZakatInputs, type ZakatResults, type MarketQuote, type WeightUnit } from '../types'
+import { fetchMarketPrices, getCachedPrices } from '../services/marketApi'
 
-/* ═══════════════════════════════════════════════
-   PERSISTENCE HELPERS
-   ═══════════════════════════════════════════════ */
+const READ_ERROR = 'Could not read the saved Zakat draft. It has not been overwritten.'
+const prefsKey = STORAGE_KEYS.ZAKAT_PREFERENCES
 
-interface PersistedPrefs {
-  nisabMethod: NisabMethod
-  marketMode: MarketMode
-  manualGoldPrice: number
-  manualSilverPrice: number
-}
-
-function loadPrefs(): PersistedPrefs | null {
-  if (typeof window === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.ZAKAT_PREFERENCES)
-    return raw ? JSON.parse(raw) : null
-  } catch {
-    return null
+function validField(key: keyof ZakatInputs, value: unknown) {
+  switch (key) {
+    case 'marketMode': return value === 'manual' || value === 'live'
+    case 'nisabMethod': return value === 'gold' || value === 'silver'
+    case 'goldUnit': case 'silverUnit': return value === 'gram' || value === 'vori' || value === 'tola'
+    case 'goldPurity': return typeof value === 'number' && value > 0 && value <= 24
+    default: return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER
   }
 }
 
-function savePrefs(prefs: PersistedPrefs) {
-  if (typeof window === 'undefined') return
+function loadInputs(): ZakatInputs | null {
+  if (typeof window === 'undefined') return DEFAULT_ZAKAT_INPUTS
   try {
-    localStorage.setItem(STORAGE_KEYS.ZAKAT_PREFERENCES, JSON.stringify(prefs))
-  } catch {
-    // non-critical
-  }
+    const raw = localStorage.getItem(prefsKey)
+    if (raw === null) return { ...DEFAULT_ZAKAT_INPUTS }
+    const saved = JSON.parse(raw)
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null
+    // Earlier versions saved just the method, mode and two manual prices in the same object.
+    const inputs = { ...DEFAULT_ZAKAT_INPUTS, ...saved }
+    return (Object.keys(DEFAULT_ZAKAT_INPUTS) as (keyof ZakatInputs)[]).every(key => validField(key, inputs[key])) ? inputs : null
+  } catch { return null }
 }
-
-/* ═══════════════════════════════════════════════
-   STORE TYPES
-   ═══════════════════════════════════════════════ */
 
 export interface ZakatStoreState {
-  // User inputs
   inputs: ZakatInputs
-
-  // Live market data
-  liveGoldPrice: number | null
-  liveSilverPrice: number | null
-  marketSource: ZakatResults['calculationSource']
+  results: ZakatResults
+  quote: MarketQuote | null
   isLiveLoading: boolean
-  liveError: string | null
-
-  // Computed results
-  results: ZakatResults | null
-
-  // Wizard
+  storageError: string | null
   currentStep: number
-
-  // Actions — Inputs
-  setNisabMethod: (method: NisabMethod) => void
-  setMarketMode: (mode: MarketMode) => void
-  setManualGoldPrice: (price: number) => void
-  setManualSilverPrice: (price: number) => void
-  setCashField: (field: keyof Pick<ZakatInputs, 'cashInHand' | 'bankBalance' | 'mobileBanking' | 'otherSavings'>, value: number) => void
-  setGoldWeight: (weight: number) => void
-  setGoldPurity: (purity: number) => void
-  setSilverWeight: (weight: number) => void
-  setBusinessField: (field: keyof Pick<ZakatInputs, 'inventoryValue' | 'saleableStock' | 'businessCash'>, value: number) => void
-  setLiabilityField: (field: keyof Pick<ZakatInputs, 'shortTermDebt' | 'outstandingPayments' | 'otherLiabilities'>, value: number) => void
-
-  // Actions — Units
+  setNisabMethod: (value: ZakatInputs['nisabMethod']) => void
+  setMarketMode: (value: ZakatInputs['marketMode']) => void
+  setManualGoldPrice: (n: number) => void
+  setManualSilverPrice: (n: number) => void
+  setCashField: (key: 'cashInHand' | 'bankBalance' | 'mobileBanking' | 'otherSavings', n: number) => void
+  setGoldWeight: (n: number) => void
+  setGoldPurity: (n: number) => void
   setGoldUnit: (unit: WeightUnit) => void
+  setSilverWeight: (n: number) => void
   setSilverUnit: (unit: WeightUnit) => void
-
-  // Actions — Market
-  setLivePrices: (goldPrice: number, silverPrice: number, source: ZakatResults['calculationSource']) => void
-  setLiveLoading: (loading: boolean) => void
-  setLiveError: (error: string | null) => void
-
-  // Actions — Wizard
+  setBusinessField: (key: 'inventoryValue' | 'saleableStock' | 'businessCash', n: number) => void
+  setLiabilityField: (key: 'shortTermDebt' | 'outstandingPayments' | 'otherLiabilities', n: number) => void
+  refreshMarket: (force?: boolean) => Promise<void>
+  markMarketCached: () => void
   setCurrentStep: (step: number) => void
   goNext: () => void
   goBack: () => void
-
-  // Actions — Calculation
-  recalculate: () => void
 }
 
-/* ═══════════════════════════════════════════════
-   INITIAL STATE
-   ═══════════════════════════════════════════════ */
-
-function getInitialInputs(): ZakatInputs {
-  const prefs = loadPrefs()
-  if (prefs) {
-    return {
-      ...DEFAULT_ZAKAT_INPUTS,
-      nisabMethod: prefs.nisabMethod,
-      marketMode: prefs.marketMode,
-      manualGoldPrice: prefs.manualGoldPrice,
-      manualSilverPrice: prefs.manualSilverPrice,
+let pending: AbortController | null = null
+function cancelMarketRequest() {
+  pending?.abort()
+  pending = null
+}
+export const useZakatStore = create<ZakatStoreState>((set, get) => {
+  const saved = loadInputs()
+  const initial = saved ?? DEFAULT_ZAKAT_INPUTS
+  const quote = getCachedPrices()
+  function update(patch: Partial<ZakatInputs>) {
+    if (get().storageError === READ_ERROR || !Object.entries(patch).every(([k, v]) => validField(k as keyof ZakatInputs, v))) return
+    const inputs = { ...get().inputs, ...patch }
+    try { localStorage.setItem(prefsKey, JSON.stringify(inputs)) } catch {
+      set({ storageError: 'Could not save changes to the Zakat draft on this device.' })
+      return
     }
+    set({ inputs, results: computeZakat(inputs, get().quote), storageError: null })
   }
-  return { ...DEFAULT_ZAKAT_INPUTS }
+  function setUnit(metal: 'gold' | 'silver', unit: WeightUnit) {
+    const inputs = get().inputs
+    const current = inputs[`${metal}Unit`]
+    if (unit !== current) update({ [`${metal}Unit`]: unit,
+      [`${metal}Weight`]: fromGrams(toGrams(inputs[`${metal}Weight`], current), unit) })
+  }
+  return {
+    inputs: initial, results: computeZakat(initial, quote), quote, currentStep: 0, isLiveLoading: false,
+    storageError: saved ? null : READ_ERROR,
+    setNisabMethod: nisabMethod => update({ nisabMethod }),
+    setMarketMode: marketMode => {
+      if (marketMode === get().inputs.marketMode) return
+      get().markMarketCached()
+      update({ marketMode })
+    },
+    setManualGoldPrice: manualGoldPrice => update({ manualGoldPrice }), setManualSilverPrice: manualSilverPrice => update({ manualSilverPrice }),
+    setCashField: (key, n) => update({ [key]: n }), setBusinessField: (key, n) => update({ [key]: n }),
+    setLiabilityField: (key, n) => update({ [key]: n }), setGoldWeight: goldWeight => update({ goldWeight }),
+    setGoldPurity: goldPurity => update({ goldPurity }), setSilverWeight: silverWeight => update({ silverWeight }),
+    setGoldUnit: unit => setUnit('gold', unit), setSilverUnit: unit => setUnit('silver', unit),
+    refreshMarket: async (force = false) => {
+      if (get().inputs.marketMode !== 'live' || get().isLiveLoading) return
+      const request = new AbortController()
+      pending = request
+      set({ isLiveLoading: true })
+      let next = await fetchMarketPrices(force, request.signal)
+      if (pending !== request) return
+      pending = null
+      const last = get().quote
+      if (!next && last) next = { ...last, source: 'cached' }
+      set({ quote: next, results: computeZakat(get().inputs, next), isLiveLoading: false })
+    },
+    markMarketCached: () => {
+      cancelMarketRequest()
+      const last = get().quote
+      const next = last ? { ...last, source: 'cached' as const } : getCachedPrices()
+      set({ quote: next, results: computeZakat(get().inputs, next), isLiveLoading: false })
+    },
+    setCurrentStep: step => { if (Number.isInteger(step)) set({ currentStep: Math.max(0, Math.min(7, step)) }) },
+    goNext: () => get().setCurrentStep(get().currentStep + 1), goBack: () => get().setCurrentStep(get().currentStep - 1),
+  }
+})
+
+if (typeof window !== 'undefined') {
+  const reload = () => {
+    cancelMarketRequest()
+    const inputs = loadInputs()
+    const quote = getCachedPrices()
+    useZakatStore.setState(inputs ? { inputs, quote, results: computeZakat(inputs, quote), storageError: null, isLiveLoading: false }
+      : { storageError: READ_ERROR, isLiveLoading: false })
+  }
+  window.addEventListener('selfsync:data-refreshed', reload)
+  window.addEventListener('storage', event => { if (event.key === prefsKey || event.key === STORAGE_KEYS.MARKET_CACHE || event.key === null) reload() })
 }
-
-/* ═══════════════════════════════════════════════
-   STORE CREATION
-   ═══════════════════════════════════════════════ */
-
-export const useZakatStore = create<ZakatStoreState>((set, get) => ({
-  inputs: getInitialInputs(),
-  liveGoldPrice: null,
-  liveSilverPrice: null,
-  marketSource: 'manual',
-  isLiveLoading: false,
-  liveError: null,
-  results: null,
-  currentStep: 0,
-
-  // ── Input Actions ──
-
-  setNisabMethod: (method) => {
-    set((s) => ({ inputs: { ...s.inputs, nisabMethod: method } }))
-    savePrefs({ nisabMethod: method, marketMode: get().inputs.marketMode, manualGoldPrice: get().inputs.manualGoldPrice, manualSilverPrice: get().inputs.manualSilverPrice })
-    get().recalculate()
-  },
-
-  setMarketMode: (mode) => {
-    set((s) => ({ inputs: { ...s.inputs, marketMode: mode } }))
-    savePrefs({ nisabMethod: get().inputs.nisabMethod, marketMode: mode, manualGoldPrice: get().inputs.manualGoldPrice, manualSilverPrice: get().inputs.manualSilverPrice })
-    get().recalculate()
-  },
-
-  setManualGoldPrice: (price) => {
-    set((s) => ({ inputs: { ...s.inputs, manualGoldPrice: Math.max(0, price) } }))
-    savePrefs({ nisabMethod: get().inputs.nisabMethod, marketMode: get().inputs.marketMode, manualGoldPrice: Math.max(0, price), manualSilverPrice: get().inputs.manualSilverPrice })
-    get().recalculate()
-  },
-
-  setManualSilverPrice: (price) => {
-    set((s) => ({ inputs: { ...s.inputs, manualSilverPrice: Math.max(0, price) } }))
-    savePrefs({ nisabMethod: get().inputs.nisabMethod, marketMode: get().inputs.marketMode, manualGoldPrice: get().inputs.manualGoldPrice, manualSilverPrice: Math.max(0, price) })
-    get().recalculate()
-  },
-
-  setCashField: (field, value) => {
-    set((s) => ({ inputs: { ...s.inputs, [field]: Math.max(0, value) } }))
-    get().recalculate()
-  },
-
-  setGoldWeight: (weight) => {
-    set((s) => ({ inputs: { ...s.inputs, goldWeight: Math.max(0, weight) } }))
-    get().recalculate()
-  },
-
-  setGoldPurity: (purity) => {
-    set((s) => ({ inputs: { ...s.inputs, goldPurity: Math.max(0, Math.min(24, purity)) } }))
-    get().recalculate()
-  },
-
-  setSilverWeight: (weight) => {
-    set((s) => ({ inputs: { ...s.inputs, silverWeight: Math.max(0, weight) } }))
-    get().recalculate()
-  },
-
-  setBusinessField: (field, value) => {
-    set((s) => ({ inputs: { ...s.inputs, [field]: Math.max(0, value) } }))
-    get().recalculate()
-  },
-
-  setLiabilityField: (field, value) => {
-    set((s) => ({ inputs: { ...s.inputs, [field]: Math.max(0, value) } }))
-    get().recalculate()
-  },
-
-  // ── Unit Actions ──
-
-  setGoldUnit: (unit) => {
-    set((s) => ({ inputs: { ...s.inputs, goldUnit: unit } }))
-    get().recalculate()
-  },
-
-  setSilverUnit: (unit) => {
-    set((s) => ({ inputs: { ...s.inputs, silverUnit: unit } }))
-    get().recalculate()
-  },
-
-  // ── Market Actions ──
-
-  setLivePrices: (goldPrice, silverPrice, source) => {
-    set({ liveGoldPrice: goldPrice, liveSilverPrice: silverPrice, marketSource: source, isLiveLoading: false, liveError: null })
-    get().recalculate()
-  },
-
-  setLiveLoading: (loading) => set({ isLiveLoading: loading }),
-  setLiveError: (error) => set({ liveError: error, isLiveLoading: false }),
-
-  // ── Wizard Actions ──
-
-  setCurrentStep: (step) => set({ currentStep: Math.max(0, Math.min(7, step)) }),
-  goNext: () => set((s) => ({ currentStep: Math.min(7, s.currentStep + 1) })),
-  goBack: () => set((s) => ({ currentStep: Math.max(0, s.currentStep - 1) })),
-
-  // ── Recalculate ──
-
-  recalculate: () => {
-    const { inputs, liveGoldPrice, liveSilverPrice, marketSource } = get()
-    const source = inputs.marketMode === 'manual' ? 'manual' : marketSource
-    const results = computeZakat(inputs, liveGoldPrice, liveSilverPrice, source)
-    set({ results })
-  },
-}))

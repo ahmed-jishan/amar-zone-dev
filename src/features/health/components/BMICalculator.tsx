@@ -1,14 +1,10 @@
 'use client'
 
-import { useState, useMemo, useCallback } from 'react'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Scale, Ruler, Heart, Activity, RotateCcw, History, TrendingDown, TrendingUp } from 'lucide-react'
 import { useHealthStore } from '../store/healthStore'
-import { calculateBMI, getBMICategory, BMI_CATEGORIES, BMIRecord } from '../types'
-
-function asArray<T>(value: T[] | unknown): T[] {
-  return Array.isArray(value) ? value : []
-}
+import { assessBMI, BMI_CATEGORIES, BMI_FIELDS, BMIRecord, BMIField, BMIUnit, fromMetric, metricMeasurement } from '../types'
 
 function formatDate(ts: number): string {
   return new Date(ts).toLocaleDateString('en-US', {
@@ -20,69 +16,24 @@ function formatDate(ts: number): string {
 }
 
 export default function BMICalculator() {
-  const {
-    weightKg,
-    heightCm,
-    setWeight,
-    setHeight,
-    calculateAndSave,
-    history,
-    clearHistory,
-  } = useHealthStore((s) => ({
-    weightKg: s.weightKg,
-    heightCm: s.heightCm,
-    setWeight: s.setWeight,
-    setHeight: s.setHeight,
-    calculateAndSave: s.calculateAndSave,
-    history: asArray<BMIRecord>(s.history),
-    clearHistory: s.clearHistory,
-  }))
-
-  const [weightInput, setWeightInput] = useState(weightKg.toString())
-  const [heightInput, setHeightInput] = useState(heightCm.toString())
+  const { weightKg, heightCm, calculateAndSave, history, clearHistory, storageError } = useHealthStore()
+  const [unitSystem, setUnitSystem] = useState<BMIUnit>('metric')
+  // Keep each field in the unit it was actually entered in. Switching labels never rounds stored data.
+  const [fields, setFields] = useState<Record<BMIField, { text: string; unit: BMIUnit }>>({
+    weight: { text: String(weightKg), unit: 'metric' }, height: { text: String(heightCm), unit: 'metric' },
+  })
   const [showHistory, setShowHistory] = useState(false)
   const [savedRecord, setSavedRecord] = useState<BMIRecord | null>(null)
-  const [unitSystem, setUnitSystem] = useState<'metric' | 'imperial'>('metric')
-
-  // Convert for display
-  const displayWeight = useMemo(() => {
-    const val = parseFloat(weightInput) || 0
-    return unitSystem === 'metric' ? val : Math.round(val * 2.20462 * 10) / 10
-  }, [weightInput, unitSystem])
-  const displayHeight = useMemo(() => {
-    const val = parseFloat(heightInput) || 0
-    return unitSystem === 'metric' ? val : Math.round(val * 0.393701 * 10) / 10
-  }, [heightInput, unitSystem])
-
-  const bmi = useMemo(() => calculateBMI(parseFloat(weightInput) || 0, parseFloat(heightInput) || 0), [weightInput, heightInput])
-  const category = useMemo(() => getBMICategory(bmi), [bmi])
-  const categoryInfo = useMemo(() => BMI_CATEGORIES[category], [category])
-
-  const handleWeightChange = useCallback((value: string) => {
-    setWeightInput(value)
-    const num = parseFloat(value)
-    if (!isNaN(num) && num > 0) {
-      setWeight(num)
-    }
-  }, [setWeight])
-
-  const handleHeightChange = useCallback((value: string) => {
-    setHeightInput(value)
-    const num = parseFloat(value)
-    if (!isNaN(num) && num > 0) {
-      setHeight(num)
-    }
-  }, [setHeight])
-
-  const handleSave = useCallback(() => {
-    const record = calculateAndSave()
-    if (record) {
-      setSavedRecord(record)
-      setTimeout(() => setSavedRecord(null), 2500)
-    }
-  }, [calculateAndSave])
-
-  const recentRecords = useMemo(() => history.slice(0, 5), [history])
+  const saved = savedRecord !== null && history[0]?.id === savedRecord.id
+  const metric = { weight: metricMeasurement(fields.weight.text, 'weight', fields.weight.unit),
+    height: metricMeasurement(fields.height.text, 'height', fields.height.unit) }
+  const result = assessBMI(metric.weight ?? 0, metric.height ?? 0)
+  const bmi = result?.bmi ?? 0
+  const categoryInfo = BMI_CATEGORIES[result?.category ?? 'normal']
+  const handleSave = () => {
+    if (metric.weight !== null && metric.height !== null) setSavedRecord(calculateAndSave(metric.weight, metric.height))
+  }
+  const recentRecords = history.slice(0, 5)
 
   return (
     <div className="space-y-5">
@@ -117,102 +68,35 @@ export default function BMICalculator() {
 
       {/* Inputs */}
       <div className="grid grid-cols-2 gap-4">
-        <div className="hm-card">
-          <div className="flex items-center gap-2 mb-3">
-            <div className="w-8 h-8 rounded-lg bg-[var(--hm-accent-soft)] flex items-center justify-center">
-              <Scale size={14} className="text-[var(--hm-accent)]" />
+        {(['weight', 'height'] as const).map(field => {
+          const spec = BMI_FIELDS[field]
+          const Icon = field === 'weight' ? Scale : Ruler
+          const label = `${field === 'weight' ? 'Weight' : 'Height'} (${spec[unitSystem]})`
+          const min = fromMetric(spec.min, field, unitSystem)
+          const max = fromMetric(spec.max, field, unitSystem)
+          const value = metric[field] === null ? null : fromMetric(metric[field]!, field, unitSystem)
+          const displayed = fields[field].unit === unitSystem ? fields[field].text : value === null ? '' : String(+value.toFixed(3))
+          const setInput = (text: string) => {
+            setFields(s => ({ ...s, [field]: { text, unit: unitSystem } }))
+            setSavedRecord(null)
+          }
+          const adjust = (by: number) => setInput(String(Math.max(min, Math.min(max, +((value ?? min) + by).toFixed(3)))))
+          return <div className="hm-card min-w-0" key={field}>
+            <label htmlFor={`bmi-${field}`} className="flex items-center gap-2 mb-3 text-xs font-semibold text-[var(--hm-muted)]"><Icon size={14} />{label}</label>
+            <div className="flex items-center gap-1">
+              <button onClick={() => adjust(-1)} aria-label={`Decrease ${field}`} className="w-8 h-8 rounded-lg bg-[var(--hm-soft)]">-</button>
+              <input id={`bmi-${field}`} type="text" inputMode="decimal" value={displayed} aria-invalid={value === null}
+                onChange={e => setInput(e.target.value)} className="flex-1 min-w-0 text-center bg-transparent text-xl font-bold text-[var(--hm-text)]" />
+              <button onClick={() => adjust(1)} aria-label={`Increase ${field}`} className="w-8 h-8 rounded-lg bg-[var(--hm-soft)]">+</button>
             </div>
-            <span className="text-xs font-semibold text-[var(--hm-muted)]">
-              Weight ({unitSystem === 'metric' ? 'kg' : 'lbs'})
-            </span>
+            <input type="range" aria-label={`${label} slider`} min={min} max={max} step="any" value={value ?? min}
+              onChange={e => setInput(String(Math.max(min, Math.min(max, +Number(e.target.value).toFixed(2)))))} className="hm-slider mt-3" />
+            {value === null && <p role="status" className="text-xs">Enter {Math.ceil(min * 100) / 100} to {Math.floor(max * 100) / 100} {spec[unitSystem]}.</p>}
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                const val = Math.max(20, parseFloat(weightInput) - 1)
-                handleWeightChange(val.toString())
-              }}
-              className="w-8 h-8 rounded-lg bg-[var(--hm-soft)] text-[var(--hm-muted)] hover:bg-[var(--hm-border)] transition-colors flex items-center justify-center text-lg font-medium"
-            >
-              −
-            </button>
-            <input
-              value={weightInput}
-              onChange={(e) => handleWeightChange(e.target.value)}
-              type="number"
-              min="20"
-              max="350"
-              className="flex-1 text-center bg-transparent text-xl font-bold text-[var(--hm-text)] outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-            />
-            <button
-              onClick={() => {
-                const val = Math.min(350, parseFloat(weightInput) + 1)
-                handleWeightChange(val.toString())
-              }}
-              className="w-8 h-8 rounded-lg bg-[var(--hm-soft)] text-[var(--hm-muted)] hover:bg-[var(--hm-border)] transition-colors flex items-center justify-center text-lg font-medium"
-            >
-              +
-            </button>
-          </div>
-          <input
-            type="range"
-            min="20"
-            max="350"
-            step="0.1"
-            value={parseFloat(weightInput) || 70}
-            onChange={(e) => handleWeightChange(e.target.value)}
-            className="hm-slider mt-3"
-          />
-        </div>
-
-        <div className="hm-card">
-          <div className="flex items-center gap-2 mb-3">
-            <div className="w-8 h-8 rounded-lg bg-[var(--hm-accent-soft)] flex items-center justify-center">
-              <Ruler size={14} className="text-[var(--hm-accent)]" />
-            </div>
-            <span className="text-xs font-semibold text-[var(--hm-muted)]">
-              Height ({unitSystem === 'metric' ? 'cm' : 'in'})
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                const val = Math.max(50, parseFloat(heightInput) - 1)
-                handleHeightChange(val.toString())
-              }}
-              className="w-8 h-8 rounded-lg bg-[var(--hm-soft)] text-[var(--hm-muted)] hover:bg-[var(--hm-border)] transition-colors flex items-center justify-center text-lg font-medium"
-            >
-              −
-            </button>
-            <input
-              value={heightInput}
-              onChange={(e) => handleHeightChange(e.target.value)}
-              type="number"
-              min="50"
-              max="280"
-              className="flex-1 text-center bg-transparent text-xl font-bold text-[var(--hm-text)] outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-            />
-            <button
-              onClick={() => {
-                const val = Math.min(280, parseFloat(heightInput) + 1)
-                handleHeightChange(val.toString())
-              }}
-              className="w-8 h-8 rounded-lg bg-[var(--hm-soft)] text-[var(--hm-muted)] hover:bg-[var(--hm-border)] transition-colors flex items-center justify-center text-lg font-medium"
-            >
-              +
-            </button>
-          </div>
-          <input
-            type="range"
-            min="50"
-            max="280"
-            step="0.5"
-            value={parseFloat(heightInput) || 175}
-            onChange={(e) => handleHeightChange(e.target.value)}
-            className="hm-slider mt-3"
-          />
-        </div>
+        })}
       </div>
+      {storageError && <p role="alert">{storageError}</p>}
+      <p className="text-xs text-[var(--hm-muted)]">BMI is an adult screening estimate, not a diagnosis. Categories use the unrounded value.</p>
 
       {/* BMI Result Ring */}
       <motion.div
@@ -306,15 +190,15 @@ export default function BMICalculator() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           onClick={handleSave}
-          disabled={!!savedRecord}
+          disabled={saved}
           className="w-full py-3 rounded-2xl font-semibold text-sm transition-all"
           style={{
             background: categoryInfo.gradient,
             color: '#fff',
-            opacity: savedRecord ? 0.7 : 1,
+            opacity: saved ? 0.7 : 1,
           }}
         >
-          {savedRecord ? `✓ Saved — BMI ${savedRecord.bmi}` : 'Save to History'}
+          {saved ? `Saved to history: BMI ${savedRecord.bmi}` : 'Save to History'}
         </motion.button>
       )}
 
@@ -348,7 +232,7 @@ export default function BMICalculator() {
               >
                 <div className="mt-3 space-y-2 pt-3 border-t border-[var(--hm-border)]">
                   {recentRecords.map((record) => {
-                    const catInfo = BMI_CATEGORIES[record.category as keyof typeof BMI_CATEGORIES] ?? BMI_CATEGORIES.normal
+                    const catInfo = BMI_CATEGORIES[record.category]
                     return (
                       <div
                         key={record.id}
@@ -357,16 +241,20 @@ export default function BMICalculator() {
                         <div className="flex items-center gap-2">
                           <div
                             className="w-2 h-2 rounded-full"
-                            style={{ background: catInfo.color }}
+                            style={{ background: catInfo?.color }}
                           />
-                          <span className="text-xs text-[var(--hm-muted)]">{formatDate(record.date)}</span>
+                          <span className="text-xs text-[var(--hm-muted)]">{Number.isFinite(record.date) ? formatDate(record.date) : 'Date unavailable'}
+                            {Number.isFinite(record.weightKg) && Number.isFinite(record.heightCm) && <small className="block">
+                              {+record.weightKg.toFixed(2)} kg / {+record.heightCm.toFixed(2)} cm
+                            </small>}
+                          </span>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold text-[var(--hm-text)]">
                             BMI {record.bmi}
                           </span>
-                          <span className="text-[10px] text-[var(--hm-muted)]" style={{ color: catInfo.color }}>
-                            {catInfo.label}
+                          <span className="text-[10px] text-[var(--hm-muted)]" style={{ color: catInfo?.color }}>
+                            {catInfo?.label ?? 'Category unavailable'}
                           </span>
                         </div>
                       </div>
@@ -378,7 +266,7 @@ export default function BMICalculator() {
                     </p>
                   )}
                   <button
-                    onClick={clearHistory}
+                     onClick={() => { if (window.confirm('Permanently clear BMI history on this device?')) { clearHistory(); setSavedRecord(null) } }}
                     className="w-full mt-2 py-1.5 rounded-lg bg-[var(--hm-soft)] text-xs text-[var(--hm-muted)] hover:bg-[var(--hm-border)] transition-colors flex items-center justify-center gap-1"
                   >
                     <RotateCcw size={10} />

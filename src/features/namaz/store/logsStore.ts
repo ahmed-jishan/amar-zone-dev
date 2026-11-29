@@ -18,17 +18,21 @@ interface LogsStore {
 }
 
 export function getPrayerStatusFromLog(log: DailyPrayerLog | undefined, prayer: PrayerName): PrayerStatus {
-  const canonical = normalizePrayerName(prayer) as PrayerName;
-  const legacy = PRAYER_NAME_LABELS[canonical]?.en as PrayerName | undefined;
-  return log?.[prayer]?.status ?? log?.[canonical]?.status ?? (legacy ? log?.[legacy]?.status : undefined) ?? 'pending';
+  const canonical = normalizePrayerName(prayer);
+  const legacy = PRAYER_NAME_LABELS[canonical].en as PrayerName;
+  const a = log?.[canonical], b = log?.[legacy];
+  const entry = a && b ? ((a.markedAt ?? 0) > (b.markedAt ?? 0) ? a : b) : a ?? b;
+  return entry?.status ?? 'pending';
+}
+
+export function getCompletedPrayerCount(log: DailyPrayerLog | undefined): number {
+  return TRACKED_PRAYERS.filter((prayer) =>
+    COMPLETED_STATUSES.includes(getPrayerStatusFromLog(log, prayer))
+  ).length;
 }
 
 export function getCompletionPercentageFromLog(log: DailyPrayerLog | undefined): number {
-  if (!log) return 0;
-  const completed = TRACKED_PRAYERS.filter((prayer) =>
-    COMPLETED_STATUSES.includes(getPrayerStatusFromLog(log, prayer))
-  ).length;
-  return Math.round((completed / TRACKED_PRAYERS.length) * 100);
+  return Math.round((getCompletedPrayerCount(log) / TRACKED_PRAYERS.length) * 100);
 }
 
 export const useLogsStore = create<LogsStore>()(

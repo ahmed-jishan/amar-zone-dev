@@ -1,132 +1,137 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { Download, Loader2, RefreshCw, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Download, RefreshCw, Trash2 } from 'lucide-react'
 import { Modal } from '@/components/shared/Modal'
-import { syncManager } from '@/lib/sync/sync-manager'
 import { saveTextFile } from '@/lib/native/fileSave'
+import { syncManager } from '@/lib/sync/sync-manager'
 import type { GDriveBackupFile } from '@/lib/sync/gdrive-auth'
+import type { ApplyStrategy, RestoreReview } from '@/lib/sync/restore-review'
+import { useSettingsStore } from '@/features/settings/store/settingsStore'
+import RestoreReviewPanel from './RestoreReviewPanel'
 
-type Props = {
-  open: boolean
-  onClose: () => void
-  refreshKey?: number
-}
+type Selection = { file: GDriveBackupFile; deletion?: ReturnType<typeof syncManager.reviewDeletion> }
 
-export default function BackupListDialog({ open, onClose, refreshKey }: Props) {
-  const [backups, setBackups] = useState<GDriveBackupFile[]>([])
+export default function BackupListDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const bn = useSettingsStore(s => s.language === 'bn')
+  const [backups, setBackups] = useState<GDriveBackupFile[] | null>(null)
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const [review, setReview] = useState<RestoreReview | null>(null)
   const [password, setPassword] = useState('')
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState<'reading' | 'applying' | null>(null)
+  const request = useRef<AbortController | null>(null)
+  const begin = useCallback(() => {
+    request.current?.abort()
+    request.current = new AbortController()
+    return request.current.signal
+  }, [])
 
-  const loadBackups = async () => {
-    setLoading(true)
-    setMessage('')
+  const load = useCallback(async () => {
+    const signal = begin()
+    setBusy('reading'); setMessage(''); setBackups(null)
     try {
-      setBackups(await syncManager.listBackups())
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not load backups.')
-    } finally {
-      setLoading(false)
-    }
-  }
+      const files = await syncManager.listBackups()
+      if (!signal.aborted) setBackups(files)
+    } catch (err) {
+      if (!signal.aborted) setMessage(err instanceof Error ? err.message : 'Could not read Backup History.')
+    } finally { if (!signal.aborted) setBusy(null) }
+  }, [begin])
 
   useEffect(() => {
-    if (open) void loadBackups()
-  }, [open, refreshKey])
+    if (open) void load()
+    return () => request.current?.abort()
+  }, [open, load])
 
-  const restore = async (fileId: string) => {
-    setBusyId(fileId)
-    setMessage('Restoring encrypted backup...')
-    try {
-      await syncManager.restoreBackup(password)
-      setMessage('Backup restored. Restart the app to reload all stores.')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Restore failed.')
-    } finally {
-      setBusyId(null)
-    }
+  const cancel = () => {
+    request.current?.abort(); selection?.deletion?.cancel(); review?.cancel()
+    setSelection(null); setReview(null); setPassword(''); setBusy(null); setMessage('')
   }
 
-  const remove = async (fileId: string) => {
-    setBusyId(fileId)
-    try {
-      await syncManager.deleteBackup(fileId)
-      setBackups((items) => items.filter((item) => item.id !== fileId))
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Delete failed.')
-    } finally {
-      setBusyId(null)
-    }
+  const choose = (file: GDriveBackupFile, deleting: boolean) => {
+    const signal = begin()
+    setSelection({ file, deletion: deleting ? syncManager.reviewDeletion(file, signal) : undefined })
+    setReview(null); setPassword(''); setMessage('')
   }
 
-  const downloadRaw = async (file: GDriveBackupFile) => {
-    setBusyId(file.id)
-    setMessage(`Preparing backup download for ${file.name}...`)
+  const preview = async () => {
+    if (!selection || !password || busy) return
+    const signal = begin()
+    setBusy('reading'); setMessage(''); setPassword('')
+    try {
+      const next = await syncManager.previewBackup(selection.file.id, password, signal)
+      if (!signal.aborted) setReview(next)
+    } catch (err) {
+      if (!signal.aborted) setMessage(err instanceof Error ? err.message : 'Cannot preview this backup.')
+    } finally { if (!signal.aborted) setBusy(null) }
+  }
+
+  const confirm = async (strategy?: ApplyStrategy) => {
+    const signal = request.current?.signal
+    if (busy || !selection || !signal || signal.aborted) return
+    setBusy('applying'); setMessage('')
+    try {
+      if (selection.deletion) {
+        await selection.deletion.confirm()
+        if (!signal.aborted) {
+          setBackups(items => items?.filter(item => item.id !== selection.file.id) ?? null)
+          setMessage(bn ? 'নির্বাচিত কপিটি ড্রাইভ থেকে মুছে ফেলা হয়েছে।' : 'The selected copy was deleted from Drive.')
+          setSelection(null)
+        }
+      } else if (review && strategy) {
+        await review.confirm(strategy)
+        window.location.reload()
+      }
+    } catch (err) {
+      if (!signal.aborted) {
+        setSelection(null); setReview(null)
+        setMessage(err instanceof Error ? err.message : 'The requested action did not complete.')
+      }
+    } finally { if (!signal.aborted) setBusy(null) }
+  }
+
+  const download = async (file: GDriveBackupFile) => {
+    const signal = begin()
+    setBusy('reading'); setMessage('')
     try {
       const raw = await syncManager.downloadRawBackup(file.id)
-      JSON.parse(raw)
-      const safeName = file.name?.endsWith('.json') ? file.name : 'selfsync-backup.json'
-      const result = await saveTextFile(safeName, raw, 'application/json;charset=utf-8')
-      setMessage(`Backup downloaded successfully: ${result.filename}. Saved to Downloads/SelfSync${result.uri ? ` (${result.uri})` : '.'}`)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Download failed.')
-    } finally {
-      setBusyId(null)
-    }
+      signal.throwIfAborted()
+      const result = await saveTextFile(file.name, raw, 'application/json;charset=utf-8')
+      if (!signal.aborted) setMessage(`${bn ? 'ফাইল সেভের অনুরোধ করা হয়েছে' : 'File save requested'}: ${result.filename}`)
+    } catch (err) {
+      if (!signal.aborted) setMessage(err instanceof Error ? err.message : 'Download failed.')
+    } finally { if (!signal.aborted) setBusy(null) }
   }
 
-  return (
-    <Modal open={open} onClose={onClose} title="Drive Backups">
-      <div className="space-y-4">
-        <div className="flex items-center gap-2">
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="input"
-            placeholder="Password for restore"
-          />
-          <button type="button" onClick={loadBackups} className="btn-ghost shrink-0" aria-label="Refresh backups">
-            <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
-          </button>
-        </div>
-
-        {message && <div className="rounded-2xl bg-slate-100 p-3 text-sm text-slate-700 dark:bg-slate-800 dark:text-slate-200">{message}</div>}
-
-        {loading && <div className="flex items-center justify-center gap-2 rounded-2xl p-6 text-sm text-slate-500"><Loader2 className="animate-spin" size={18} /> Loading backups</div>}
-
-        {!loading && backups.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500 dark:border-slate-700">
-            No cloud backups yet.
+  const close = () => { if (busy !== 'applying') { cancel(); onClose() } }
+  return <Modal open={open} onClose={close} title={bn ? 'ড্রাইভ ব্যাকআপের তালিকা' : 'Drive Backup History'}>
+    <div className="space-y-3 text-sm" data-modal-open="true">
+      {message && <p role="status" className="rounded-xl bg-[var(--st-surface-2)] p-3">{message}</p>}
+      {busy === 'reading' && <p role="status">{bn ? 'পড়া হচ্ছে…' : 'Reading...'}</p>}
+      {!selection ? <>
+        <button type="button" onClick={load} disabled={!!busy} className="btn-ghost flex items-center gap-2"><RefreshCw size={15} />{bn ? 'তালিকা রিফ্রেশ' : 'Refresh List'}</button>
+        {backups?.length === 0 && <p>{bn ? 'এই অ্যাকাউন্টে কোনো ব্যাকআপ পাওয়া যায়নি।' : 'No backups found in this Drive account.'}</p>}
+        {backups?.map(file => <div key={file.id} className="rounded-2xl border border-[var(--st-border)] p-3">
+          <p className="break-all font-semibold">{file.name}</p>
+          {file.modifiedTime && <p className="st-cloud-sub">{new Date(file.modifiedTime).toLocaleString()}</p>}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" disabled={!!busy} onClick={() => choose(file, false)} className="btn-primary text-xs">{bn ? 'রিস্টোরের প্রিভিউ' : 'Preview Restore'}</button>
+            <button type="button" disabled={!!busy} onClick={() => download(file)} className="btn-ghost" aria-label={`${bn ? 'ডাউনলোড' : 'Download'} ${file.name}`}><Download size={16} /></button>
+            <button type="button" disabled={!!busy} onClick={() => choose(file, true)} className="btn-ghost text-red-500" aria-label={`${bn ? 'মুছুন' : 'Delete'} ${file.name}`}><Trash2 size={16} /></button>
           </div>
-        )}
-
-        <div className="space-y-2">
-          {backups.map((file) => (
-            <div key={file.id} className="rounded-2xl border border-slate-200 p-3 dark:border-slate-800">
-              <div className="min-w-0">
-                <div className="truncate text-sm font-semibold">{file.name}</div>
-                <div className="mt-1 text-xs text-slate-500">
-                  {file.modifiedTime
-                    ? new Date(file.modifiedTime).toLocaleString()
-                    : file.createdTime
-                      ? new Date(file.createdTime).toLocaleString()
-                      : 'Backup'}
-                </div>
-              </div>
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                <button type="button" disabled={!password || busyId === file.id} onClick={() => restore(file.id)} className="btn-primary px-2 py-2 text-xs">Restore</button>
-                <button type="button" disabled={busyId === file.id} onClick={() => downloadRaw(file)} className="btn-ghost px-2 py-2 text-xs" aria-label={`Download ${file.name}`}>
-                  {busyId === file.id ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-                </button>
-                <button type="button" disabled={busyId === file.id} onClick={() => remove(file.id)} className="btn-ghost px-2 py-2 text-xs text-red-500"><Trash2 size={14} /></button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </Modal>
-  )
+        </div>)}
+      </> : <>
+        <p className="break-all font-semibold">{selection.file.name}</p>
+        <p className="st-cloud-sub break-all">{bn ? 'ড্রাইভ ফাইল আইডি' : 'Drive file ID'}: {selection.file.id}</p>
+        {selection.deletion ? <>
+          <p>{bn ? 'ড্রাইভ থেকে শুধু এই কপিটি স্থায়ীভাবে মুছে যাবে। এটিই শেষ কপি হলে ড্রাইভে আর ব্যাকআপ থাকবে না। ডিভাইসের ডেটা বদলাবে না।' : 'Permanently delete only this copy from Drive? If it is the last copy, no Drive backup will remain. Data on this device will not change.'}</p>
+          <button type="button" className="btn-primary w-full" disabled={!!busy} onClick={() => confirm()}>{bn ? 'এই কপি মুছে ফেলা নিশ্চিত করুন' : 'Confirm Deletion of This Copy'}</button>
+        </> : review ? <RestoreReviewPanel review={review} busy={!!busy} onConfirm={confirm} onCancel={cancel} /> : <>
+          <label className="block">{bn ? 'এই কপির পাসওয়ার্ড' : 'Password for this copy'}<input type="password" value={password} disabled={!!busy} onChange={e => setPassword(e.target.value)} className="input" autoComplete="off" /></label>
+          <button type="button" disabled={!password || !!busy} onClick={preview} className="btn-primary w-full">{bn ? 'খুলে দেখুন (কিছু লেখা হবে না)' : 'Unlock Preview (No Changes)'}</button>
+        </>}
+        {!review && <button type="button" data-back-dismiss disabled={busy === 'applying'} onClick={cancel} className="btn-ghost w-full">{bn ? 'বাতিল' : 'Cancel'}</button>}
+      </>}
+    </div>
+  </Modal>
 }

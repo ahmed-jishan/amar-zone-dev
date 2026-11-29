@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_widget_name">SelfSync quick actions</string>
+    <string name="capture_widget_description">Open a new task or expense. No personal information is shown.</string>
+    <string name="capture_add_task">Add task</string>
+    <string name="capture_add_expense">Add expense</string>
+</resources>

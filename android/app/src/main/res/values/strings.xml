@@ -5,5 +5,5 @@
     <string name="package_name">com.selfsync.app</string>
     <string name="custom_url_scheme">com.selfsync.app</string>
     <string name="title_activity_auth_activity">SelfSync authentication</string>
-    <string name="server_client_id">000000000000-placeholder.apps.googleusercontent.com</string>
+    <string name="server_client_id"></string>
 </resources>

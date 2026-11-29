@@ -1,109 +1,57 @@
 'use client'
 
-import { useEffect, useState, useTransition } from 'react'
-import { motion } from 'framer-motion'
-import HomeTabs, { HomeSubTab } from '@/features/home/components/HomeTabs'
+import { Suspense, useEffect, useState } from 'react'
+import dynamic from 'next/dynamic'
+import { usePathname, useSearchParams } from 'next/navigation'
+import HomeTabs, { homePanels, type HomeSubTab } from '@/features/home/components/HomeTabs'
 import DashboardView from '@/features/home/components/DashboardView'
-import NotesList from '@/features/notes/components/NotesList'
-import BMICalculator from '@/features/health/components/BMICalculator'
-import { ZakatWizard } from '@/features/zakat'
-import SafeRender from '@/components/shared/SafeRender'
+import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import TabErrorBoundary from '@/components/shared/TabErrorBoundary'
-import '@/features/home/home.css'
+import '@/features/home/today.css'
 
-const HOME_TABS: HomeSubTab[] = ['dashboard', 'notes', 'health', 'zakat']
+function PanelLoading() {
+  const bn = useSettingsStore((s) => s.language === 'bn')
+  return <p className="today-loading" role="status">{bn ? 'খোলা হচ্ছে…' : 'Loading…'}</p>
+}
 
-export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<HomeSubTab>('dashboard')
-  const [mountedTabs, setMountedTabs] = useState<Set<HomeSubTab>>(() => new Set<HomeSubTab>(['dashboard']))
-  const [, startTransition] = useTransition()
+const NotesList = dynamic(() => import('@/features/home/components/HomeNotesPanel'), { loading: PanelLoading })
+const BMICalculator = dynamic(() => import('@/features/home/components/HomeHealthPanel'), { loading: PanelLoading })
+const ZakatWizard = dynamic(() => import('@/features/zakat/components/ZakatWizard'), { loading: PanelLoading })
 
-  const handleNavigate = (tab: HomeSubTab) => {
-    setMountedTabs((prev) => new Set(prev).add(tab))
-    startTransition(() => setActiveTab(tab))
-  }
+function DraftPanel({ active, children }: { active: boolean; children: React.ReactNode }) {
+  const [visited, setVisited] = useState(active)
+  useEffect(() => { if (active) setVisited(true) }, [active])
+  if (!active && !visited) return null
+  return <div className="home-draft-panel" hidden={!active}>{children}</div>
+}
 
-  useEffect(() => {
-    const preload = () => {
-      setMountedTabs(new Set(HOME_TABS))
-    }
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const idleId = window.requestIdleCallback(preload, { timeout: 1600 })
-      return () => window.cancelIdleCallback(idleId)
-    }
-
-    const timeoutId = globalThis.setTimeout(preload, 900)
-    return () => globalThis.clearTimeout(timeoutId)
-  }, [])
-
-  const renderContent = (tab: HomeSubTab) => {
-    switch (tab) {
-      case 'dashboard':
-        return (
-          <SafeRender name="DashboardView">
-            <DashboardView onNavigate={handleNavigate} />
-          </SafeRender>
-        )
-      case 'notes':
-        return (
-          <SafeRender name="NotesList">
-            <NotesList />
-          </SafeRender>
-        )
-      case 'health':
-        return (
-          <SafeRender name="BMICalculator">
-            <BMICalculator />
-          </SafeRender>
-        )
-      case 'zakat':
-        return (
-          <SafeRender name="ZakatWizard">
-            <ZakatWizard />
-          </SafeRender>
-        )
-      default:
-        return null
-    }
-  }
-
+function HomeWorkspace() {
+  const params = useSearchParams()
+  const path = usePathname() === '/' ? '/' : '/home/'
+  const panel = params.get('panel')
+  const active: HomeSubTab = panel === 'notes' || panel === 'health' || panel === 'zakat' ? panel : 'dashboard'
+  const bn = useSettingsStore((s) => s.language === 'bn')
+  const heading = homePanels[active][bn ? 'bn' : 'en']
   return (
-    <TabErrorBoundary fallbackTitle="Home tab crashed">
-    <div className="home-root min-h-[100dvh]">
-      <div className="max-w-[680px] mx-auto px-4 sm:px-6 pb-32 pt-4 sm:pt-6">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-5">
-          <div>
-            <h1 className="text-lg font-bold text-[var(--hm-text)]">Home</h1>
-            <p className="text-xs text-[var(--hm-muted)]">Your personal hub</p>
-          </div>
-        </div>
-
-        {/* Segmented Tabs */}
-        <div className="mb-5">
-          <HomeTabs activeTab={activeTab} onTabChange={handleNavigate} />
-        </div>
-
-        {/* Tab Content */}
-        <div className="hm-tab-panels">
-          {HOME_TABS.map((tab) => {
-            const isActive = activeTab === tab
-            if (!mountedTabs.has(tab) && !isActive) return null
-            return (
-              <motion.div
-                key={tab}
-                className={`hm-tab-panel ${isActive ? 'hm-tab-panel--active' : 'hm-tab-panel--hidden'}`}
-                initial={false}
-                animate={isActive ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              >
-                {renderContent(tab)}
-              </motion.div>
-            )
-          })}
-        </div>
+    <div className="home-root">
+      <div className="today-sheet">
+        <HomeTabs active={active} path={path} bn={bn} />
+        {active !== 'dashboard' && <h1 className="today-heading">{heading}</h1>}
+        {active === 'dashboard' && <DashboardView bn={bn} path={path} />}
+        <DraftPanel active={active === 'notes'}>
+          <TabErrorBoundary fallbackTitle={bn ? 'নোট খোলা যায়নি' : 'Notes unavailable'}>
+            <NotesList initialAction={active === 'notes' && params.get('action') === 'add' ? 'add' : null} initialNoteId={active === 'notes' ? params.get('note') : null} />
+          </TabErrorBoundary>
+        </DraftPanel>
+        <DraftPanel active={active === 'health'}>
+          <TabErrorBoundary fallbackTitle={bn ? 'স্বাস্থ্যের হিসাব খোলা যায়নি' : 'Health unavailable'}><BMICalculator /></TabErrorBoundary>
+        </DraftPanel>
+        {active === 'zakat' && <TabErrorBoundary fallbackTitle={bn ? 'যাকাতের হিসাব খোলা যায়নি' : 'Zakat unavailable'}><ZakatWizard /></TabErrorBoundary>}
       </div>
     </div>
-    </TabErrorBoundary>
   )
+}
+
+export default function HomePage() {
+  return <Suspense fallback={<PanelLoading />}><HomeWorkspace /></Suspense>
 }

@@ -1,6 +1,6 @@
 // features/settings/store/settingsStore.ts
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
 
 export type Theme = 'light' | 'dark' | 'system'
 export type Language = 'bn' | 'en'
@@ -32,6 +32,7 @@ export interface AppSettings {
   gdriveUserName?: string
   gdriveUserPicture?: string
   lastSyncAt?: string
+  lastVerifiedBackupAt?: string
   syncEnabled: boolean
   syncPassword?: string
   autoSync: boolean
@@ -47,8 +48,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   biometricLockEnabled: false,
   onboardingComplete: true,
   notificationsEnabled: true,
-  calculatorEnabled: true,
-  voiceEnabled: true,
+  calculatorEnabled: false,
+  voiceEnabled: false,
   notificationCategories: {
     tasks: true,
     money: true,
@@ -90,7 +91,7 @@ interface SettingsStore extends AppSettings {
 }
 
 export const useSettingsStore = create<SettingsStore>()(
-  persist(
+  persist<SettingsStore, [], [], Partial<AppSettings>>(
     (set, get) => ({
       ...DEFAULT_SETTINGS,
       _hydrated: false,
@@ -110,6 +111,8 @@ export const useSettingsStore = create<SettingsStore>()(
         set({
           gdriveConnected: true,
           syncEnabled: true,
+          lastSyncAt: profile.email && profile.email === get().gdriveEmail ? get().lastSyncAt : undefined,
+          lastVerifiedBackupAt: profile.email && profile.email === get().gdriveEmail ? get().lastVerifiedBackupAt : undefined,
           gdriveEmail: profile.email,
           gdriveUserName: profile.name,
           gdriveUserPicture: profile.picture,
@@ -124,6 +127,8 @@ export const useSettingsStore = create<SettingsStore>()(
           gdriveUserName: undefined,
           gdriveUserPicture: undefined,
           lastSyncAt: undefined,
+          lastVerifiedBackupAt: undefined,
+          syncPassword: undefined,
         })
       },
       setLastSync: (date) => set({ lastSyncAt: date ?? new Date().toISOString() }),
@@ -131,12 +136,66 @@ export const useSettingsStore = create<SettingsStore>()(
     }),
     {
       name: 'selfsync-settings',
+      version: 1,
+      storage: createJSONStorage(() => {
+        const storage = localStorage
+        return {
+          getItem(key) {
+            const raw = storage.getItem(key)
+            if (raw !== null) {
+              const state = JSON.parse(raw)?.state
+              if (!state || typeof state !== 'object' || Array.isArray(state) ||
+                  (state.pinEnabled !== undefined && typeof state.pinEnabled !== 'boolean')) {
+                throw new Error('Unreadable app lock settings')
+              }
+            }
+            return raw
+          },
+          setItem: (key, value) => storage.setItem(key, value),
+          removeItem: key => storage.removeItem(key),
+        }
+      }),
+      migrate: (saved, version) => {
+        if (version !== 0) throw new Error('This settings version requires a newer SelfSync app.')
+        const next = { ...saved as Partial<AppSettings> }
+        delete next.syncPassword
+        delete next.lastSyncAt // Old "synced" timestamps were not verified by readback.
+        delete next.lastVerifiedBackupAt
+        return next
+      },
+      partialize: ({ _hydrated, syncPassword, update, toggleTheme, setGDriveConnected, disconnectGDrive, setLastSync, setAutoSync, ...data }) => data,
+      merge(saved, current) {
+        const allowed = { ...current } as SettingsStore
+        const source = saved as Partial<AppSettings> | undefined
+        for (const key of [...Object.keys(DEFAULT_SETTINGS), 'pinHash', 'lastSyncAt', 'lastVerifiedBackupAt', 'gdriveEmail', 'gdriveUserName', 'gdriveUserPicture']) {
+          if (source && Object.prototype.hasOwnProperty.call(source, key)) Object.assign(allowed, { [key]: source[key as keyof AppSettings] })
+        }
+        const categories = allowed.notificationCategories as (AppSettings['notificationCategories'] & { namaz?: boolean }) | null
+        allowed.notificationCategories = {
+          tasks: categories?.tasks !== false,
+          money: categories?.money !== false,
+          prayer: (categories?.prayer ?? categories?.namaz) !== false,
+        }
+        allowed.language = allowed.language === 'en' ? 'en' : 'bn'
+        // OAuth grants live only in memory; remembered profile information is not a session.
+        return { ...allowed, syncEnabled: current._hydrated && current.syncEnabled, gdriveConnected: current._hydrated && current.gdriveConnected, autoSync: false, wifiOnlySync: false }
+      },
       onRehydrateStorage: () => (state) => {
         if (state) {
           applyThemeToDOM(state.theme)
-          ;(state as any)._hydrated = true
+          state._hydrated = true
         }
       },
     }
   )
 )
+
+export function saveAppLock(patch: Pick<AppSettings, 'pinEnabled' | 'pinHash' | 'biometricLockEnabled' | 'autoLockEnabled'>) {
+  const state = useSettingsStore.getState()
+  const options = useSettingsStore.persist.getOptions()
+  if (!state._hydrated || !options.partialize) throw new Error('Lock storage is unavailable.')
+  // Zustand normally changes memory before a storage write. Do not claim a PIN was
+  // enrolled or removed if the durable write failed (for example, a full WebView store).
+  localStorage.setItem(options.name!, JSON.stringify({ state: options.partialize({ ...state, ...patch }), version: options.version }))
+  state.update(patch)
+}

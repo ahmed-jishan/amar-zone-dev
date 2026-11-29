@@ -1,175 +1,94 @@
-// ─── BackupValidator ─────────────────────────────────────────────────────────
-// Validates backup integrity: schema version, required fields, checksum.
-// Updated with new modules validation.
+import { BACKUP_SCHEMA_NAME, BACKUP_SCHEMA_VERSION, type BackupEnvelope, type BackupPayload, type ValidationResult } from './types'
+import { has, inventory, isObject, normalizePayload, object, unwrap, type Fields } from './inventory'
 
-import type { BackupEnvelope, BackupPayload, ValidationResult, ValidationError } from './types'
-import { BACKUP_SCHEMA_VERSION, BACKUP_SCHEMA_NAME } from './types'
-
-// ─── Validate a backup envelope before use ───
+function result(error?: string, version: string | null = null): ValidationResult {
+  return { valid: !error, version, warnings: [], errors: error ? [{ code: 'INVALID_BACKUP', message: error }] : [] }
+}
 export function validateBackup(data: unknown): ValidationResult {
-  const errors: ValidationError[] = []
-  const warnings: string[] = []
+  if (!isObject(data) || data.schema !== BACKUP_SCHEMA_NAME) return result('Not a SelfSync backup envelope.')
+  if (typeof data.version !== 'string' || !['2.0.0', '2.1.0', BACKUP_SCHEMA_VERSION].includes(data.version)) return result('Unsupported backup version.')
+  if (data.checksumAlgorithm !== 'sha256' || typeof data.checksum !== 'string' || !/^[a-f0-9]{64}$/.test(data.checksum)) return result('Missing or unsupported backup checksum.')
+  if (typeof data.createdAt !== 'string' || !Number.isFinite(Date.parse(data.createdAt)) || typeof data.appVersion !== 'string' || !isObject(data.data)) return result('Invalid backup metadata or payload.')
+  return result(undefined, data.version)
+}
+export async function computeChecksum(payload: unknown): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(payload)))
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+}
+export async function verifyChecksum(envelope: BackupEnvelope) { return (await computeChecksum(envelope.data)) === envelope.checksum }
 
-  if (!data || typeof data !== 'object') {
-    errors.push({ code: 'NOT_AN_OBJECT', message: 'Backup data is not a valid object' })
-    return { valid: false, version: null, errors, warnings }
-  }
-
-  const envelope = data as Record<string, unknown>
-
-  // Schema name check
-  if (envelope.schema !== BACKUP_SCHEMA_NAME) {
-    errors.push({
-      code: 'INVALID_SCHEMA',
-      message: `Unknown schema "${envelope.schema}". Expected "${BACKUP_SCHEMA_NAME}".`,
-      field: 'schema',
-    })
-  }
-
-  // Version check
-  const version = typeof envelope.version === 'string' ? envelope.version : null
-  if (!version) {
-    errors.push({ code: 'MISSING_VERSION', message: 'Backup version is missing.', field: 'version' })
-  } else if (version !== BACKUP_SCHEMA_VERSION) {
-    warnings.push(`Backup version "${version}" differs from current "${BACKUP_SCHEMA_VERSION}". Migration may be needed.`)
-  }
-
-  // Required fields
-  if (!envelope.createdAt || typeof envelope.createdAt !== 'string') {
-    errors.push({ code: 'MISSING_DATE', message: 'Backup creation date is missing.', field: 'createdAt' })
-  }
-
-  if (!envelope.checksum || typeof envelope.checksum !== 'string') {
-    errors.push({ code: 'MISSING_CHECKSUM', message: 'Backup checksum is missing.', field: 'checksum' })
-  }
-
-  if (!envelope.data || typeof envelope.data !== 'object') {
-    errors.push({ code: 'MISSING_DATA', message: 'Backup data payload is missing or invalid.', field: 'data' })
-  }
-
-  return {
-    valid: errors.length === 0,
-    version,
-    errors,
-    warnings,
-  }
+export function validateBackupData(data: unknown): ValidationResult {
+  try {
+    if (!Object.keys(normalizePayload(data)).length) return result('No supported portable data in this backup.')
+    return result(undefined, BACKUP_SCHEMA_VERSION)
+  } catch (e) { return result(e instanceof Error ? e.message : 'Invalid backup data.') }
 }
 
-// ─── Compute a SHA-256 checksum of the payload data ───
-export async function computeChecksum(payload: BackupPayload): Promise<string> {
-  const json = JSON.stringify(payload)
-  const encoder = new TextEncoder()
-  const data = encoder.encode(json)
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data)
-  const hashArray = Array.from(new Uint8Array(hashBuffer))
-  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
+// v2.1 captured three Zustand extras verbatim (including their wrappers) and represented missing extras by null.
+export function envelopeData(env: BackupEnvelope): BackupPayload {
+  if (env.version === BACKUP_SCHEMA_VERSION || !has(object(env.data, 'data'), 'namazExtras')) return normalizePayload(env.data)
+  const extras = { ...object(env.data.namazExtras, 'namazExtras') }
+  for (const b of inventory.filter(b => b.module === 'namazExtras' && b.field)) {
+    const field = b.field!
+    if (extras[field] === null) delete extras[field]
+    else if (has(extras, field) && b.version !== undefined) extras[field] = unwrap(b, extras[field])
+  }
+  return normalizePayload({ ...env.data, namazExtras: extras })
 }
 
-// ─── Verify checksum matches payload ───
-export async function verifyChecksum(envelope: BackupEnvelope): Promise<boolean> {
-  const computed = await computeChecksum(envelope.data)
-  return computed === envelope.checksum
+export async function verifiedEnvelope(input: unknown): Promise<BackupEnvelope> {
+  const metadata = validateBackup(input)
+  if (!metadata.valid) throw new Error(metadata.errors[0].message)
+  const env = input as BackupEnvelope
+  // Capture both the projection and the bytes to hash before yielding to Web Crypto.
+  const { schema, createdAt, appVersion, checksum, checksumAlgorithm } = env
+  const data = envelopeData(env)
+  if (!Object.keys(data).length) throw new Error('No supported portable data in this backup.')
+  const normalized = JSON.stringify(data) !== JSON.stringify(env.data)
+  if ((await computeChecksum(env.data)) !== checksum) throw new Error('Backup checksum mismatch. The file was changed or damaged.')
+  return { schema, version: BACKUP_SCHEMA_VERSION, createdAt, appVersion, checksumAlgorithm, checksum: normalized ? await computeChecksum(data) : checksum, data }
+}
+export async function validateFullBackup(input: unknown): Promise<ValidationResult> {
+  const version = isObject(input) && typeof input.version === 'string' ? input.version : null
+  try {
+    await verifiedEnvelope(input)
+    return result(undefined, version)
+  } catch (e) { return result(e instanceof Error ? e.message : 'Cannot validate this backup.', version) }
 }
 
-// ─── Validate required fields exist in the backup data ───
-export function validateBackupData(data: BackupPayload): ValidationResult {
-  const errors: ValidationError[] = []
-  const warnings: string[] = []
-
-  // Tasks
-  if (!data.tasks) {
-    errors.push({ code: 'MISSING_TASKS', message: 'Tasks data is missing from backup.' })
-  } else if (!Array.isArray(data.tasks.tasks)) {
-    errors.push({ code: 'INVALID_TASKS', message: 'Tasks data is not an array.' })
+// Basic JSON and decrypted Drive v1 both contained persisted stores, but used different field names.
+export function legacyData(file: Fields): BackupPayload {
+  const basic = has(file, '_version')
+  if (basic ? file._version !== 1 : file.version !== 1) throw new Error('Unsupported legacy backup version.')
+  const source = basic ? file : object(file.data, 'data')
+  const raw: Fields = {}
+  for (const [key, module, aliases] of [
+    ['tasks', 'tasks', ['selfsync-tasks', 'amar-zone-tasks']], ['money', 'money', ['selfsync-money-v2', 'amar-zone-money-v2']],
+    ['namaz', 'namaz', ['selfsync-namaz', 'amar-zone-namaz']], ['settings', 'settings', ['selfsync-settings', 'amar-zone-settings']],
+    ['namazPrefs', 'prefs', ['namaz-settings', 'namaz_settings']],
+  ] as const) {
+    const field = basic ? aliases.find(k => has(source, k)) : has(source, key) ? key : undefined
+    if (!field) continue
+    const binding = inventory.find(b => b.module === module)!
+    if (!basic && !has(object(source[field], field), 'state')) throw new Error(`Missing persisted state: ${field}`)
+    const state = unwrap(binding, source[field])
+    raw[module] = module === 'settings' ? { appSettings: state } : state
   }
-
-  // Money
-  if (!data.money) {
-    errors.push({ code: 'MISSING_MONEY', message: 'Money data is missing from backup.' })
-  } else {
-    const required = ['transactions', 'loans', 'budgets', 'savingsGoals', 'wallets', 'subscriptions', 'insights'] as const
-    for (const key of required) {
-      if (!Array.isArray((data.money as unknown as Record<string, unknown>)[key])) {
-        errors.push({ code: `INVALID_MONEY_${key.toUpperCase()}`, message: `Money.${key} is not an array.` })
-      }
+  if (basic) {
+    const money = { ...object(raw.money ?? {}, 'money') }
+    if (has(source, 'money_transactions')) {
+      money.legacyTransactions = source.money_transactions
+      if (!has(money, 'transactions') && Array.isArray(source.money_transactions)) money.transactions = source.money_transactions.map(v => {
+        const t = object(v, 'money_transactions'); return { createdAt: t.date, status: 'completed', isRecurring: false, ...t }
+      })
     }
-  }
-
-  // Namaz
-  if (!data.namaz) {
-    errors.push({ code: 'MISSING_NAMAZ', message: 'Namaz data is missing from backup.' })
-  } else {
-    if (!Array.isArray(data.namaz.records)) {
-      errors.push({ code: 'INVALID_NAMAZ_RECORDS', message: 'Namaz records is not an array.' })
+    if (has(source, 'money_loans')) {
+      money.legacyLoans = source.money_loans
+      if (!has(money, 'loans') && Array.isArray(source.money_loans)) money.loans = source.money_loans.map(v => {
+        const l = object(v, 'money_loans'); return { amount: l.initialAmount, status: l.settled ? 'settled' : 'active', reminderEnabled: false, ...l }
+      })
     }
-    if (!data.namaz.settings || typeof data.namaz.settings !== 'object') {
-      errors.push({ code: 'INVALID_NAMAZ_SETTINGS', message: 'Namaz settings are missing or invalid.' })
-    }
+    if (Object.keys(money).length) raw.money = money
   }
-
-  // Settings
-  if (!data.settings) {
-    errors.push({ code: 'MISSING_SETTINGS', message: 'Settings data is missing from backup.' })
-  } else if (!data.settings.appSettings || typeof data.settings.appSettings !== 'object') {
-    errors.push({ code: 'INVALID_SETTINGS', message: 'App settings are missing or invalid.' })
-  }
-
-  // NEW: Notes
-  if (!data.notes) {
-    errors.push({ code: 'MISSING_NOTES', message: 'Notes data is missing from backup.' })
-  } else if (!Array.isArray(data.notes.notes)) {
-    errors.push({ code: 'INVALID_NOTES', message: 'Notes data is not an array.' })
-  }
-
-  // NEW: Health
-  if (!data.health) {
-    errors.push({ code: 'MISSING_HEALTH', message: 'Health data is missing from backup.' })
-  } else if (!Array.isArray(data.health.bmiRecords)) {
-    errors.push({ code: 'INVALID_HEALTH', message: 'Health records is not an array.' })
-  }
-
-  // NEW: Namaz Extras (optional, no hard validation)
-  if (!data.namazExtras) {
-    warnings.push('Namaz extras data is missing from backup (non-critical).')
-  }
-
-  // NEW: Prefs
-  if (!data.prefs) {
-    errors.push({ code: 'MISSING_PREFS', message: 'Namaz preferences data is missing from backup.' })
-  }
-
-  return {
-    valid: errors.length === 0,
-    version: BACKUP_SCHEMA_VERSION,
-    errors,
-    warnings,
-  }
-}
-
-// ─── Full validation pipeline ───
-export async function validateFullBackup(data: unknown): Promise<ValidationResult> {
-  // Step 1: Envelope validation
-  const envelopeResult = validateBackup(data)
-  if (!envelopeResult.valid) return envelopeResult
-
-  const envelope = data as BackupEnvelope
-
-  // Step 2: Checksum verification
-  const checksumValid = await verifyChecksum(envelope)
-  if (!checksumValid) {
-    return {
-      ...envelopeResult,
-      valid: false,
-      errors: [...envelopeResult.errors, { code: 'CHECKSUM_MISMATCH', message: 'Backup checksum does not match data. The file may be corrupted.' }],
-    }
-  }
-
-  // Step 3: Data structure validation
-  const dataResult = validateBackupData(envelope.data)
-  return {
-    valid: dataResult.valid,
-    version: envelope.version,
-    errors: [...envelopeResult.errors, ...dataResult.errors],
-    warnings: [...envelopeResult.warnings, ...dataResult.warnings],
-  }
+  return normalizePayload(raw)
 }

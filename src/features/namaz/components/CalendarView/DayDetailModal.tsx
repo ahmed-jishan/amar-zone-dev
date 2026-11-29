@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { X, Clock, Users, CheckCircle, Circle, AlertCircle } from 'lucide-react';
-import { useLogsStore, TRACKED_PRAYERS } from '../../store/logsStore';
+import { getPrayerStatusFromLog, getCompletedPrayerCount, useLogsStore, TRACKED_PRAYERS } from '../../store/logsStore';
 import { formatLocalDateKey } from '../../utils/dateHelpers';
 import type { PrayerName, PrayerStatus } from '../../types/prayer.types';
 
@@ -45,16 +45,13 @@ const statusOptions = Object.keys(statusLabels) as PrayerStatus[];
 
 export default function DayDetailModal({ date, onClose }: DayDetailModalProps) {
   const dateKey = formatLocalDateKey(date);
-  const dailyLog = useLogsStore((state) => state.logs[dateKey] || {});
+  const dailyLog = useLogsStore((state) => state.logs[dateKey]);
   const updatePrayer = useLogsStore((state) => state.updatePrayer);
   const [isEditing, setIsEditing] = useState(false);
 
-  const getStatus = (prayer: PrayerName): PrayerStatus => dailyLog[prayer]?.status || 'pending';
+  const getStatus = (prayer: PrayerName): PrayerStatus => getPrayerStatusFromLog(dailyLog, prayer);
 
-  const completedCount = TRACKED_PRAYERS.filter((prayer) => {
-    const status = getStatus(prayer);
-    return status === 'onTime' || status === 'late' || status === 'jamaat';
-  }).length;
+  const completedCount = getCompletedPrayerCount(dailyLog);
 
   const statusCounts = {
     onTime: TRACKED_PRAYERS.filter((p) => getStatus(p) === 'onTime').length,

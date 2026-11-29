@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import type { Loan, MonthlyBudget, SavingsGoal, Subscription, Transaction, Wallet } from '@/lib/types';
 import { getRecurringOccurrences } from '../recurring';
 import { formatCurrency } from '../utils';
+import { isReportableTransaction, selectMonthSummary } from '../selectors';
 
 interface Props {
   transactions: Transaction[];
@@ -54,9 +55,7 @@ export default function CashflowForecast({
     const daysInMonth = end.getDate();
     const daysLeft = Math.max(0, Math.ceil((end.getTime() - todayStart.getTime()) / dayMs));
 
-    const monthTxns = transactions.filter((txn) => txn.date.startsWith(month) && txn.status === 'completed');
-    const income = monthTxns.filter((txn) => txn.type === 'income').reduce((sum, txn) => sum + txn.amount, 0);
-    const expense = monthTxns.filter((txn) => txn.type === 'expense').reduce((sum, txn) => sum + txn.amount, 0);
+    const { income, expense } = selectMonthSummary(transactions, month);
     const dailyExpense = expense / Math.max(1, Math.min(dayOfMonth, daysInMonth));
     const projectedDailySpend = dailyExpense * daysLeft;
     const currentBalance = wallets.reduce((sum, wallet) => sum + wallet.balance, 0);
@@ -68,7 +67,7 @@ export default function CashflowForecast({
       .filter((subscription) => subscription.status === 'active' && isInMonth(subscription.nextBillingDate, month))
       .filter((subscription) => parseLocalDate(subscription.nextBillingDate) >= todayStart);
     const upcomingSubscriptionTotal = upcomingSubscriptions.reduce((sum, subscription) => sum + subscription.amount, 0);
-    const upcomingRecurring = getRecurringOccurrences(transactions, todayStart, daysLeft)
+    const upcomingRecurring = getRecurringOccurrences(transactions.filter(isReportableTransaction), todayStart, daysLeft)
       .filter((occurrence) => occurrence.date.startsWith(month));
     const recurringIncome = upcomingRecurring
       .filter((occurrence) => occurrence.source.type === 'income')
@@ -88,8 +87,7 @@ export default function CashflowForecast({
 
     const projectedEndBalance =
       currentBalance +
-      expectedRemainingIncome +
-      recurringIncome +
+      Math.max(expectedRemainingIncome, recurringIncome) +
       loanIn -
       projectedDailySpend -
       upcomingSubscriptionTotal -
@@ -97,7 +95,6 @@ export default function CashflowForecast({
       loanOut -
       goalPressure;
 
-    const safeToSpend = Math.max(0, projectedEndBalance / Math.max(1, daysLeft || 1));
     const budgetBurn = currentBudget?.salary ? Math.min(999, (expense / currentBudget.salary) * 100) : 0;
 
     return {
@@ -113,7 +110,6 @@ export default function CashflowForecast({
       loanOut,
       goalPressure,
       projectedEndBalance,
-      safeToSpend,
       budgetBurn,
       hasBudget: !!currentBudget,
     };
@@ -138,7 +134,7 @@ export default function CashflowForecast({
             {formatCurrency(forecast.projectedEndBalance, currencySymbol)}
           </h3>
           <p className="mt-1 text-[12px]" style={{ color: 'var(--mon-text-3)' }}>
-            projected end-of-month balance
+            estimated end-of-month balance, including expected income (not a spending allowance)
           </p>
         </div>
         <span
@@ -150,14 +146,13 @@ export default function CashflowForecast({
       </div>
 
       <div className="mb-4 grid grid-cols-2 gap-2">
-        <ForecastMetric label="Safe/day" value={formatCurrency(forecast.safeToSpend, currencySymbol)} color="var(--mon-gold)" />
+        <ForecastMetric label="Recorded balance" value={formatCurrency(forecast.currentBalance, currencySymbol)} color="var(--mon-gold)" />
         <ForecastMetric label="Days left" value={forecast.daysLeft} color="var(--mon-text-1)" />
       </div>
 
       <div className="space-y-2">
         <ForecastRow label="Current wallet balance" value={forecast.currentBalance} currencySymbol={currencySymbol} positive />
-        <ForecastRow label="Expected income left" value={forecast.expectedRemainingIncome} currencySymbol={currencySymbol} positive />
-        <ForecastRow label="Recurring income" value={forecast.recurringIncome} currencySymbol={currencySymbol} positive />
+        <ForecastRow label="Expected income (larger of plan or recurring)" value={Math.max(forecast.expectedRemainingIncome, forecast.recurringIncome)} currencySymbol={currencySymbol} positive />
         <ForecastRow label="Projected daily spend" value={forecast.projectedDailySpend} currencySymbol={currencySymbol} />
         <ForecastRow
           label={`Subscriptions (${forecast.upcomingSubscriptionCount})`}
@@ -173,7 +168,7 @@ export default function CashflowForecast({
       {forecast.hasBudget && (
         <div className="mt-4">
           <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold" style={{ color: 'var(--mon-text-3)' }}>
-            <span>Budget burn</span>
+            <span>Spending / expected monthly income</span>
             <span>{Math.round(forecast.budgetBurn)}%</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full" style={{ background: 'var(--mon-surface-3)' }}>

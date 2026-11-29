@@ -3,12 +3,14 @@
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import type { Loan } from '@/lib/types'
+import type { MoneyResult } from '../ledger'
 
-export default function EditLoanModal({ loan, onClose, onSave, translations: t }: { loan: Loan; onClose: () => void; onSave: (id: string, updates: Partial<Loan>) => void; translations: any }) {
+export default function EditLoanModal({ loan, onClose, onSave, translations: t }: { loan: Loan; onClose: () => void; onSave: (id: string, updates: Pick<Loan, 'personName' | 'note' | 'dueDate'>) => MoneyResult; translations: any }) {
   const [personName, setPersonName] = useState(loan.personName)
   const [note, setNote] = useState(loan.note || '')
   const [dueDate, setDueDate] = useState(loan.dueDate || '')
   const [mounted, setMounted] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     setMounted(true)
@@ -18,8 +20,9 @@ export default function EditLoanModal({ loan, onClose, onSave, translations: t }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    onSave(loan.id, { personName: personName.trim(), note: note || undefined, dueDate: dueDate || undefined })
-    onClose()
+    const reason = onSave(loan.id, { personName: personName.trim(), note: note || undefined, dueDate: dueDate || undefined })
+    if (reason) setError(reason)
+    else onClose()
   }
 
   if (!mounted) return null
@@ -108,7 +111,7 @@ export default function EditLoanModal({ loan, onClose, onSave, translations: t }
             />
           </div>
 
-          {/* Submit Button */}
+          {error && <p role="alert" className="text-sm text-[var(--mon-expense)]">{error}</p>}
           <button
             type="submit"
             disabled={!personName.trim()}

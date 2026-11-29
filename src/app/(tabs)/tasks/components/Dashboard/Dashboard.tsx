@@ -1,5 +1,7 @@
 'use client';
-import { toLocalDateISO } from '@/lib/utils/helpers'
+import { offsetDay } from '@/lib/utils/helpers'
+import { taskActivity } from '../../utils/taskActivity';
+import { useLocalDay } from '../../hooks/useLocalDay';
 
 import { useMemo, useState } from 'react';
 import { Task } from '../../types';
@@ -13,50 +15,25 @@ export default function Dashboard({ tasks }: Props) {
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const stats = useTaskAnalytics(tasks);
 
-  const weeklyData = useMemo(() => {
-    const data: { day: string; completed: number; created: number }[] = [];
-    const today = new Date();
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(d.getDate() - i);
-      const iso = toLocalDateISO(d);
-      const dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
-      data.push({
-        day: dayName,
-        completed: tasks.filter((t) => (t.completedDates || []).includes(iso)).length,
-        created: tasks.filter((t) => t.createdAt.startsWith(iso)).length,
-      });
-    }
-    return data;
-  }, [tasks]);
-
-  const monthlyData = useMemo(() => {
-    const data: { day: string; completed: number; created: number }[] = [];
-    const today = new Date();
-    const days = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-    for (let day = 1; day <= days; day += 1) {
-      const d = new Date(today.getFullYear(), today.getMonth(), day);
-      const iso = toLocalDateISO(d);
-      data.push({
-        day: String(day),
-        completed: tasks.filter((t) => (t.completedDates || []).includes(iso)).length,
-        created: tasks.filter((t) => t.createdAt.startsWith(iso)).length,
-      });
-    }
-    return data;
-  }, [tasks]);
-
-  const activeData = period === 'week' ? weeklyData : monthlyData;
+  const today = useLocalDay();
+  const activity = useMemo(() => taskActivity(tasks), [tasks]);
+  const length = period === 'week' ? 7 : Number(today.slice(-2));
+  const activeData = Array.from({ length }, (_, i) => {
+    const iso = offsetDay(today, i - length + 1);
+    const day = period === 'week' ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' }) : String(Number(iso.slice(-2)));
+    return { day, completed: activity.completed[iso] || 0, created: activity.created[iso] || 0 };
+  });
   const maxCompleted = Math.max(...activeData.map((d) => Math.max(d.completed, d.created)), 1);
   const completionTrend = activeData.map((d) => ({
     ...d,
-    height: Math.max((d.completed / maxCompleted) * 100, 8),
-    createdHeight: Math.max((d.created / maxCompleted) * 100, 8),
+    height: (d.completed / maxCompleted) * 100,
+    createdHeight: (d.created / maxCompleted) * 100,
   }));
 
   const categoryBreakdown = useMemo(() => {
     const map: Record<string, { count: number; completed: number; color: string }> = {};
     tasks.forEach((t) => {
+      if (t.status === 'archived') return;
       if (!map[t.category]) map[t.category] = { count: 0, completed: 0, color: '' };
       map[t.category].count++;
       if (t.completed) map[t.category].completed++;
@@ -104,7 +81,7 @@ export default function Dashboard({ tasks }: Props) {
 
       {/* Stats Grid */}
       <div className="grid grid-cols-2 gap-3">
-        <StatCard label="Total Tasks" value={stats.total} trend={stats.completionRate} trendLabel="completion rate" color="var(--az-accent)" />
+        <StatCard label="Unarchived tasks" value={stats.total} trend={`${stats.completionRate}%`} trendLabel="completion rate" color="var(--az-accent)" />
         <StatCard label="Completed" value={stats.completed} trend={stats.pending} trendLabel="pending" color="var(--az-success)" />
         <StatCard label="Overdue" value={stats.overdue} trend={stats.today} trendLabel="due today" color="var(--az-danger)" />
         <StatCard label="Time Tracked" value={`${totalTime}m`} trend={avgCompletionTime} trendLabel="avg per task" color="var(--az-warn)" />
@@ -118,7 +95,7 @@ export default function Dashboard({ tasks }: Props) {
         <div className={`flex items-end justify-between h-32 ${period === 'week' ? 'gap-2' : 'gap-1'}`}>
           {completionTrend.map((d, i) => (
             <div key={d.day} className="flex-1 flex flex-col items-center gap-2">
-              <div className="w-full flex items-end gap-1">
+              <div className="h-20 w-full flex items-end gap-1">
                 <div
                   className="flex-1 rounded-t-md bg-[var(--az-success)]/80 transition-all duration-700 hover:bg-[var(--az-success)]"
                   style={{

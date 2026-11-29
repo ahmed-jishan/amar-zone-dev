@@ -50,6 +50,7 @@ function TaskSectionComponent({
   onDragEnd,
 }: Props) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  const [limit, setLimit] = useState(40);
   if (!tasks.length) return null;
 
   const tc = TC[variant];
@@ -59,6 +60,7 @@ function TaskSectionComponent({
     <div className="animate-[az-slide-up_400ms_ease-out]">
       {/* Section Header */}
       <button
+        aria-expanded={!collapsed}
         onClick={() => setCollapsed((c) => !c)}
         className="group flex items-center gap-2 w-full py-2 px-1 mb-1 text-left transition-colors hover:bg-[var(--az-surface-hover)]/50 rounded-[var(--az-radius-md)]"
       >
@@ -92,10 +94,8 @@ function TaskSectionComponent({
       </button>
 
       {/* Tasks */}
-      <div
-        className={`space-y-2 transition-all duration-400 overflow-hidden ${collapsed ? 'max-h-0 opacity-0' : 'max-h-[9999px] opacity-100'}`}
-      >
-        {tasks.map((task, idx) => (
+      {!collapsed && <div className="space-y-2">
+        {tasks.slice(0, limit).map((task, idx) => (
           <div
             key={task.id}
             draggable={!!onDragStart}
@@ -121,7 +121,8 @@ function TaskSectionComponent({
             />
           </div>
         ))}
-      </div>
+        {tasks.length > limit && <button type="button" className="az-control" onClick={() => setLimit((n) => n + 40)}>Show more {title.toLowerCase()} tasks ({tasks.length - limit} remaining)</button>}
+      </div>}
     </div>
   );
 }

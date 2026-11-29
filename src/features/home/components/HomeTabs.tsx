@@ -1,46 +1,37 @@
-'use client'
+import Link from 'next/link'
+import type { ComponentProps } from 'react'
 
-import { motion } from 'framer-motion'
-import { LayoutDashboard, StickyNote, Heart, HandCoins } from 'lucide-react'
+export const homePanels = {
+  dashboard: { en: 'Today', bn: 'আজ' },
+  notes: { en: 'Notes', bn: 'নোট' },
+  health: { en: 'Health', bn: 'স্বাস্থ্য' },
+  zakat: { en: 'Zakat', bn: 'যাকাত' },
+}
+export type HomeSubTab = keyof typeof homePanels
 
-export type HomeSubTab = 'dashboard' | 'notes' | 'health' | 'zakat'
-
-interface HomeTabsProps {
-  activeTab: HomeSubTab
-  onTabChange: (tab: HomeSubTab) => void
+export function HomePanelLink({ href, children, replace, onClick, ...props }: Omit<ComponentProps<typeof Link>, 'href'> & { href: string }) {
+  return <Link {...props} href={href} replace={replace} prefetch={false} scroll={false} onClick={(event) => {
+    onClick?.(event)
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    const url = new URL(href, location.href)
+    if (url.pathname !== location.pathname) return
+    event.preventDefault()
+    // Keep already-visited editors mounted; only the URL's selected pane changed.
+    if (url.href !== location.href) {
+      if (replace) history.replaceState(null, '', url)
+      else history.pushState(null, '', url)
+    }
+  }}>{children}</Link>
 }
 
-const TABS: { value: HomeSubTab; label: string; icon: typeof LayoutDashboard }[] = [
-  { value: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { value: 'notes', label: 'Notes', icon: StickyNote },
-  { value: 'health', label: 'Health', icon: Heart },
-  { value: 'zakat', label: 'Zakat', icon: HandCoins },
-]
-
-export default function HomeTabs({ activeTab, onTabChange }: HomeTabsProps) {
+export default function HomeTabs({ active, path, bn }: { active: HomeSubTab; path: string; bn: boolean }) {
   return (
-    <div className="hm-segmented-control">
-      {TABS.map(({ value, label, icon: Icon }) => {
-        const isActive = activeTab === value
-        return (
-          <button
-            key={value}
-            onClick={() => onTabChange(value)}
-            className={`hm-segment ${isActive ? 'active' : ''}`}
-          >
-            <Icon size={15} strokeWidth={isActive ? 2.5 : 1.8} />
-            <span>{label}</span>
-            {isActive && (
-              <motion.div
-                layoutId="hm-active-tab"
-                className="absolute inset-0 rounded-[10px] bg-[var(--hm-surface)]"
-                style={{ zIndex: -1 }}
-                transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-              />
-            )}
-          </button>
-        )
-      })}
-    </div>
+    <nav className="today-tabs" aria-label={bn ? 'আজ ও ব্যক্তিগত সরঞ্জাম' : 'Today and personal tools'}>
+      {Object.entries(homePanels).map(([tab, label]) => (
+        <HomePanelLink key={tab} href={tab === 'dashboard' ? path : `${path}?panel=${tab}`} aria-current={active === tab ? 'page' : undefined}>
+          {label[bn ? 'bn' : 'en']}
+        </HomePanelLink>
+      ))}
+    </nav>
   )
 }

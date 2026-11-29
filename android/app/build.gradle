@@ -1,5 +1,6 @@
 apply plugin: 'com.android.application'
 
+def releaseStorePath = System.getenv('ANDROID_KEYSTORE_PATH')
 android {
     namespace "com.selfsync.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +8,8 @@ android {
         applicationId "com.selfsync.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,7 +17,6 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    def releaseStorePath = System.getenv('ANDROID_KEYSTORE_PATH')
     if (releaseStorePath) {
         signingConfigs {
             release {
@@ -36,6 +36,22 @@ android {
             if (releaseStorePath) {
                 signingConfig signingConfigs.release
             }
+        }
+        preview {
+            initWith release
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-preview'
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
+    }
+}
+
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    doFirst {
+        if (!releaseStorePath || !file(releaseStorePath).isFile() ||
+            ['ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'].any { !System.getenv(it) }) {
+            throw new GradleException('Production requires the existing release signing key. Use :app:assemblePreview for a separately installed test APK.')
         }
     }
 }

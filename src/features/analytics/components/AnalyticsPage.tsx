@@ -1,53 +1,34 @@
 'use client'
-
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useTaskStore } from '@/lib/store/taskStore'
 import { useMoneyStore } from '@/features/money/store/moneyStore'
-import { useNamazStore } from '@/features/namaz/store/namazStore'
-import { todayISO } from '@/lib/utils/helpers'
+import { useSettingsStore } from '@/features/settings/store/settingsStore'
+import { useLogsStore } from '@/features/namaz/store/logsStore'
+import { useLocalDay } from '@/app/(tabs)/tasks/hooks/useLocalDay'
+import { reportSummary } from '../summary'
 
 export default function AnalyticsPage() {
-  const tasks = useTaskStore((state) => state.tasks)
-  const transactions = useMoneyStore((state) => state.transactions)
-  const records = useNamazStore((state) => state.records)
-
-  const summary = useMemo(() => {
-    const today = todayISO()
-    const weekStart = new Date()
-    weekStart.setDate(weekStart.getDate() - 6)
-    const weekStartISO = `${weekStart.getFullYear()}-${String(weekStart.getMonth() + 1).padStart(2, '0')}-${String(weekStart.getDate()).padStart(2, '0')}`
-
-    const completedTasks = tasks.filter((task) => task.completed || task.completedDates?.includes(today)).length
-    const weeklyTasks = tasks.filter((task) => task.completedDates?.some((date) => date >= weekStartISO && date <= today)).length
-    const weeklyExpenses = transactions
-      .filter((transaction) => transaction.type === 'expense' && transaction.date >= weekStartISO && transaction.date <= today)
-      .reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0)
-    const weeklyPrayers = records
-      .filter((record) => record.date >= weekStartISO && record.date <= today)
-      .reduce((sum, record) => sum + Object.values(record.prayers || {}).filter((status) => status === 'prayed').length, 0)
-
-    return { completedTasks, weeklyTasks, weeklyExpenses, weeklyPrayers }
-  }, [tasks, transactions, records])
-
-  const cards = [
-    { label: 'Tasks completed today', value: summary.completedTasks, tone: 'var(--hm-accent, #6366f1)' },
-    { label: 'Tasks completed this week', value: summary.weeklyTasks, tone: 'var(--hm-success, #10b981)' },
-    { label: 'Prayer slots this week', value: summary.weeklyPrayers, tone: 'var(--nz-accent, #10b981)' },
-    { label: 'Weekly expenses', value: `৳${summary.weeklyExpenses.toLocaleString('en-BD')}`, tone: 'var(--mon-accent, #f59e0b)' },
+  const tasks = useTaskStore((s) => s.tasks)
+  const transactions = useMoneyStore((s) => s.transactions)
+  const wallets = useMoneyStore((s) => s.wallets)
+  const currency = useSettingsStore((s) => s.currency)
+  const logs = useLogsStore((s) => s.logs)
+  const today = useLocalDay()
+  const [period, setPeriod] = useState<'week' | 'month'>('week')
+  const report = useMemo(() => reportSummary(tasks, transactions, logs, today, period, wallets, currency), [tasks, transactions, logs, today, period, wallets, currency])
+  const rows = [
+    ['Task completions today', report.completedToday], ['Task completions in period', report.completions], ['Prayers marked in period', report.prayers],
+    ...Object.entries(report.money).flatMap(([code, row]) => [['Income', `${code} ${row.income.toLocaleString(undefined, { maximumFractionDigits: 2 })}`], ['Expenses', `${code} ${row.expense.toLocaleString(undefined, { maximumFractionDigits: 2 })}`]]),
   ]
-
-  return (
-    <main className="mx-auto max-w-[720px] px-4 pb-28 pt-6">
-      <h1 className="text-2xl font-bold">Analytics & Reports</h1>
-      <p className="mt-1 text-sm text-[rgb(var(--muted))]">A simple 7-day view across tasks, prayer and spending.</p>
-      <div className="mt-5 grid grid-cols-2 gap-3">
-        {cards.map((card) => (
-          <div key={card.label} className="rounded-3xl border border-[rgba(var(--border),0.6)] bg-[rgba(var(--border),0.08)] p-4">
-            <div className="text-2xl font-bold" style={{ color: card.tone }}>{card.value}</div>
-            <div className="mt-1 text-xs leading-5 text-[rgb(var(--muted))]">{card.label}</div>
-          </div>
-        ))}
-      </div>
-    </main>
-  )
+  return <section className="mx-auto max-w-[720px] px-4 pb-28 pt-6">
+    <h1 className="text-2xl font-bold">Analytics &amp; Reports</h1>
+    <label className="mt-4 inline-flex items-center gap-2">Period <select className="min-h-11 rounded-xl border border-[rgba(var(--border),0.6)] bg-[rgb(var(--bg))] px-3" value={period} onChange={(e) => setPeriod(e.target.value as typeof period)}>
+      <option value="week">Last 7 days</option><option value="month">This month to date</option>
+    </select></label>
+    <p className="mt-2 text-sm text-[rgb(var(--muted))]">{report.start} to {today}, inclusive. Own-wallet transfers are excluded.</p>
+    <dl className="mt-5 grid grid-cols-2 gap-3">{rows.map(([label, value], i) => <div key={i} className="rounded-2xl border border-[rgba(var(--border),0.6)] bg-[rgba(var(--border),0.08)] p-4">
+      <dt className="text-sm text-[rgb(var(--muted))]">{label}</dt><dd className="mt-1 break-words text-xl font-bold">{value}</dd>
+    </div>)}</dl>
+    {report.unassigned > 0 && <p className="mt-3 text-sm text-[rgb(var(--muted))]">{report.unassigned} posting(s) have no known wallet currency and are excluded from currency totals.</p>}
+  </section>
 }

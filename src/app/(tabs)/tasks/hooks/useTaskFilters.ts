@@ -1,40 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Task, FilterKey } from '../types';
-import {
-  isActive,
-  isToday,
-  isOverdue,
-  isInbox,
-  isInProgress,
-  isCompleted,
-  isArchived,
-  isHighPriority,
-} from '../utils/taskFilters';
+import type { Task, FilterKey } from '../types';
+import { filterTasks } from '../utils/taskFilters';
+import { useLocalDay } from './useLocalDay';
 
-export const useTaskFilters = (tasks: Task[]) => {
+export function useTaskFilters(tasks: Task[]) {
   const [filter, setFilter] = useState<FilterKey>('all');
-
-  const filteredTasks = useMemo(() => {
-    switch (filter) {
-      case 'today':
-        return tasks.filter(isToday);
-      case 'high':
-        return tasks.filter(isHighPriority);
-      case 'completed':
-        return tasks.filter(isCompleted);
-      case 'overdue':
-        return tasks.filter(isOverdue);
-      case 'inbox':
-        return tasks.filter(isInbox);
-      case 'in-progress':
-        return tasks.filter(isActive);
-      case 'archived':
-        return tasks.filter(isArchived);
-      case 'all':
-      default:
-        return tasks;
-    }
-  }, [tasks, filter]);
-
+  const day = useLocalDay();
+  const filteredTasks = useMemo(() => filterTasks(tasks, filter, day), [tasks, filter, day]);
   return { filter, setFilter, filteredTasks };
-};
+}

@@ -8,7 +8,7 @@ import { useTaskStore } from '@/lib/store/taskStore';
 import { PRIORITIES } from '../../constants/priorities';
 import { CATEGORIES } from '../../constants/categories';
 import { formatTaskDate } from '../../utils/taskDates';
-import { generateId } from '@/lib/utils/helpers';
+import { generateId, localDayKey, todayISO, offsetDay } from '@/lib/utils/helpers';
 import { useHaptics } from '@/hooks/useHaptics';
 import { springs } from '@/hooks/useSpringAnimation';
 
@@ -22,6 +22,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
   const deleteTask = useTaskStore((s) => s.deleteTask);
   const archiveTask = useTaskStore((s) => s.archiveTask);
   const toggleComplete = useTaskStore((s) => s.toggleComplete);
+  const blocked = useTaskStore((s) => !task.completed && !s.canComplete(task.id));
   const haptics = useHaptics();
 
   const [title, setTitle] = useState(task.title);
@@ -35,11 +36,14 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
   const [notes, setNotes] = useState(task.notes || '');
   const [tags, setTags] = useState(task.tags?.join(', ') || '');
   const [subtasks, setSubtasks] = useState<Subtask[]>(task.subtasks || []);
-  const [reminders, setReminders] = useState<TaskReminder[]>(task.reminders || []);
+  const reminders = task.reminders || [];
   const [newSubtask, setNewSubtask] = useState('');
   const [reminderDate, setReminderDate] = useState(task.dueDate || '');
   const [reminderTime, setReminderTime] = useState('09:00');
   const [reminderMessage, setReminderMessage] = useState('');
+  const [editingReminderId, setEditingReminderId] = useState<string | null>(null);
+  const [reminderError, setReminderError] = useState('');
+  const [recurring, setRecurring] = useState(task.recurring || 'none');
   const [activeTab, setActiveTab] = useState<'details' | 'subtasks' | 'reminders' | 'sessions' | 'notes'>('details');
   const [mounted, setMounted] = useState(false);
 
@@ -55,6 +59,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
   }, [task.id, updateTask]);
 
   const handleSave = useCallback(() => {
+    if (!title.trim()) return;
     haptics.success();
     updateTask(task.id, {
       title: title.trim(),
@@ -62,6 +67,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
       priority,
       category,
       status,
+      recurring,
       dueDate: dueDate || undefined,
       timeEstimate: timeEstimate ? parseInt(timeEstimate) : undefined,
       energyLevel: energyLevel as Task['energyLevel'] || undefined,
@@ -70,7 +76,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
       subtasks: subtasks.length ? subtasks : undefined,
     });
     onClose();
-  }, [task.id, title, description, priority, category, status, dueDate, timeEstimate, energyLevel, notes, tags, subtasks, updateTask, onClose, haptics]);
+  }, [task.id, title, description, priority, category, status, recurring, dueDate, timeEstimate, energyLevel, notes, tags, subtasks, updateTask, onClose, haptics]);
 
   const addSubtask = () => {
     if (!newSubtask.trim()) return;
@@ -108,30 +114,36 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
     syncSubtasks(subtasks.filter((s) => s.id !== id));
   };
 
-  const syncReminders = useCallback((nextReminders: TaskReminder[]) => {
-    setReminders(nextReminders);
-    updateTask(task.id, { reminders: nextReminders });
-  }, [task.id, updateTask]);
-
   const addTaskReminder = () => {
     if (!reminderDate || !reminderTime) return;
-    haptics.tap();
-    const nextReminders = [
-      ...reminders,
-      {
-        id: generateId(),
-        remindAt: new Date(`${reminderDate}T${reminderTime}:00`).toISOString(),
-        message: reminderMessage.trim() || undefined,
-        triggered: false,
-      },
-    ];
-    syncReminders(nextReminders);
+    const at = new Date(`${reminderDate}T${reminderTime}:00`);
+    const wallTime = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+    if (!(at.getTime() > Date.now()) || localDayKey(at) !== reminderDate || wallTime !== reminderTime) {
+      setReminderError('Choose a future date and time that exists in your local time zone.');
+      return;
+    }
+    const change = { remindAt: at.toISOString(), message: reminderMessage.trim() || undefined, triggered: false, dismissed: false };
+    if (editingReminderId) {
+      updateTask(task.id, { reminders: reminders.map((r) => r.id === editingReminderId ? { ...r, ...change } : r) });
+    } else useTaskStore.getState().addReminder(task.id, change);
+    setEditingReminderId(null);
+    setReminderError('');
     setReminderMessage('');
   };
 
   const removeTaskReminder = (id: string) => {
     haptics.heavy();
-    syncReminders(reminders.filter((reminder) => reminder.id !== id));
+    useTaskStore.getState().removeReminder(task.id, id);
+    if (editingReminderId === id) setEditingReminderId(null);
+  };
+
+  const editReminder = (r: TaskReminder) => {
+    const at = new Date(r.remindAt);
+    setEditingReminderId(r.id);
+    setReminderDate(localDayKey(at));
+    setReminderTime(`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`);
+    setReminderMessage(r.message || '');
+    setReminderError('');
   };
 
   const pri = PRIORITIES[priority];
@@ -167,12 +179,12 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
         transition={{ type: 'spring', stiffness: 300, damping: 25 }}
         className="relative w-full max-w-[520px] max-h-[80dvh] flex flex-col rounded-[var(--az-radius-2xl)] bg-[var(--az-surface-1)] border border-[var(--az-accent-border)] shadow-[var(--az-shadow-xl)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
-        role="dialog"
+        data-task-sheet role="dialog"
         aria-modal="true"
         aria-label="Task details"
       >
         {/* Top gradient bar */}
-        <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[var(--az-accent)] via-[var(--az-accent-2)] to-[var(--az-accent)] bg-[length:200%_100%] animate-[az-shimmer_2s_linear_infinite]" />
+        <div className="h-0.5 bg-[var(--az-accent)]" />
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-[var(--az-border)]">
@@ -190,7 +202,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
             whileTap={{ scale: 0.9 }}
             onClick={onClose}
             className="p-1.5 rounded-lg text-[var(--az-text-3)] hover:text-[var(--az-text-1)] hover:bg-[var(--az-surface-hover)] transition-all"
-            aria-label="Close"
+            data-back-dismiss aria-label="Close"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path d="M6 18L18 6M6 6l12 12" />
@@ -204,6 +216,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
             {tabs.map((tab) => (
               <button
                 key={tab.key}
+                aria-label={tab.label} aria-pressed={activeTab === tab.key}
                 onClick={() => {
                   haptics.tap();
                   setActiveTab(tab.key);
@@ -216,8 +229,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                   }
                 `}
               >
-                <span className="text-[13px]">{tab.emoji}</span>
-                <span className="hidden sm:inline">{tab.label}</span>
+                <span>{tab.label}</span>
               </button>
             ))}
           </div>
@@ -242,6 +254,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                     </label>
                     <input
                       value={title}
+                      aria-label="Task title"
                       onChange={(e) => setTitle(e.target.value)}
                       className="w-full bg-[var(--az-surface-2)] border border-[var(--az-border)] rounded-[var(--az-radius-lg)] px-3 py-2.5 text-[15px] font-semibold text-[var(--az-text-1)] outline-none focus:border-[var(--az-accent)] transition-all"
                     />
@@ -254,6 +267,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                     </label>
                     <textarea
                       value={description}
+                      aria-label="Description"
                       onChange={(e) => setDescription(e.target.value)}
                       rows={2}
                       className="w-full bg-[var(--az-surface-2)] border border-[var(--az-border)] rounded-[var(--az-radius-lg)] px-3 py-2.5 text-[14px] text-[var(--az-text-1)] placeholder:text-[var(--az-text-3)] outline-none focus:border-[var(--az-accent)] transition-all resize-none"
@@ -270,6 +284,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                       {(['critical', 'high', 'medium', 'low'] as const).map((p) => (
                         <motion.button
                           key={p}
+                          aria-pressed={priority === p}
                           whileTap={{ scale: 0.95 }}
                           onClick={() => { haptics.tap(); setPriority(p); }}
                           className={`
@@ -296,6 +311,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                         {Object.entries(CATEGORIES).map(([key, catData]) => (
                           <button
                             key={key}
+                            aria-pressed={category === key}
                             onClick={() => { haptics.tap(); setCategory(key as Task['category']); }}
                             className={`
                               px-2.5 py-1.5 rounded-md text-[11px] font-semibold border transition-all flex items-center gap-1
@@ -318,6 +334,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                       </label>
                       <select
                         value={status}
+                        aria-label="Task status"
                         onChange={(e) => setStatus(e.target.value as Task['status'])}
                         className="w-full bg-[var(--az-surface-2)] border border-[var(--az-border)] rounded-[var(--az-radius-lg)] px-3 py-2 text-[13px] text-[var(--az-text-1)] outline-none focus:border-[var(--az-accent)] transition-all"
                       >
@@ -325,7 +342,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                         <option value="today">Today</option>
                         <option value="in-progress">In Progress</option>
                         <option value="upcoming">Upcoming</option>
-                        <option value="completed">Completed</option>
+                        <option value="completed" disabled={blocked}>Completed</option>
                         <option value="overdue">Overdue</option>
                         <option value="archived">Archived</option>
                       </select>
@@ -341,6 +358,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                       <input
                         type="date"
                         value={dueDate}
+                        aria-label="Due date"
                         onChange={(e) => setDueDate(e.target.value)}
                         className="w-full bg-[var(--az-surface-2)] border border-[var(--az-border)] rounded-[var(--az-radius-lg)] px-3 py-2 text-[13px] text-[var(--az-text-1)] outline-none focus:border-[var(--az-accent)] transition-all"
                       />
@@ -352,6 +370,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                       <input
                         type="number"
                         value={timeEstimate}
+                        aria-label="Estimated minutes" min={1}
                         onChange={(e) => setTimeEstimate(e.target.value)}
                         placeholder="e.g. 30"
                         className="w-full bg-[var(--az-surface-2)] border border-[var(--az-border)] rounded-[var(--az-radius-lg)] px-3 py-2 text-[13px] text-[var(--az-text-1)] placeholder:text-[var(--az-text-3)] outline-none focus:border-[var(--az-accent)] transition-all"
@@ -359,6 +378,12 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                     </div>
                   </div>
 
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label>Repeat <select className="az-control capitalize" value={recurring} onChange={(e) => setRecurring(e.target.value as Task['recurring'])}>
+                      {(['none', 'daily', 'weekly', 'monthly'] as const).map((r) => <option key={r}>{r}</option>)}
+                    </select></label>
+                    {!task.completed && (!task.dueDate || localDayKey(task.dueDate) <= todayISO()) && <button type="button" className="az-control" onClick={() => { setDueDate(offsetDay(todayISO(), 1)); setStatus('upcoming'); }}>Plan for tomorrow</button>}
+                  </div>
                   {/* Energy Level */}
                   <div>
                     <label className="block text-[11px] font-semibold text-[var(--az-text-3)] uppercase tracking-wide mb-1.5">
@@ -486,6 +511,8 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
 
               {activeTab === 'reminders' && (
                 <div className="space-y-4">
+                  <p className="text-sm text-[var(--az-text-2)]">Saved times appear in the in-app notification center. Device alerts also require permission and obey quiet hours. In a browser, keep the app open.</p>
+                  <button type="button" className="az-control" onClick={() => window.dispatchEvent(new Event('selfsync-open-notifications'))}>Device alert settings</button>
                   <div className="rounded-[var(--az-radius-lg)] border border-[var(--az-border)] bg-[var(--az-surface-2)] p-4">
                     <div className="grid grid-cols-2 gap-2">
                       <div>
@@ -495,6 +522,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                         <input
                           type="date"
                           value={reminderDate}
+                          aria-label="Reminder date" min={todayISO()}
                           onChange={(e) => setReminderDate(e.target.value)}
                           className="w-full rounded-[var(--az-radius-md)] border border-[var(--az-border)] bg-[var(--az-surface-1)] px-3 py-2 text-[13px] text-[var(--az-text-1)] outline-none transition-all focus:border-[var(--az-accent)]"
                         />
@@ -505,6 +533,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                         </label>
                         <input
                           type="time"
+                          aria-label="Reminder time"
                           value={reminderTime}
                           onChange={(e) => setReminderTime(e.target.value)}
                           className="w-full rounded-[var(--az-radius-md)] border border-[var(--az-border)] bg-[var(--az-surface-1)] px-3 py-2 text-[13px] text-[var(--az-text-1)] outline-none transition-all focus:border-[var(--az-accent)]"
@@ -517,6 +546,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                       </label>
                       <input
                         value={reminderMessage}
+                        aria-label="Reminder message"
                         onChange={(e) => setReminderMessage(e.target.value)}
                         placeholder="Optional reminder note..."
                         className="w-full rounded-[var(--az-radius-md)] border border-[var(--az-border)] bg-[var(--az-surface-1)] px-3 py-2 text-[13px] text-[var(--az-text-1)] placeholder:text-[var(--az-text-3)] outline-none transition-all focus:border-[var(--az-accent)]"
@@ -525,11 +555,12 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                     <motion.button
                       whileTap={{ scale: 0.98 }}
                       onClick={addTaskReminder}
-                      disabled={!reminderDate || !reminderTime}
+                      disabled={!reminderDate || !reminderTime || task.completed || task.status === 'archived'}
                       className="mt-3 w-full rounded-[var(--az-radius-md)] bg-[var(--az-accent)] px-3 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[var(--az-accent-2)] disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      Add Reminder
+                      {editingReminderId ? 'Update reminder' : 'Add reminder'}
                     </motion.button>
+                    {reminderError && <p role="alert">{reminderError}</p>}
                   </div>
 
                   <div className="space-y-2">
@@ -560,10 +591,11 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                               })}
                             </p>
                             <p className="mt-0.5 text-[12px] text-[var(--az-text-3)]">
-                              {reminder.message || 'Task reminder'}
+                              {reminder.message || 'Task reminder'}{reminder.triggered ? ' (device delivery confirmed)' : ''}{reminder.dismissed ? ' (dismissed in app)' : ''}
                             </p>
                           </div>
-                          <motion.button
+                          <button type="button" className="az-control" onClick={() => editReminder(reminder)}>Edit</button>
+                          <motion.button aria-label="Remove reminder"
                             whileHover={{ scale: 1.1 }}
                             whileTap={{ scale: 0.9 }}
                             onClick={() => removeTaskReminder(reminder.id)}
@@ -590,11 +622,11 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                     <span className="text-[13px] font-semibold text-[var(--az-text-2)]">
                       Total Time: {Math.floor(totalSessionTime / 60)}m {totalSessionTime % 60}s
                     </span>
-                    {task.actualTime && (
+                    {task.timeEstimate ? (
                       <span className="text-[12px] text-[var(--az-text-3)]">
                         Estimated: {task.timeEstimate}m
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   <div className="space-y-2">
                     {[...task.sessions].reverse().map((session) => (
@@ -625,8 +657,8 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                           </div>
                         </div>
                         {!session.endedAt && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--az-accent-bg)] text-[var(--az-accent)] border border-[var(--az-accent-border)] animate-pulse">
-                            Active
+                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--az-accent-bg)] text-[var(--az-accent)] border border-[var(--az-accent-border)]">
+                             {session.runningSince ? 'Active' : 'Paused'}
                           </span>
                         )}
                       </motion.div>
@@ -662,6 +694,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
             <motion.button
               whileTap={{ scale: 0.95 }}
               onClick={() => { haptics.tap(); toggleComplete(task.id); onClose(); }}
+              disabled={blocked} title={blocked ? 'Complete required tasks first' : undefined}
               className={`
                 px-3 py-1.5 rounded-[var(--az-radius-md)] text-[12px] font-semibold border transition-all
                 ${task.completed
@@ -691,7 +724,8 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
             </motion.button>
             <motion.button
               whileTap={{ scale: 0.95 }}
-              onClick={handleSave}
+               onClick={handleSave}
+               disabled={!title.trim()}
               className="px-4 py-1.5 rounded-[var(--az-radius-md)] text-[12px] font-semibold bg-[var(--az-accent)] text-white shadow-[0_0_12px_var(--az-accent-glow)]"
             >
               Save

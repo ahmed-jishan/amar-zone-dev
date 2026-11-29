@@ -4,7 +4,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { NAMAZ_STORAGE_KEYS } from '../constants/storageKeys';
 import { getItem, setItem } from '../utils/storageHelpers';
 import type { PrayerLocation } from '../types/prayer.types';
-import { formatPrayerLocation, getCurrentPrayerLocation, reverseGeocodeLocation } from '@/lib/native/location';
+import { formatPrayerLocation } from '@/lib/native/location';
+import { hasPrayerLocation } from '../utils/prayerTimesApi';
 
 export interface NearbyMosque {
   id: string;
@@ -273,19 +274,18 @@ export function useNearbyMosques(location: PrayerLocation) {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!location.latitude || !location.longitude) {
-      setStatus('denied');
+    if (!hasPrayerLocation(location)) {
+      setMosques([]);
+      setError('Set a prayer location before searching for mosques.');
+      setStatus('error');
       return;
     }
 
     setStatus('loading');
     setError(null);
     try {
-      const currentLocation = await getCurrentPrayerLocation().catch(() => location);
-      const place = await reverseGeocodeLocation(currentLocation).catch(() => ({}));
-      const preciseLocation = { ...currentLocation, ...place, updatedAt: Date.now() };
-      setSearchLocation(preciseLocation);
-      const result = await fetchMosques(preciseLocation);
+      setSearchLocation(location);
+      const result = await fetchMosques(location);
       setMosques(result);
       setStatus('ready');
     } catch (err) {
@@ -300,7 +300,7 @@ export function useNearbyMosques(location: PrayerLocation) {
     mosques,
     nearest: mosques[0] ?? null,
     searchLocation,
-    searchLabel: formatPrayerLocation(searchLocation),
+    searchLabel: hasPrayerLocation(searchLocation) ? formatPrayerLocation(searchLocation) : '',
     status,
     error,
     load,

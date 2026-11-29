@@ -1,7 +1,8 @@
 import { Task } from '../types';
 
 export const getTaskProgress = (task: Task): number => {
-  if (!task.subtasks?.length) return task.completed ? 100 : 0;
+  if (task.completed || task.status === 'completed') return 100;
+  if (!task.subtasks?.length) return 0;
   const completed = task.subtasks.filter((s) => s.completed).length;
   return Math.round((completed / task.subtasks.length) * 100);
 };

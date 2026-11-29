@@ -1,4 +1,5 @@
-import type { Transaction, Wallet, Loan, SavingsGoal, Asset } from '@/lib/types'
+import type { Transaction, Wallet, Loan, SavingsGoal, Asset, MonthlyBudget } from '@/lib/types'
+import { cents, managedPosting, validDate } from './ledger'
 
 /**
  * ─── Centralized Money Selectors ───
@@ -12,21 +13,24 @@ import type { Transaction, Wallet, Loan, SavingsGoal, Asset } from '@/lib/types'
  * Excluded from income/expense summaries:
  * - transfer, adjustment (internal movements)
  * - savings-goal contributions (R7: ≠ expense)
- * - loan additions (R9: ≠ income from user perspective)
- * Loan repayments ARE counted as expense (category: 'loan-repayment').
+ * - loan principal: borrowing, lending and returning principal change cash and debt,
+ *   not earned income or consumption.
  */
 
-/** Internal categories that should be excluded from income/expense summaries */
-const INTERNAL_CATEGORIES = new Set(['transfer', 'adjustment'])
+export function isReportableTransaction(t: Transaction): boolean {
+  return !!t && t.status === 'completed' && (t.type === 'income' || t.type === 'expense') &&
+    typeof t.category === 'string' && !Object.prototype.hasOwnProperty.call(Object.prototype, t.category) &&
+    typeof t.date === 'string' && (t.date.length === 10 || (t.date[10] === 'T' && Number.isFinite(Date.parse(t.date)))) &&
+    validDate(t.date.slice(0, 10)) && cents(t.amount) > 0 && !managedPosting(t)
+}
 
-/** Check if a transaction should be counted in user-facing summaries */
-const isExternalTransaction = (t: Transaction): boolean =>
-  !INTERNAL_CATEGORIES.has(t.category) &&
-  !(t.tags && t.tags.includes('savings-goal')) // R7: Savings contributions ≠ Expense
-
-/** Safe number helper */
-const safeNumber = (value: unknown, fallback = 0) =>
-  typeof value === 'number' && Number.isFinite(value) ? value : fallback
+/** Mixed-currency reports require a known wallet. Never apply an implicit exchange rate. */
+export function selectCurrencyTransactions(transactions: Transaction[], wallets: Wallet[], currency: string | undefined) {
+  if (!currency || !wallets.length) return []
+  if (wallets.every(w => w.currency === currency)) return transactions
+  const ids = new Set(wallets.filter(w => w.currency === currency).map(w => w.id))
+  return transactions.filter(t => t.walletId && ids.has(t.walletId))
+}
 
 /**
  * ─── ACCOUNTING SELECTORS ───
@@ -86,12 +90,8 @@ export function selectNetWorth(
     .filter((l) => l.direction === 'given' && !l.settled)
     .reduce((sum, l) => sum + l.currentBalance, 0)
   const assetValues = assets.reduce((sum, a) => sum + a.value, 0)
-  // Avoid double-counting: if savings goals have walletId, money is already in wallet balance
-  const walletLinkedSavings = savingsGoals
-    .filter((g) => g.walletId)
-    .reduce((sum, g) => sum + g.currentAmount, 0)
-
-  const totalAssets = cash + (savings - walletLinkedSavings) + loanGiven + assetValues
+  // Contributions debit wallet cash; walletId identifies the source, not another copy of the savings.
+  const totalAssets = cash + savings + loanGiven + assetValues
   const totalLiabilities = loans
     .filter((l) => l.direction === 'taken' && !l.settled)
     .reduce((sum, l) => sum + l.currentBalance, 0)
@@ -107,125 +107,52 @@ export function selectNetWorth(
  * ─── INCOME/EXPENSE SELECTORS (exclude internal & loan transactions) ───
  */
 
-/**
- * Month summary excluding internal transfers, adjustments, and loan transactions.
- */
-export function selectMonthSummary(
-  transactions: Transaction[],
-  month: string
-): { income: number; expense: number; balance: number } {
-  const txns = transactions.filter(
-    (t) =>
-      typeof t.date === 'string' &&
-      t.date.startsWith(month) &&
-      t.status === 'completed' &&
-      isExternalTransaction(t)
-  )
-  const income = txns
-    .filter((t) => t.type === 'income' && !(t.tags && t.tags.includes('loan'))) // Loan additions are NOT income
-    .reduce((a, t) => a + safeNumber(t.amount), 0)
-  const expense = txns
-    .filter((t) => t.type === 'expense')
-    .reduce((a, t) => a + safeNumber(t.amount), 0)
-  return { income, expense, balance: income - expense }
+/** Inclusive calendar dates; the cards, charts, category tables and PDF use the same rows. */
+export function selectMoneyReport(transactions: Transaction[], from: string, through: string) {
+  const sums = { income: 0, expense: 0 }
+  const categories: Record<Transaction['type'], Record<string, number>> = { income: {}, expense: {} }
+  const byDay: Record<string, typeof sums> = {}
+  for (const row of transactions) {
+    if (!isReportableTransaction(row)) continue
+    const day = row.date.slice(0, 10)
+    if (day < from || day > through) continue
+    const units = cents(row.amount)
+    sums[row.type] += units
+    const bucket = categories[row.type]
+    bucket[row.category] = (Math.round((bucket[row.category] ?? 0) * 100) + units) / 100
+    const daily = byDay[day] ??= { income: 0, expense: 0 }
+    daily[row.type] = (Math.round(daily[row.type] * 100) + units) / 100
+  }
+  return { summary: { income: sums.income / 100, expense: sums.expense / 100, balance: (sums.income - sums.expense) / 100 }, categories, byDay }
 }
 
-/**
- * Expense category breakdown excluding internal & loan categories.
- */
-export function selectCategoryBreakdown(
-  transactions: Transaction[],
-  month: string
-): Record<string, number> {
-  const txns = transactions.filter(
-    (t) =>
-      typeof t.date === 'string' &&
-      t.date.startsWith(month) &&
-      t.type === 'expense' &&
-      isExternalTransaction(t)
-  )
-  const breakdown: Record<string, number> = {}
-  txns.forEach((t) => {
-    breakdown[t.category] = (breakdown[t.category] || 0) + safeNumber(t.amount)
-  })
-  return breakdown
+export const selectMonthSummary = (transactions: Transaction[], month: string) =>
+  selectMoneyReport(transactions, `${month}-01`, `${month}-31`).summary
+export const selectCategoryBreakdown = (transactions: Transaction[], month: string) =>
+  selectMoneyReport(transactions, `${month}-01`, `${month}-31`).categories.expense
+export const selectIncomeBreakdown = (transactions: Transaction[], month: string) =>
+  selectMoneyReport(transactions, `${month}-01`, `${month}-31`).categories.income
+export const selectDailySpending = (transactions: Transaction[], date: string) => selectMoneyReport(transactions, date, date).summary.expense
+export const selectMonthlyExpense = (transactions: Transaction[], month: string) => selectMonthSummary(transactions, month).expense
+export const selectMonthlyIncome = (transactions: Transaction[], month: string) => selectMonthSummary(transactions, month).income
+
+export function selectBudgetUsage(budget: MonthlyBudget | undefined, spending: Record<string, number>) {
+  let limit = 0, spent = 0
+  for (const [category, cap] of Object.entries(budget?.budgets ?? {})) {
+    if (cents(cap) > 0 && !managedPosting({ category: category as Transaction['category'] })) {
+      limit += cents(cap)
+      spent += cents(spending[category] ?? 0)
+    }
+  }
+  return { limit: limit / 100, spent: spent / 100, remaining: (limit - spent) / 100 }
 }
 
-/**
- * Income category breakdown excluding internal & loan categories.
- */
-export function selectIncomeBreakdown(
-  transactions: Transaction[],
-  month: string
-): Record<string, number> {
-  const txns = transactions.filter(
-    (t) =>
-      typeof t.date === 'string' &&
-      t.date.startsWith(month) &&
-      t.type === 'income' &&
-      isExternalTransaction(t) &&
-      !(t.tags && t.tags.includes('loan')) // Loan additions are NOT income
-  )
-  const breakdown: Record<string, number> = {}
-  txns.forEach((t) => {
-    breakdown[t.category] = (breakdown[t.category] || 0) + safeNumber(t.amount)
-  })
-  return breakdown
-}
-
-/**
- * Daily spending for the pulse (excludes internal & loan categories).
- */
-export function selectDailySpending(
-  transactions: Transaction[],
-  date: string
-): number {
-  return transactions
-    .filter(
-      (t) =>
-        t.type === 'expense' &&
-        t.date === date &&
-        t.status === 'completed' &&
-        isExternalTransaction(t)
-    )
-    .reduce((sum, t) => sum + safeNumber(t.amount), 0)
-}
-
-/**
- * Monthly expense total excluding internal & loan categories.
- */
-export function selectMonthlyExpense(
-  transactions: Transaction[],
-  month: string
-): number {
-  return transactions
-    .filter(
-      (t) =>
-        t.type === 'expense' &&
-        t.date.startsWith(month) &&
-        t.status === 'completed' &&
-        isExternalTransaction(t)
-    )
-    .reduce((sum, t) => sum + safeNumber(t.amount), 0)
-}
-
-/**
- * Monthly income total excluding internal & loan categories.
- */
-export function selectMonthlyIncome(
-  transactions: Transaction[],
-  month: string
-): number {
-  return transactions
-    .filter(
-      (t) =>
-        t.type === 'income' &&
-        t.date.startsWith(month) &&
-        t.status === 'completed' &&
-        isExternalTransaction(t) &&
-        !(t.tags && t.tags.includes('loan')) // Loan additions are NOT income
-    )
-    .reduce((sum, t) => sum + safeNumber(t.amount), 0)
+export function selectDailyAllowance(wallet: Wallet | undefined, days: number, reserve: number, bills: number) {
+  if (!wallet || !['cash', 'bank', 'mobile', 'savings'].includes(wallet.type) || !/^[A-Z]{3}$/.test(wallet.currency) ||
+    !Number.isSafeInteger(days) || days <= 0 || !(cents(reserve) >= 0) || !(cents(bills) >= 0)) return null
+  const available = cents(wallet.balance) - cents(reserve) - cents(bills)
+  if (!Number.isSafeInteger(available)) return null
+  return { currency: wallet.currency, daily: Math.floor(Math.max(0, available) / days) / 100, shortfall: Math.max(0, -available) / 100 }
 }
 
 /**

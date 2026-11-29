@@ -69,12 +69,9 @@ if (fs.existsSync(stringsPath)) {
     console.log('Android biometric activity title added.')
   }
 
-  const webClientId = process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID
-    || process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID
-    || process.env.GOOGLE_CLIENT_ID
-    || ''
+  const webClientId = process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || ''
 
-  if (webClientId) {
+  if (webClientId || strings.includes('name="server_client_id"')) {
     if (strings.includes('name="server_client_id"')) {
       strings = strings.replace(
         /<string name="server_client_id">[^<]*<\/string>/,
@@ -84,18 +81,10 @@ if (fs.existsSync(stringsPath)) {
       strings = strings.replace('</resources>', `    <string name="server_client_id">${webClientId}</string>\n</resources>`)
     }
     stringsChanged = true
-    console.log('Android Google Auth server_client_id configured.')
+    console.log(webClientId ? 'Android Google Auth client configured.' : 'Android Google Auth disabled for this build.')
   }
 
   if (stringsChanged) fs.writeFileSync(stringsPath, strings)
-}
-
-if (!manifest.includes('android.permission.WRITE_EXTERNAL_STORAGE')) {
-  manifest = manifest.replace(
-    /<manifest([^>]*)>/,
-    `<manifest$1>\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />`
-  )
-  changed = true
 }
 
 if (!manifest.includes('android.hardware.camera')) {

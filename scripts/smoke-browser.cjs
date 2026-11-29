@@ -1,0 +1,207 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const http = require('node:http')
+const path = require('node:path')
+const { chromium } = require('playwright-core')
+
+const root = path.resolve(__dirname, '../out')
+const mime = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.txt': 'text/plain', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg' }
+
+async function main() {
+  assert.ok(fs.existsSync(path.join(root, 'index.html')), 'Run npm run build first')
+  const server = http.createServer((req, res) => {
+    try {
+      const url = new URL(req.url, 'http://localhost')
+      const name = decodeURIComponent(url.pathname)
+      let file = path.resolve(root, `.${name}`)
+      if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(404).end(); return }
+      if (fs.statSync(file).isDirectory()) {
+        if (!name.endsWith('/')) { res.writeHead(308, { Location: name + '/' + url.search }).end(); return }
+        file = path.join(file, 'index.html')
+      }
+      res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' })
+      fs.createReadStream(file).on('error', () => res.destroy()).pipe(res)
+    } catch { res.writeHead(404).end() }
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  let browser
+  const base = { 'selfsync-settings': JSON.stringify({ version: 1, state: { language: 'en' } }) }
+  const pageErrors = []
+  async function open(width, seed) {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 600, timezoneId: 'Asia/Dhaka', reducedMotion: 'reduce', serviceWorkers: 'block' })
+    const external = new Set()
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url())
+      if (url.origin === origin || !/^https?:$/.test(url.protocol)) return route.continue()
+      external.add(url.host)
+      return route.abort()
+    })
+    await context.addInitScript(values => {
+      if (location.protocol !== 'http:') return
+      for (const [k, v] of Object.entries(values)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v)
+    }, seed)
+    const page = await context.newPage()
+    page.setDefaultTimeout(20000)
+    page.on('pageerror', error => pageErrors.push(`${new URL(page.url()).pathname}: ${error.message}`))
+    return { page, context, external }
+  }
+  async function fileDialog(page, action) {
+    await page.goto(origin + '/settings/', { waitUntil: 'domcontentloaded' })
+    const section = page.locator('#st-section-data')
+    const toggle = section.locator('button[aria-controls="st-body-data"]')
+    await toggle.waitFor()
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+    await section.getByText(action, { exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'File Backup' })
+    await dialog.waitFor()
+    return dialog
+  }
+  try {
+    browser = await chromium.launch({ headless: true, executablePath: process.env.SELFSYNC_CHROMIUM_PATH || undefined })
+    console.log('Chromium', browser.version(), '| no live accounts or external traffic')
+    const phone = await open(390, base)
+    const p = phone.page
+    await p.goto(origin + '/', { waitUntil: 'domcontentloaded' })
+    await p.getByRole('heading', { name: 'Today', exact: true }).waitFor()
+    assert.deepEqual([...phone.external], [], 'A fresh Today screen must not contact providers')
+    await p.getByRole('link', { name: 'Add task', exact: true }).click()
+    const task = p.getByRole('dialog', { name: 'Create new task' })
+    await task.getByLabel('Task title').fill('Browser acceptance task today')
+    await task.getByRole('button', { name: 'Add Task', exact: true }).click()
+    await p.waitForFunction(() => JSON.parse(localStorage.getItem('selfsync-tasks') || '{}').state?.tasks.some(t => t.title === 'Browser acceptance task'))
+    await p.reload()
+    await p.getByText('Browser acceptance task', { exact: true }).first().waitFor()
+    await p.locator('nav.shell-nav').getByRole('link', { name: 'Today', exact: true }).click()
+    await p.getByRole('link', { name: 'Log expense' }).click()
+    const expense = p.getByRole('dialog').filter({ has: p.locator('input[inputmode="decimal"]') })
+    await expense.locator('input[inputmode="decimal"]').fill('0')
+    await expense.locator('[type="submit"]').click()
+    await expense.getByRole('alert').waitFor()
+    await expense.getByRole('button', { name: 'Income', exact: true }).click()
+    await expense.locator('input[inputmode="decimal"]').fill('100')
+    await expense.getByPlaceholder('Optional', { exact: true }).fill('Browser opening income')
+    await expense.locator('[type="submit"]').click()
+    await p.waitForFunction(() => JSON.parse(localStorage.getItem('selfsync-money-v2') || '{}').state?.wallets.find(w => w.id === 'default')?.balance === 100)
+    await p.locator('nav.shell-nav').getByRole('link', { name: 'Today', exact: true }).click()
+    await p.getByRole('link', { name: 'Log expense' }).click()
+    await expense.locator('input[inputmode="decimal"]').fill('70.50')
+    await expense.getByPlaceholder('Optional', { exact: true }).fill('Browser expense')
+    await expense.locator('[type="submit"]').click()
+    await p.waitForFunction(() => JSON.parse(localStorage.getItem('selfsync-money-v2') || '{}').state?.transactions.some(t => t.note === 'Browser expense' && t.amount === 70.5))
+    assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('selfsync-money-v2')).state.wallets.find(w => w.id === 'default').balance), 29.5)
+    console.log('PASS: phone Today, persisted task, invalid expense rejection and valid expense save')
+    await p.goto(origin + '/habits/')
+    await p.getByLabel('Habit name').fill('Evening reading')
+    await p.getByRole('button', { name:'Add habit', exact:true }).click()
+    await p.getByRole('button', { name:'Check in today', exact:true }).click()
+    await p.reload()
+    await p.getByRole('button', { name:/Undo today.*check-in/ }).waitFor()
+    const exportDialog = await fileDialog(p, 'Backup')
+    const downloading = p.waitForEvent('download')
+    await exportDialog.getByRole('button', { name:'Export portable data' }).click()
+    const stream = await (await downloading).createReadStream()
+    const chunks = []
+    for await (const chunk of stream) chunks.push(chunk)
+    const bytes = Buffer.concat(chunks)
+    const saved = JSON.parse(bytes)
+    assert.ok(saved.data.tasks.tasks.some(t => t.title === 'Evening reading' && t.completedDates.length === 1))
+    assert.ok(saved.data.money.transactions.some(t => t.note === 'Browser expense'))
+    const recipient = await open(390, base)
+    const review = await fileDialog(recipient.page, 'Restore Data')
+    const input = review.locator('input[type=file]')
+    const before = await recipient.page.evaluate(() => localStorage.getItem('selfsync-money-v2'))
+    await input.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{"schema":"unknown"}')})
+    await review.getByRole('alert').waitFor()
+    assert.equal(await recipient.page.evaluate(() => localStorage.getItem('selfsync-money-v2')), before)
+    await input.setInputFiles({name:'verified.json',mimeType:'application/json',buffer:bytes})
+    await review.getByText('Included in this file', { exact:true }).waitFor()
+    assert.equal(await recipient.page.evaluate(() => localStorage.getItem('selfsync-money-v2')), before)
+    await review.getByRole('button', { name:'Merge with this device' }).click()
+    await recipient.page.waitForFunction(() => JSON.parse(localStorage.getItem('selfsync-money-v2') || '{}').state?.wallets.find(w => w.id === 'default')?.balance === 29.5)
+    await recipient.page.goto(origin + '/habits/')
+    await recipient.page.getByRole('button', {name:/Undo today.*check-in/}).waitFor()
+    await recipient.context.close()
+    console.log('PASS: habit survives reload; downloaded file restores in fresh profile; invalid file and preview made no writes')
+    for (const route of ['/namaz/', '/settings/', '/analytics/', '/mail/']) {
+      await p.goto(origin + route, { waitUntil: 'domcontentloaded' })
+      await p.locator('nav.shell-nav').waitFor()
+      await p.waitForFunction(() => document.querySelector('main.shell-content')?.innerText.trim().length > 12)
+    }
+    await phone.context.close()
+
+    const tablet = await open(1024, {})
+    await tablet.page.goto(origin + '/home/')
+    await tablet.page.getByRole('link', { name: 'কাজ যোগ', exact: true }).waitFor()
+    const targets = await tablet.page.locator('nav.shell-nav a').evaluateAll(els => els.map(el => el.getBoundingClientRect()).map(r => [r.width, r.height]))
+    assert.ok(targets.length === 5 && targets.every(([w,h]) => w >= 44 && h >= 44), 'Tablet primary navigation target size')
+    await tablet.context.close()
+    console.log('PASS: offline routes, Bengali tablet and accessible primary navigation')
+
+    const locked = await open(390, { 'selfsync-settings': JSON.stringify({ version: 0, state: { language: 'en', pinEnabled: true, pinHash: '1509442', autoLockEnabled: true, autoLockMinutes: 1 } }) })
+    await locked.page.clock.install()
+    await locked.page.goto(origin + '/home/?panel=notes')
+    await locked.page.getByRole('heading', { name: 'App locked' }).waitFor()
+    assert.equal(await locked.page.locator('.app-shell').count(), 0)
+    await locked.page.getByLabel('App PIN', { exact: true }).fill('9999')
+    await locked.page.getByRole('button', { name: 'Unlock', exact: true }).click()
+    await locked.page.getByText('Incorrect PIN', { exact: true }).waitFor()
+    await locked.page.getByLabel('App PIN', { exact: true }).fill('1234')
+    await locked.page.getByRole('button', { name: 'Unlock', exact: true }).click()
+    await locked.page.locator('nav.shell-nav').waitFor()
+    assert.match(await locked.page.evaluate(() => JSON.parse(localStorage.getItem('selfsync-settings')).state.pinHash), /^pbkdf2-sha256\$/)
+    await locked.page.clock.fastForward(61000)
+    await locked.page.getByRole('heading', { name: 'App locked' }).waitFor()
+    assert.equal(await locked.page.locator('.app-shell').count(), 0)
+    await locked.context.close()
+    const broken = await open(390, { 'selfsync-settings': 'unreadable fixture' })
+    await broken.page.goto(origin + '/money/')
+    await broken.page.getByRole('alert').filter({ hasText: 'লক সেটিংস পড়া যায়নি' }).waitFor()
+    assert.equal(await broken.page.locator('.app-shell').count(), 0)
+    assert.equal(await broken.page.evaluate(() => localStorage.getItem('selfsync-settings')), 'unreadable fixture')
+    await broken.context.close()
+    console.log('PASS: locked deep link, wrong PIN, legacy upgrade, idle relock, corrupt storage preserved')
+
+    const rounds = Number(process.env.SELFSYNC_BENCH_RUNS || 0)
+    if (rounds > 0 && rounds <= 100) {
+      const today = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Dhaka'})
+      const stamp = today + 'T03:00:00Z'
+      const data = { ...base,
+        'selfsync-tasks': JSON.stringify({version:0,state:{tasks:Array.from({length:500},(_,i)=>({id:`t${i}`,title:`Task ${i}`,status:'inbox',completed:false,completedDates:[],priority:'medium',dueDate:today,createdAt:stamp,updatedAt:stamp,reminders:[],sessions:[],tags:[],dependencies:[],subtasks:[],recurring:'none'}))}}),
+        'selfsync-money-v2': JSON.stringify({version:0,state:{transactions:Array.from({length:2000},(_,i)=>({id:`x${i}`,walletId:'default',type:'expense',status:'completed',amount:1,date:today,createdAt:stamp,category:'food'}))}}),
+      }
+      const times = { coldToday: [], firstTasksTab: [], taskSheet: [], revisitTasks: [] }
+      async function measureClick(page, button, ready) {
+        await page.evaluate(() => document.addEventListener('click', () => sessionStorage.setItem('test-click-at', String(performance.timeOrigin + performance.now())), { capture: true, once: true }))
+        await button.click()
+        await ready.waitFor()
+        return Math.round(await page.evaluate(() => performance.timeOrigin + performance.now() - Number(sessionStorage.getItem('test-click-at'))))
+      }
+      for (let i=0; i<rounds; i++) {
+        const run = await open(390, data)
+        await run.page.goto(origin + '/', { waitUntil: 'domcontentloaded' })
+        await run.page.getByRole('link', { name: 'Add task', exact: true }).waitFor()
+        await run.page.locator('.today-sections').waitFor()
+        await run.page.getByRole('link', { name:/^Start focus: Task \d+$/ }).first().waitFor()
+        times.coldToday.push(Math.round(await run.page.evaluate(() => performance.now())))
+        const add = run.page.getByRole('button', { name: 'Quick add task', exact: true })
+        times.firstTasksTab.push(await measureClick(run.page, run.page.locator('nav.shell-nav').getByRole('link', { name: 'Tasks', exact: true }), run.page.locator('.az-root article').first()))
+        times.taskSheet.push(await measureClick(run.page, add, run.page.getByLabel('Task title', { exact: true })))
+        await run.page.getByRole('dialog', { name:'Create new task' }).getByRole('button', { name:'Cancel', exact:true }).click()
+        const nav = run.page.locator('nav.shell-nav')
+        await nav.getByRole('link', { name:'Today', exact:true }).click()
+        await run.page.getByRole('link', { name:'Log expense', exact:true }).waitFor()
+        times.revisitTasks.push(await measureClick(run.page, nav.getByRole('link', {name:'Tasks',exact:true}), run.page.locator('.az-root article').first()))
+        await run.context.close()
+      }
+      console.log(`Desktop Chromium / 390px / reduced motion / 500 tasks + 2,000 transactions / ${rounds} fresh contexts. Test-driver observation times, not Android startup or Flutter parity.`)
+      for (const [label,samples] of Object.entries(times)) {
+        samples.sort((a,b)=>a-b)
+        console.log(`${label}: median=${samples[Math.floor((rounds-1)/2)]}ms p95=${samples[Math.ceil(rounds*.95)-1]}ms`)
+      }
+    }
+    assert.deepEqual(pageErrors, [], 'Unexpected uncaught browser errors')
+  } finally { if (browser) await browser.close(); server.close() }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1 })

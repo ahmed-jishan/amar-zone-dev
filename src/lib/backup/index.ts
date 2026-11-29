@@ -4,6 +4,8 @@
 // Types
 export type {
   BackupEnvelope,
+  BackupModule,
+  ModuleSelection,
   BackupPayload,
   BackupCounts,
   BackupDifferences,
@@ -45,6 +47,7 @@ export {
 // Serializer
 export {
   buildBackupEnvelope,
+  parsePortableBackup,
   serializeBackup,
   deserializeBackup,
   createBackupBlob,
@@ -63,12 +66,15 @@ export {
 // Restorer
 export {
   restoreBackup,
+  guardRestorePreview,
   createEmergencySnapshot,
   rollbackToSnapshot,
   validateRestoredData,
   listSnapshots,
   buildRestorePreview,
 } from './restorer'
+
+export { clearDeviceData, getDeviceDataKeys } from './device-data'
 
 // Auto Scheduler
 export {

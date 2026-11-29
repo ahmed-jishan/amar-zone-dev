@@ -35,7 +35,6 @@ interface ActivityFeedProps {
   currencySymbol: string
   onDismissInsight: (id: string) => void
   onSetTab: (tab: MoneyTabKey) => void
-  onDeleteTxn: (id: string) => void
   language: string
 }
 
@@ -43,7 +42,7 @@ type FeedFilter = 'all' | 'transactions' | 'alerts' | 'bills'
 
 export default function ActivityFeed({
   transactions, subscriptions, insights, savingsGoals, loans, currentBudget, budgets,
-  month, currencySymbol, onDismissInsight, onSetTab, onDeleteTxn, language
+  month, currencySymbol, onDismissInsight, onSetTab, language
 }: ActivityFeedProps) {
   const [filter, setFilter] = useState<FeedFilter>('all')
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
@@ -68,7 +67,6 @@ export default function ActivityFeed({
           icon: meta.icon,
           color: meta.color,
           actionable: true,
-          onDismiss: () => onDeleteTxn(t.id),
         })
       })
 
@@ -135,7 +133,7 @@ export default function ActivityFeed({
     })
 
     return items
-  }, [transactions, subscriptions, insights, currentBudget, month, currencySymbol, language, onDeleteTxn, onDismissInsight])
+  }, [transactions, subscriptions, insights, currentBudget, month, currencySymbol, language, onDismissInsight])
 
   const filteredItems = useMemo(() => {
     const f = filter === 'all' ? feedItems : feedItems.filter(i => {
@@ -153,11 +151,12 @@ export default function ActivityFeed({
     item?.onDismiss?.()
   }
 
+  const visible = feedItems.filter(item => !dismissed.has(item.id))
   const filters: { key: FeedFilter; label: string; count: number }[] = [
-    { key: 'all', label: 'All', count: feedItems.length },
-    { key: 'transactions', label: 'Spends', count: feedItems.filter(i => i.type === 'transaction').length },
-    { key: 'alerts', label: 'Alerts', count: feedItems.filter(i => i.type === 'insight' || i.type === 'budget').length },
-    { key: 'bills', label: 'Bills', count: feedItems.filter(i => i.type === 'bill').length },
+    { key: 'all', label: 'All', count: visible.length },
+    { key: 'transactions', label: 'Transactions', count: visible.filter(i => i.type === 'transaction').length },
+    { key: 'alerts', label: 'Alerts', count: visible.filter(i => i.type === 'insight' || i.type === 'budget').length },
+    { key: 'bills', label: 'Bills', count: visible.filter(i => i.type === 'bill').length },
   ]
 
   return (
@@ -221,12 +220,12 @@ export default function ActivityFeed({
                 </div>
               </div>
 
-              {item.onDismiss && (
+              {(item.type === 'transaction' || item.onDismiss) && (
                 <button
                   type="button"
                   onClick={() => dismissItem(item.id)}
                   className="feed-item-dismiss"
-                  aria-label="Dismiss"
+                  aria-label="Dismiss from feed"
                 >
                   <X size={12} />
                 </button>

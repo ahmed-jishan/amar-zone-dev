@@ -10,6 +10,7 @@ export default function AddGoalModal({ onClose, onAdd, translations: t, currency
   const [currentAmount, setCurrentAmount] = useState('')
   const [deadline, setDeadline] = useState('')
   const [color, setColor] = useState('#c9a84c')
+  const [error, setError] = useState('')
 
   const colors = ['#c9a84c', '#22c55e', '#3b82f6', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316']
 
@@ -22,13 +23,14 @@ export default function AddGoalModal({ onClose, onAdd, translations: t, currency
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!title || !targetAmount || parseFloat(targetAmount) <= 0) return
-    onAdd({
+    const reason = onAdd({
       title: title.trim(),
       targetAmount: parseFloat(targetAmount),
       currentAmount: parseFloat(currentAmount) || 0,
       deadline: deadline || undefined,
       color,
     })
+    if (reason) { setError(reason); return }
     onClose()
   }
 
@@ -97,6 +99,7 @@ export default function AddGoalModal({ onClose, onAdd, translations: t, currency
             </div>
           </div>
 
+          {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
           <button type="submit" disabled={!title || !targetAmount}
             className="w-full py-3 rounded-[var(--mon-radius-xl)] text-[15px] font-bold text-white transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
             style={{ background: 'linear-gradient(135deg, var(--mon-gold), var(--mon-gold-2))', boxShadow: '0 4px 20px var(--mon-gold-glow)' }}

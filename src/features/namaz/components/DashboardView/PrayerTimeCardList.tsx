@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { usePrayerClock } from '../../hooks/usePrayerTimes';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BellRing, CheckCircle, Circle, Clock, Moon, Sunrise, Sun, Sunset, Users, UsersRound, XCircle } from 'lucide-react';
 import {
@@ -212,14 +213,13 @@ function RemainingText({
   label,
   language,
   target,
-  now,
 }: {
   isActive: boolean;
   label: string;
   language: 'bn' | 'en';
   target?: Date;
-  now: Date;
 }) {
+  const now = usePrayerClock(1000);
   if (!target) return null;
 
   return (
@@ -238,13 +238,8 @@ function RemainingText({
 
 // ─── Main Component ───
 export default function PrayerTimeCard({ prayerTimes, prayerTimesResponse, onMarkPrayer, language }: Props) {
-  const [now, setNow] = useState(new Date());
+  const now = usePrayerClock();
   const [activeSheet, setActiveSheet] = useState<{ prayerKey: string; prayerLabel: string; currentStatus: PrayerStatus } | null>(null);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   const windows = useMemo(
     () => buildPrayerWindows(prayerTimesResponse, now),
@@ -301,7 +296,7 @@ export default function PrayerTimeCard({ prayerTimes, prayerTimesResponse, onMar
           const meta = PRAYER_META[key];
           const window = windows.find((item) => item.prayer === LEGACY_TO_CANONICAL[key]);
           const isActive = window?.status === 'active';
-          const isUpcoming = window?.status === 'before';
+          const isUpcoming = window?.isNext;
           const target = isActive ? window?.end : window?.start;
           const label = PRAYER_NAME_LABELS[key]?.[language] ?? key;
           const periodLabel = meta.period[language];
@@ -352,7 +347,6 @@ export default function PrayerTimeCard({ prayerTimes, prayerTimesResponse, onMar
                       label={label}
                       language={language}
                       target={target}
-                      now={now}
                     />
                   )}
                 </div>

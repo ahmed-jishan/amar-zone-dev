@@ -1,107 +1,14 @@
-# 🔐 Google Drive OAuth Sign-In - BULLETPROOF FIX
+# Optional Google connections
 
-## ✅ Root Cause - PERMANENTLY FIXED
+Tasks, notes, wallets, calculations and local file backups do not need a Google account. With both `NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` empty, SelfSync intentionally builds in local-only mode. There is no fallback account or example OAuth ID. Supplying only one client ID is a build configuration error.
 
-**Problem:** Every Android build machine uses a **different default debug keystore**, producing different SHA-1 fingerprints. Google's OAuth rejects unknown SHA-1 fingerprints.
+For a connected build:
 
-**Solution:** Created a **project-specific debug keystore** (`android/app/debug.keystore`) that is:
-- ✅ Tracked in Git (so all developers and CI use the SAME keystore)
-- ✅ Configured in `android/app/build.gradle` as the default debug signing config
-- ✅ Produces the **SAME SHA-1 on every build, forever**
+1. Create a Web client and an Android client in the same Google Cloud project. Register the actual Android application ID and the SHA-1 of the certificate that signs the **installed** APK. Production is `com.selfsync.app`; a deliberately configured preview requires its own `com.selfsync.app.preview` registration. With Play App Signing the installed certificate is not necessarily your upload certificate.
+2. Enable the Drive API and configure consent, authorized web origins and permitted test users as appropriate. Place the two **public client IDs** in `.env.local` or the corresponding CI secrets. The Web ID is the ID-token audience; the Android OAuth registration ties the app to its signing certificate. Never put a Google client secret in this project’s client configuration.
+3. Rebuild the web export, run `npm run cap:sync` and rebuild the APK. An old APK will not acquire new IDs. Use the SDK’s `apksigner verify --print-certs <apk>` to inspect what was actually built. There is no release or shared debug keystore in this repository.
+4. Connect to Drive explicitly and test a small synthetic backup, readback and restore of the selected generation. A remembered profile is not a live session. Tokens are held in memory; reconnect when requested. Disconnecting locally does not revoke consent in the Google Account.
 
----
+**Gmail is separate.** The configured web cleaner requests its own `gmail.modify` grant; Drive backup does not request it. Gmail’s restricted scope has separate Google verification and privacy requirements. See [Google’s published scope list](https://developers.google.com/workspace/gmail/api/auth/scopes). The native Android cleaner is intentionally unavailable rather than silently requesting broad mail access during Drive login. Do not use a personal mailbox for an acceptance test.
 
-## 🔑 Your New SHA-1 Fingerprint
-
-```
-1D:C4:51:9E:BD:2C:8F:EC:25:4C:F8:97:D0:9C:EA:20:AE:8D:7E:7E
-```
-
----
-
-## 📋 How To Fix Google Sign-In (ONE TIME SETUP)
-
-### Step 1: Add SHA-1 to Google Cloud Console
-
-1. Go to https://console.cloud.google.com/
-2. Select your project
-3. Left sidebar → **Credentials**
-4. Find the **Android OAuth client** for `com.selfsync.app`
-5. Click **Edit** (pencil icon)
-6. In **"SHA-1 certificate fingerprints"** section, add:
-   ```
-   1D:C4:51:9E:BD:2C:8F:EC:25:4C:F8:97:D0:9C:EA:20:AE:8D:7E:7E
-   ```
-7. Click **Save**
-
-### Step 2: Verify OAuth Consent Screen
-
-1. Go to **OAuth Consent Screen**
-2. Ensure app status is **"Testing"** or **"In production"**
-3. Add your Google account to **Test users** (if in Testing mode)
-
-### Step 3: Clear Old Auth & Reinstall
-
-```bash
-adb uninstall com.selfsync.app
-adb install android/app/build/outputs/apk/debug/app-debug.apk
-```
-
----
-
-## 🔄 How This Fix Stays Permanent
-
-| Factor | Before | After |
-|--------|--------|-------|
-| Keystore | Per-machine default (`%USERPROFILE%\.android\debug.keystore`) | Project-specific (`android/app/debug.keystore`) |
-| SHA-1 | Changes on every machine | **Always the same** |
-| Git-tracked | No | **Yes** |
-| Google Console setup | Must re-add SHA-1 per machine | **Add once, done forever** |
-
----
-
-## 🔧 Files Changed
-
-| File | Change |
-|------|--------|
-| `android/app/debug.keystore` | **NEW** - Project-specific debug keystore (tracked in Git) |
-| `android/app/build.gradle` | Modified - Uses `projectDebug` signing config with the new keystore |
-| `.gitignore` | Modified - Allows `android/app/debug.keystore` to be tracked |
-| `GOOGLE_AUTH_FIX.md` | Updated - New SHA-1 and instructions |
-
----
-
-## 🧪 Verify the Fix
-
-Run this to confirm your APK's SHA-1:
-```bash
-keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep SHA1
-```
-
-Expected output:
-```
-SHA1: 1D:C4:51:9E:BD:2C:8F:EC:25:4C:F8:97:D0:9C:EA:20:AE:8D:7E:7E
-```
-
----
-
-## ✅ This Fix is BULLETPROOF Because
-
-1. **Same keystore on every machine** - The `debug.keystore` is in the repo
-2. **Same SHA-1 on every build** - No more "configuration mismatch" errors
-3. **Works on any dev machine** - Pull, build, install, works immediately
-4. **Works in CI/CD** - GitHub Actions, GitLab CI, etc. all produce the same SHA-1
-5. **One-time Google Console setup** - Add SHA-1 once, never touch it again
-
----
-
-## ❌ If Still Failing After This Fix
-
-1. **Check the SHA-1 matches** what you added in Google Cloud Console
-2. **Verify both OAuth clients in the same project**:
-   - Web client: `1015865101368-f64lta5461e0ns0m2mj0mtejaqqugodh.apps.googleusercontent.com`
-   - Android client: `1015865101368-3dj3bdaikbr2a58kmg5jespf17f607qi.apps.googleusercontent.com`
-3. **Enable Google Drive API** in Google Cloud Console
-4. **Run logcat** for detailed errors:
-   ```bash
-   adb logcat | grep -iE "google|auth|oauth"
+If a user declines permission, is not an approved test user, or is offline, local features remain usable. Check account, package, certificate and consent configuration before changing the installation. **Uninstalling or clearing storage can destroy the only copy of local records and is not an authentication fix.**

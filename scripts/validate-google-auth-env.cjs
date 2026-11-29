@@ -17,16 +17,16 @@ if (fs.existsSync(envPath)) {
   })
 }
 
-const webClientId = process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID
-  || process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID
-  || process.env.GOOGLE_CLIENT_ID
-  || ''
+const webClientId = process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || ''
 
-const androidClientId = process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID
-  || process.env.GOOGLE_ANDROID_CLIENT_ID
-  || ''
+const androidClientId = process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || ''
 
 const errors = []
+
+if (!webClientId && !androidClientId) {
+  console.log('Local-only build: Google Drive and Gmail connections are not configured.')
+  process.exit(0)
+}
 
 if (!webClientId) {
   errors.push('Missing NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID. Google Drive sync needs the Web OAuth client ID in the APK.')
@@ -40,7 +40,7 @@ for (const [label, value] of [
   ['NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID', webClientId],
   ['NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID', androidClientId],
 ]) {
-  if (value && !/^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(value)) {
+  if (value && (!/^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(value) || /-(example|placeholder)\./i.test(value))) {
     errors.push(`${label} does not look like a valid Google OAuth client ID.`)
   }
 }

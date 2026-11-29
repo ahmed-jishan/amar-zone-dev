@@ -21,9 +21,7 @@ export default function GoalsTab({ goals, currency_symbol, language, t, onAdd, o
   };
 
   const handleContribute = (amount: number) => {
-    if (selectedGoal) {
-      onContribute(selectedGoal.id, amount);
-    }
+    return selectedGoal ? onContribute(selectedGoal.id, amount) : 'Choose a goal.';
   };
 
   return (
@@ -105,6 +103,7 @@ export default function GoalsTab({ goals, currency_symbol, language, t, onAdd, o
       onClose={handleCloseModal}
       onSubmit={handleContribute}
       goalName={selectedGoal?.title}
+      currencySymbol={currency_symbol}
     />
   </div>
   )

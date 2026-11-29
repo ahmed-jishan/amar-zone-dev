@@ -46,7 +46,7 @@ export function useDraggable({
       x: initialX ?? Math.max(viewportPadding, viewport.width - elementWidth - viewportPadding),
       y: initialY ?? Math.max(viewportPadding, viewportPadding + 72),
     }
-  }, [elementHeight, elementWidth, initialX, initialY, viewportPadding])
+  }, [elementWidth, initialX, initialY, viewportPadding])
 
   const constrainToBounds = useCallback(
     (x: number, y: number) => {

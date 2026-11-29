@@ -1,17 +1,17 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BellRing, Clock, MapPin, Timer, CheckCircle2, UsersRound } from 'lucide-react';
 import {
-  buildPrayerDate,
   buildPrayerWindows,
   formatPrayerTime12h,
-  getCurrentOrNextPrayer,
 } from '../../utils/prayerSchedule';
+import { usePrayerClock } from '../../hooks/usePrayerTimes';
+import { zonedDateKey, zoneFormats } from '../../utils/dateHelpers';
+import { usePrefsStore } from '../../store/prefsStore';
 import { computePrayerTimeConfig } from '../../utils/azanJamatConfig';
 import type { PrayerTimesResponse } from '../../types/prayer.types';
-import type { ConfigurablePrayerName, PrayerTimePreferences } from '../../store/prefsStore';
 import { PRAYER_NAME_LABELS } from '../../constants/prayerNames';
 
 interface PrayerEntry {
@@ -19,6 +19,8 @@ interface PrayerEntry {
   jamaat: string;
   endTime: string;
   status: string;
+  azanAt: number | null;
+  jamatAt: number | null;
 }
 
 interface PrayerTimes {
@@ -32,9 +34,9 @@ interface PrayerTimes {
 interface Props {
   prayerTimes: PrayerTimes;
   prayerTimesResponse: PrayerTimesResponse;
+  previous?: PrayerTimesResponse;
   locationLabel?: string;
   language: 'bn' | 'en';
-  prayerTimePreferences: PrayerTimePreferences;
 }
 
 const PRAYER_ORDER = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'] as const;
@@ -53,9 +55,8 @@ const pad2 = (value: number, lang: 'bn' | 'en') => {
 };
 
 // ─── Premium light-tone gradient — Apple-inspired muted palette ───
-function getTimeOfDayGradient(isTomorrow: boolean): string {
+function getTimeOfDayGradient(isTomorrow: boolean, h: number): string {
   if (isTomorrow) return 'linear-gradient(135deg, #1e3830 0%, #2a4d3e 50%, #3a5d4a 100%)';
-  const h = new Date().getHours();
   if (h >= 5 && h < 8)  return 'linear-gradient(135deg, #4a7a60 0%, #689a78 40%, #88ba8e 100%)';
   if (h >= 8 && h < 12) return 'linear-gradient(135deg, #3a6a50 0%, #4a8a62 40%, #6aaa78 100%)';
   if (h >= 12 && h < 16) return 'linear-gradient(135deg, #2a5a40 0%, #3a7a52 45%, #5a9a68 100%)';
@@ -63,13 +64,12 @@ function getTimeOfDayGradient(isTomorrow: boolean): string {
   return 'linear-gradient(135deg, #1e3830 0%, #2a4d3e 40%, #3a5d4a 100%)';
 }
 
-function getGradientLabel(lang: 'bn' | 'en'): string {
-  const h = new Date().getHours();
+function getGradientLabel(lang: 'bn' | 'en', h: number): string {
   if (h >= 5 && h < 8)  return lang === 'bn' ? '🌅 সকাল' : '🌅 Morning';
   if (h >= 8 && h < 12) return lang === 'bn' ? '☀️ পূর্বাহ্ন' : '☀️ Morning';
   if (h >= 12 && h < 16) return lang === 'bn' ? '🌤️ দুপুর' : '🌤️ Noon';
   if (h >= 16 && h < 19) return lang === 'bn' ? '🌇 সন্ধ্যা' : '🌇 Evening';
-  return '🌙 রাত';
+  return lang === 'bn' ? 'রাত' : 'Night';
 }
 
 // ─── Premium Timer Digit (Apple-style glass) ───
@@ -98,9 +98,7 @@ function TimerDigit({ value, label }: { value: string; label: string }) {
 // ─── Timer Card (Right side) ───
 function TimerCard({
   caption,
-  hours,
-  minutes,
-  seconds,
+  target,
   lang,
   helperText,
   isUrgent,
@@ -109,9 +107,7 @@ function TimerCard({
   completedText,
 }: {
   caption: string;
-  hours: string;
-  minutes: string;
-  seconds: string;
+  target: number | null;
   lang: 'bn' | 'en';
   helperText?: string;
   isUrgent?: boolean;
@@ -119,6 +115,9 @@ function TimerCard({
   isCompleted?: boolean;
   completedText?: string;
 }) {
+  const now = usePrayerClock(1000);
+  const remaining = target === null ? 0 : Math.max(0, Math.floor((target - +now) / 1000));
+  const hours = pad2(Math.floor(remaining / 3600), lang), minutes = pad2(Math.floor(remaining / 60) % 60, lang), seconds = pad2(remaining % 60, lang);
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.9, x: 20 }}
@@ -187,108 +186,30 @@ function TimerCard({
 }
 
 // ─── Main Component ───
-export default function CurrentPrayerCard({ prayerTimes, prayerTimesResponse, locationLabel, language, prayerTimePreferences }: Props) {
-  const [now, setNow] = useState(new Date());
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const activeWindow = useMemo(
-    () => getCurrentOrNextPrayer(prayerTimesResponse, now),
-    [now, prayerTimesResponse]
-  );
+export default function CurrentPrayerCard({ prayerTimes, prayerTimesResponse, previous, locationLabel, language }: Props) {
+  const now = usePrayerClock();
+  const preferences = usePrefsStore(s => s.prayerTimePreferences);
   const windows = useMemo(
     () => buildPrayerWindows(prayerTimesResponse, now),
     [now, prayerTimesResponse]
   );
+  const priorWindow = buildPrayerWindows(previous, now).find(w => w.isCurrent);
+  const activeWindow = priorWindow ?? windows.find(w => w.isCurrent) ?? windows.find(w => w.isNext);
 
   const activeName = activeWindow ? CANONICAL_TO_LEGACY[activeWindow.prayer] : 'Fajr';
-  const activeEntry = prayerTimes[activeName];
+  const prior = previous && priorWindow && computePrayerTimeConfig(previous, priorWindow.prayer, preferences[priorWindow.prayer]);
+  const activeEntry = prior && priorWindow ? { adhan: prior.azanTime, jamaat: prior.jamatTime, azanAt: prior.azanAt, jamatAt: prior.jamatAt, endTime: priorWindow.endTime } : prayerTimes[activeName];
   const activeIdx = Math.max(0, PRAYER_ORDER.indexOf(activeName));
-  const isTomorrow = Boolean(activeWindow?.prayer === 'fajr' && activeWindow.start.toDateString() !== now.toDateString());
-
-  const activeCanonical = LEGACY_TO_CANONICAL[activeName as keyof typeof LEGACY_TO_CANONICAL];
-  const prayerConfig = useMemo(() => {
-    if (!prayerTimesResponse) return null;
-    const rawTime = prayerTimesResponse.rawTimings[activeName as keyof typeof prayerTimesResponse.rawTimings];
-    if (!rawTime) return null;
-    return computePrayerTimeConfig(rawTime, prayerTimePreferences[activeCanonical as ConfigurablePrayerName]);
-  }, [prayerTimesResponse, prayerTimePreferences, activeCanonical, activeName]);
-
-  const azanDate = useMemo(() => {
-    if (!prayerConfig || !prayerTimesResponse || !activeWindow) return null;
-    const tz = prayerTimesResponse.timezone;
-    const azanDt = buildPrayerDate(prayerConfig.azanTime, activeWindow.start, tz);
-    if (azanDt.getTime() < activeWindow.start.getTime() - 3600000) {
-      const retry = buildPrayerDate(prayerConfig.azanTime, now, tz);
-      if (retry.getTime() > now.getTime() - 86400000) return retry;
-    }
-    return azanDt;
-  }, [prayerConfig, prayerTimesResponse, activeWindow, now]);
-
-  const jamatDate = useMemo(() => {
-    if (!prayerConfig || !prayerTimesResponse || !activeWindow) return null;
-    const tz = prayerTimesResponse.timezone;
-    const jamatDt = buildPrayerDate(prayerConfig.jamatTime, activeWindow.start, tz);
-    if (jamatDt.getTime() < activeWindow.start.getTime() - 3600000) {
-      const retry = buildPrayerDate(prayerConfig.jamatTime, now, tz);
-      if (retry.getTime() > now.getTime() - 86400000) return retry;
-    }
-    return jamatDt;
-  }, [prayerConfig, prayerTimesResponse, activeWindow, now]);
+  const isTomorrow = Boolean(activeWindow?.prayer === 'fajr' && zonedDateKey(activeWindow.start, prayerTimesResponse.timezone) > zonedDateKey(now, prayerTimesResponse.timezone));
 
   const nowMs = now.getTime();
-
-  // ─── 3-stage flow ───
-  // Stage 1: Countdown to Azan
-  // Stage 2: Countdown to Jamat (Azan passed)
-  // Stage 3: Countdown to End (Jamat passed)
-  // Stage 4: This prayer fully passed → wait for next
-  const azanPassed = azanDate ? azanDate.getTime() <= nowMs : false;
-  const jamatPassed = jamatDate ? jamatDate.getTime() <= nowMs : false;
-  const prayerEnded = activeWindow?.status === 'ended';
-
-  const currentStage: 'azan' | 'jamat' | 'end' | 'next' = 
-    prayerEnded ? 'next' :
-    !azanPassed ? 'azan' :
-    azanPassed && !jamatPassed ? 'jamat' :
-    'end';
-
-  const isPrayerActive = currentStage !== 'next';
-
-  // Countdown seconds for each stage
-  const azanCountdownSec = azanDate ? Math.max(0, Math.floor((azanDate.getTime() - nowMs) / 1000)) : 0;
-  const azanH = Math.floor(azanCountdownSec / 3600);
-  const azanM = Math.floor((azanCountdownSec % 3600) / 60);
-  const azanS = azanCountdownSec % 60;
-
-  const jamatCountdownSec = jamatDate ? Math.max(0, Math.floor((jamatDate.getTime() - nowMs) / 1000)) : 0;
-  const jamatH = Math.floor(jamatCountdownSec / 3600);
-  const jamatM = Math.floor((jamatCountdownSec % 3600) / 60);
-  const jamatS = jamatCountdownSec % 60;
-
-  // For end stage: countdown uses the active window's remaining seconds
+  const currentStage = !activeWindow ? 'next' : activeWindow.isNext ? 'start' : (activeEntry.azanAt ?? 0) > nowMs ? 'azan'
+    : (activeEntry.jamatAt ?? 0) > nowMs ? 'jamat' : 'end';
+  const isPrayerActive = Boolean(activeWindow);
+  const target = currentStage === 'start' ? activeWindow!.start.getTime() : currentStage === 'azan' ? activeEntry.azanAt
+    : currentStage === 'jamat' ? activeEntry.jamatAt : activeWindow?.end.getTime() ?? null;
+  const jamatCountdownSec = Math.max(0, Math.floor(((activeEntry.jamatAt ?? nowMs) - nowMs) / 1000));
   const endCountdownSec = activeWindow?.remainingSeconds ?? 0;
-  const endH = Math.floor(endCountdownSec / 3600);
-  const endM = Math.floor((endCountdownSec % 3600) / 60);
-  const endS = endCountdownSec % 60;
-
-  // ─── Determine timer values based on current stage ───
-  const timerDisplay = useMemo(() => {
-    if (currentStage === 'azan') {
-      return { hours: pad2(azanH, language), minutes: pad2(azanM, language), seconds: pad2(azanS, language), sec: azanCountdownSec };
-    }
-    if (currentStage === 'jamat') {
-      return { hours: pad2(jamatH, language), minutes: pad2(jamatM, language), seconds: pad2(jamatS, language), sec: jamatCountdownSec };
-    }
-    if (currentStage === 'end') {
-      return { hours: pad2(endH, language), minutes: pad2(endM, language), seconds: pad2(endS, language), sec: endCountdownSec };
-    }
-    // 'next' stage — show 00:00:00
-    return { hours: pad2(0, language), minutes: pad2(0, language), seconds: pad2(0, language), sec: 0 };
-  }, [currentStage, azanH, azanM, azanS, jamatH, jamatM, jamatS, endH, endM, endS, azanCountdownSec, jamatCountdownSec, endCountdownSec, language]);
 
   const dateLabel = useMemo(() => {
     return new Intl.DateTimeFormat(language === 'bn' ? 'bn-BD' : 'en-US', {
@@ -297,17 +218,18 @@ export default function CurrentPrayerCard({ prayerTimes, prayerTimesResponse, lo
     }).format(now);
   }, [now, prayerTimesResponse.timezone, language]);
 
-  const endSuffix = activeWindow?.endsTomorrow ? (language === 'bn' ? ' (কাল)' : '') : '';
+  const endSuffix = activeWindow && zonedDateKey(activeWindow.end, prayerTimesResponse.timezone) > zonedDateKey(now, prayerTimesResponse.timezone) ? (language === 'bn' ? ' (কাল)' : ' (tomorrow)') : '';
   const prayerLabel = PRAYER_NAME_LABELS[activeName]?.[language] ?? activeName;
 
-  const heroGradient = useMemo(() => getTimeOfDayGradient(isTomorrow), [isTomorrow]);
-  const timeLabel = useMemo(() => getGradientLabel(language), [language]);
+  const hour = Number(zoneFormats(prayerTimesResponse.timezone).clock.format(now).slice(0, 2));
+  const heroGradient = getTimeOfDayGradient(isTomorrow, hour);
+  const timeLabel = getGradientLabel(language, hour);
 
   // ─── Caption logic ───
-  const caption = currentStage === 'azan'
+  const caption = currentStage === 'start' ? (language === 'bn' ? 'ওয়াক্ত শুরু হতে' : 'Prayer starts in') : currentStage === 'azan'
     ? (language === 'bn' ? 'আজান বাকি' : 'Azan in')
     : currentStage === 'jamat'
-      ? (language === 'bn' ? 'জামাত শেষ হতে' : 'Jamat ends in')
+      ? (language === 'bn' ? 'জামাত শুরু হতে' : 'Jamat starts in')
       : currentStage === 'end'
         ? (language === 'bn' ? 'ওয়াক্ত শেষ হতে' : 'Waqt ends in')
         : (language === 'bn' ? 'সমাপ্ত' : 'Completed');
@@ -333,7 +255,8 @@ export default function CurrentPrayerCard({ prayerTimes, prayerTimesResponse, lo
     return language === 'bn' ? 'পরবর্তী ওয়াক্তের অপেক্ষায়...' : 'Waiting for next prayer...';
   }, [currentStage, jamatCountdownSec, endCountdownSec, language]);
 
-  const isUrgent = timerDisplay.sec > 0 && timerDisplay.sec <= 600;
+  const isUrgent = target !== null && target > nowMs && target - nowMs <= 600_000;
+  if (!activeWindow) return <p className="rounded-2xl p-4 nz-card">{language === 'bn' ? 'এই ওয়াক্তের সীমা নির্ধারণ করা যায়নি।' : 'This prayer window is unavailable.'}</p>;
 
   // ─── Format location ───
   const displayLocation = locationLabel || (language === 'bn' ? 'লোকেশন সিঙ্ক হচ্ছে' : 'Location syncing');
@@ -379,7 +302,7 @@ export default function CurrentPrayerCard({ prayerTimes, prayerTimesResponse, lo
                 ? (language === 'bn' ? 'সমাপ্ত' : 'Completed')
                 : isTomorrow
                   ? (language === 'bn' ? 'কাল ফজর' : 'Tomorrow Fajr')
-                  : (language === 'bn' ? 'বর্তমান ওয়াক্ত' : 'Current prayer')}
+                   : activeWindow.isNext ? (language === 'bn' ? 'পরের ওয়াক্ত' : 'Next prayer') : (language === 'bn' ? 'বর্তমান ওয়াক্ত' : 'Current prayer')}
             </motion.div>
 
             {/* Prayer name */}
@@ -430,9 +353,7 @@ export default function CurrentPrayerCard({ prayerTimes, prayerTimesResponse, lo
           <div className="flex-shrink-0 flex items-center justify-center">
             <TimerCard
               caption={caption}
-              hours={timerDisplay.hours}
-              minutes={timerDisplay.minutes}
-              seconds={timerDisplay.seconds}
+              target={target}
               lang={language}
               helperText={helperText}
               isUrgent={isUrgent}
@@ -452,13 +373,10 @@ export default function CurrentPrayerCard({ prayerTimes, prayerTimesResponse, lo
         >
           {PRAYER_ORDER.map((name, index) => {
             const window = windows.find((w) => w.prayer === LEGACY_TO_CANONICAL[name]);
-            const isTarget = index === activeIdx;
+            const isTarget = !priorWindow && index === activeIdx;
             const isEnded = window?.status === 'ended';
             const label = PRAYER_NAME_LABELS[name]?.[language] ?? name;
-            const rawTime = prayerTimesResponse?.rawTimings[name as keyof typeof prayerTimesResponse.rawTimings] ?? '00:00';
-            const conf = computePrayerTimeConfig(
-              rawTime, prayerTimePreferences[LEGACY_TO_CANONICAL[name] as ConfigurablePrayerName]
-            );
+            const entry = prayerTimes[name];
 
             return (
               <motion.div
@@ -484,7 +402,7 @@ export default function CurrentPrayerCard({ prayerTimes, prayerTimesResponse, lo
                     {language === 'bn' ? 'আ.' : 'Az'}
                   </span>
                   <span className="text-[11px] font-bold tabular-nums text-white/85 tracking-tight">
-                    {formatPrayerTime12h(conf.azanTime, { banglaDigits: false, padHour: true })}
+                    {formatPrayerTime12h(entry.adhan, { banglaDigits: language === 'bn', padHour: true })}
                   </span>
                 </div>
 
@@ -493,7 +411,7 @@ export default function CurrentPrayerCard({ prayerTimes, prayerTimesResponse, lo
                     {language === 'bn' ? 'জা.' : 'Jm'}
                   </span>
                   <span className="text-[11px] font-bold tabular-nums text-amber-200/90 tracking-tight">
-                    {formatPrayerTime12h(conf.jamatTime, { banglaDigits: false, padHour: true })}
+                    {formatPrayerTime12h(entry.jamaat, { banglaDigits: language === 'bn', padHour: true })}
                   </span>
                 </div>
               </motion.div>
@@ -513,7 +431,7 @@ export default function CurrentPrayerCard({ prayerTimes, prayerTimesResponse, lo
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
             <div className="flex items-center gap-1.5 text-white/50">
               <MapPin size={11} className="flex-shrink-0 text-white/40" />
-              <span className="text-[11px] font-medium leading-relaxed text-white/65">{displayLocation}</span>
+              <span className="text-[11px] font-medium leading-relaxed text-white/65">{displayLocation} · {prayerTimesResponse.timezone}</span>
             </div>
             <div className="flex items-center gap-1.5 text-white/40">
               <span className="text-[11px] font-medium tabular-nums text-white/60">{dateLabel}</span>

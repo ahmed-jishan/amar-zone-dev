@@ -3,7 +3,8 @@
 import { useState, useRef, useCallback } from 'react'
 import { CATEGORY_META } from '../constants'
 import { formatCurrency, toLocalDateISO, todayISO } from '../utils'
-import type { Transaction } from '@/lib/types'
+import type { MoneySortMode, Transaction } from '@/lib/types'
+import { transactionPage, TRANSACTION_PAGE_SIZE } from '../transactionList'
 import { useMoneyHaptics } from '../hooks/useMoneyHaptics'
 
 function transactionGroup(date: string) {
@@ -64,7 +65,7 @@ function SwipeableRow({
         onTouchEnd={handleTouchEnd}
       >
         <div className="flex items-center gap-3 p-3 rounded-[var(--mon-radius-lg)] transition-all duration-200 hover:border-[var(--mon-border-hover)] group"
-          style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)', animation: `mon-slide-up 350ms ease-out ${index * 40}ms both` }}
+          style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)', animation: `mon-slide-up 350ms ease-out ${Math.min(index, 4) * 20}ms both` }}
           onClick={() => onEdit(txn)}
         >
           <div className="w-10 h-10 rounded-xl flex items-center justify-center text-lg flex-shrink-0" style={{ background: m.bg }}>{m.icon}</div>
@@ -89,45 +90,42 @@ function SwipeableRow({
   )
 }
 
-export default function TransactionsTab({ t, monthTxns, searchQuery, filterType, currency_symbol, language, onSearch, onFilter, onDelete, onEdit }: any) {
-  const groupedTxns = monthTxns.reduce((groups: Record<string, Transaction[]>, txn: Transaction) => {
-    const label = transactionGroup(txn.date)
-    groups[label] = groups[label] || []
-    groups[label].push(txn)
-    return groups
-  }, {})
+export default function TransactionsTab({ t, transactions, sort, hasDateFilter, currency_symbol, walletCurrencies, language, onDelete, onBulkDelete, onEdit }: {
+  t: Record<string, string>; transactions: Transaction[]; sort: MoneySortMode; hasDateFilter: boolean; currency_symbol: string; language: string;
+  walletCurrencies?: ReadonlyMap<string, string>;
+  onDelete: (id: string) => void; onBulkDelete: (ids: string[]) => boolean; onEdit: (txn: Transaction) => void
+}) {
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<string[]>([])
+  const [page, setPage] = useState(0)
+  const { current, start, visible } = transactionPage(transactions, page)
+  const selectedVisible = visible.filter(txn => selected.includes(txn.id)).map(txn => txn.id)
+  const symbolFor = (txn: Transaction) => walletCurrencies ? `${walletCurrencies.get(txn.walletId ?? '') ?? 'Currency unknown:'} ` : currency_symbol
+  const groupedTxns = new Map<string, Transaction[]>()
+  for (const txn of visible) {
+    const label = sort === 'date' ? transactionGroup(txn.date?.slice(0, 10) || 'Undated') : ''
+    const group = groupedTxns.get(label) ?? []
+    group.push(txn)
+    groupedTxns.set(label, group)
+  }
 
   return (
     <div className="space-y-4 animate-[mon-slide-up_400ms_ease-out]">
-      <div className="flex items-center gap-2">
-        <div className="flex-1 relative">
-          <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: 'var(--mon-text-3)' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-          <input type="text" value={searchQuery} onChange={(e) => onSearch(e.target.value)} placeholder={t.search}
-            className="w-full pl-9 pr-4 py-2.5 rounded-[var(--mon-radius-xl)] text-[14px] outline-none transition-all"
-            style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)' }}
-          />
-        </div>
+      <div className="flex items-center gap-3 text-xs">
+        <button type="button" className="mon-btn mon-btn-ghost" onClick={() => { setSelecting(!selecting); setSelected([]) }}>{selecting ? t.cancel : 'Select transactions'}</button>
+        {selecting && <button type="button" className="mon-btn text-[var(--mon-expense)]" disabled={!selectedVisible.length} onClick={() => {
+          if (onBulkDelete(selectedVisible)) { setSelecting(false); setSelected([]) }
+        }}>Delete selected ({selectedVisible.length})</button>}
       </div>
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        {(['all', 'income', 'expense'] as const).map((ft) => (
-          <button key={ft} onClick={() => onFilter(ft)}
-            className={`px-3 py-1.5 rounded-full text-[12px] font-semibold whitespace-nowrap transition-all ${filterType === ft ? 'text-white shadow-sm' : 'border hover:border-[var(--mon-border-hover)]'}`}
-            style={filterType === ft
-              ? { background: ft === 'income' ? 'var(--mon-income)' : ft === 'expense' ? 'var(--mon-expense)' : 'var(--mon-gold)' }
-              : { background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-2)' }
-            }
-          >
-            {(t as any)[ft === 'all' ? 'all' : ft + '_type'] || ft}
-          </button>
-        ))}
-      </div>
-      <p className="text-[12px]" style={{ color: 'var(--mon-text-3)' }}>
-        Showing {monthTxns.length} {filterType === 'all' ? 'transactions' : filterType} this month.
+      <p aria-live="polite" className="text-[12px]" style={{ color: 'var(--mon-text-3)' }}>
+        Showing {visible.length ? start + 1 : 0} to {start + visible.length} of {transactions.length} transactions {hasDateFilter ? 'in the selected dates' : 'across all dates'}.
       </p>
+      {transactions.length > TRANSACTION_PAGE_SIZE && <nav aria-label="Transaction pages" className="flex gap-2 text-sm">
+        <button className="mon-btn mon-btn-ghost" type="button" disabled={current === 0} onClick={() => { setPage(current - 1); setSelected([]) }}>Previous page</button>
+        <button className="mon-btn mon-btn-ghost" type="button" disabled={start + visible.length >= transactions.length} onClick={() => { setPage(current + 1); setSelected([]) }}>Show next {Math.min(TRANSACTION_PAGE_SIZE, transactions.length - start - visible.length) || 'page'}</button>
+      </nav>}
 
-      {monthTxns.length === 0 ? (
+      {transactions.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-14 text-center">
           <div className="w-16 h-16 rounded-[var(--mon-radius-xl)] flex items-center justify-center text-2xl mb-4 animate-[mon-float_4s_ease-in-out_infinite]"
             style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)' }}>$</div>
@@ -136,15 +134,18 @@ export default function TransactionsTab({ t, monthTxns, searchQuery, filterType,
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          {(Object.entries(groupedTxns) as Array<[string, Transaction[]]>).map(([group, txns]) => (
+          {Array.from(groupedTxns).map(([group, txns]) => (
             <section key={group} className="space-y-2">
-              <p className="px-1 text-[11px] font-bold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>{group}</p>
+              {group && <p className="px-1 text-[11px] font-bold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>{group}</p>}
               {txns.map((txn: Transaction, i: number) => (
-                <SwipeableRow
+                selecting ? <label key={txn.id} className="flex items-center gap-3 rounded-lg bg-[var(--mon-surface-1)] p-3 text-sm">
+                  <input type="checkbox" checked={selected.includes(txn.id)} onChange={e => setSelected(e.target.checked ? [...selected, txn.id] : selected.filter(id => id !== txn.id))} />
+                  <span>{txn.note || txn.category}: {formatCurrency(txn.amount, symbolFor(txn))}</span>
+                </label> : <SwipeableRow
                   key={txn.id}
                   txn={txn}
                   index={i}
-                  currency_symbol={currency_symbol}
+                  currency_symbol={symbolFor(txn)}
                   language={language}
                   onDelete={onDelete}
                   onEdit={onEdit}

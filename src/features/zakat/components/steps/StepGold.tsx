@@ -2,14 +2,13 @@
 
 import { useZakatStore } from '../../store/zakatStore'
 import CurrencyInput from '../ui/CurrencyInput'
-import { formatBDT, calculateGoldValue, unitSuffix, type WeightUnit } from '../../types'
+import { formatBDT, toGrams, unitSuffix, type WeightUnit } from '../../types'
 
 const PURITIES = [18, 21, 22, 24]
 const UNITS: WeightUnit[] = ['gram', 'vori', 'tola']
 
 export default function StepGold() {
   const { inputs, results, setGoldWeight, setGoldPurity, setGoldUnit } = useZakatStore()
-  const value = calculateGoldValue(inputs.goldWeight, inputs.goldPurity, inputs.manualGoldPrice, inputs.goldUnit)
   const suffix = unitSuffix(inputs.goldUnit)
 
   return (
@@ -55,22 +54,19 @@ export default function StepGold() {
         label={`Weight (${suffix})`}
         value={inputs.goldWeight}
         onChange={setGoldWeight}
-        step={1}
+        step={0.1}
         suffix={suffix}
         prefix=""
       />
 
       <div className="zk-subtotal">
         <span>Gold Value</span>
-        <span className="zk-subtotal-value">{formatBDT(value)}</span>
+        <span className="zk-subtotal-value">{inputs.goldWeight && !results.goldPricePerGram ? 'Rate needed' : formatBDT(results.goldValue)}</span>
       </div>
 
       {inputs.goldWeight > 0 && (
         <div className="zk-conversion-note">
-          1 {inputs.goldUnit === 'vori' ? 'Vori' : inputs.goldUnit === 'tola' ? 'Tola' : 'Gram'} = 11.664g
-          {inputs.goldUnit !== 'gram' && (
-            <> · {(inputs.goldWeight * 11.664).toFixed(2)}g total</>
-          )}
+          {toGrams(inputs.goldWeight, inputs.goldUnit).toLocaleString('en-BD', { maximumFractionDigits: 4 })} g total · {inputs.goldPurity}K
         </div>
       )}
     </div>

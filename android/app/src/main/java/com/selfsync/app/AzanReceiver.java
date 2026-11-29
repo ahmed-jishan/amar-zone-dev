@@ -7,51 +7,56 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
-import android.media.MediaPlayer;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
+import android.util.Log;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import org.json.JSONObject;
 
 public class AzanReceiver extends BroadcastReceiver {
-    private static final String CHANNEL_ID = "selfsync_azan";
+    private static String channel(String kind) { return "selfsync_prayer_" + kind; }
+
+    private static Uri sound(Context context, String kind) {
+        return "azan".equals(kind) ? Uri.parse("android.resource://" + context.getPackageName() + "/raw/azan1") : Settings.System.DEFAULT_NOTIFICATION_URI;
+    }
+
+    static boolean channelEnabled(Context context, String kind) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return false;
+        String id = channel(kind);
+        NotificationChannel existing = manager.getNotificationChannel(id);
+        if (existing == null) {
+            NotificationChannel created = new NotificationChannel(id, "azan".equals(kind) ? "Prayer Azan" : "Pre-prayer reminders", NotificationManager.IMPORTANCE_HIGH);
+            created.setSound(sound(context, kind), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
+            manager.createNotificationChannel(created);
+            existing = manager.getNotificationChannel(id);
+        }
+        return existing != null && existing.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        String label = intent != null ? intent.getStringExtra("azan_label") : null;
-        if (label == null || label.isEmpty()) label = "Prayer time";
-
-        NotificationManager notifications = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (notifications != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Prayer alarms", NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("Scheduled prayer-time alerts");
-            channel.enableVibration(true);
-            notifications.createNotificationChannel(channel);
-        }
-
-        Intent openApp = new Intent(context, MainActivity.class);
-        openApp.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent openPending = PendingIntent.getActivity(context, 1001, openApp, flags);
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(context.getApplicationInfo().icon)
-            .setContentTitle(label)
-            .setContentText("It is time for prayer")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setAutoCancel(true)
-            .setContentIntent(openPending);
-
-        if (notifications != null) notifications.notify((int) (System.currentTimeMillis() % 100000), builder.build());
-
+        if (intent == null) return;
         try {
-            final MediaPlayer player = MediaPlayer.create(context, R.raw.azan1);
-            if (player != null) {
-                player.setOnCompletionListener(MediaPlayer::release);
-                player.setOnErrorListener((mp, what, extra) -> { mp.release(); return true; });
-                player.start();
-            }
-        } catch (Exception ignored) {
-        }
+            String id = intent.getStringExtra("azan_id");
+            JSONObject item = AzanNativePlugin.consume(context, id, intent.getLongExtra("azan_time", 0));
+            if (item == null || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return;
+            String kind = item.getString("kind");
+            if (!channelEnabled(context, kind)) return;
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent open = PendingIntent.getActivity(context, 1001, new Intent(context, MainActivity.class)
+                    .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP), flags);
+            // The OS channel owns the sound. No parallel MediaPlayer that ignores mute or DND.
+            NotificationCompat.Builder note = new NotificationCompat.Builder(context, channel(kind))
+                    .setSmallIcon(context.getApplicationInfo().icon).setContentIntent(open).setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                    .setSound(sound(context, kind)).setContentTitle(item.getString("label"))
+                    .setContentText("azan".equals(kind) ? "Azan time" : "Prayer starts at " + item.getString("timeString"));
+            NotificationManagerCompat.from(context).notify(id, 1, note.build());
+        } catch (Exception error) { Log.w("PrayerAlarms", "Prayer notification was not delivered", error); }
     }
 }

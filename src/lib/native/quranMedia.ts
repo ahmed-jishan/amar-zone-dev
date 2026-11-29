@@ -3,11 +3,11 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 type QuranMediaNotificationPlugin = {
-  update(options: { title: string; subtitle?: string; ayahLine?: string; playing: boolean }): Promise<void>;
+  update(options: { playbackId: string; title: string; subtitle?: string; ayahLine?: string; playing: boolean }): Promise<void>;
   hide(): Promise<void>;
   addListener(
     eventName: 'quranMediaAction',
-    listenerFunc: (event: { action: 'playPause' | 'stop' | 'next' | 'previous'; playing?: boolean }) => void
+    listenerFunc: (event: { playbackId: string; action: 'playPause' | 'stop' | 'next' | 'previous'; playing?: boolean }) => void
   ): Promise<PluginListenerHandle>;
 };
 
@@ -17,7 +17,7 @@ export function isNativeQuranMediaSupported() {
   return typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 }
 
-export async function updateQuranMediaNotification(options: { title: string; subtitle?: string; ayahLine?: string; playing: boolean }) {
+export async function updateQuranMediaNotification(options: Parameters<QuranMediaNotificationPlugin['update']>[0]) {
   if (!isNativeQuranMediaSupported()) return;
   await QuranMediaNotification.update(options);
 }
@@ -28,7 +28,7 @@ export async function hideQuranMediaNotification() {
 }
 
 export async function addQuranMediaActionListener(
-  listener: (event: { action: 'playPause' | 'stop' | 'next' | 'previous'; playing?: boolean }) => void
+  listener: Parameters<QuranMediaNotificationPlugin['addListener']>[1]
 ) {
   if (!isNativeQuranMediaSupported()) return undefined;
   return QuranMediaNotification.addListener('quranMediaAction', listener);

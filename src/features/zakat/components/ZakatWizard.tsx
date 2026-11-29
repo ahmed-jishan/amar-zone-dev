@@ -1,6 +1,5 @@
 'use client'
 
-import { useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useZakatStore } from '../store/zakatStore'
@@ -29,12 +28,8 @@ const STEPS = [
 ]
 
 export default function ZakatWizard() {
-  const { currentStep, goNext, goBack, recalculate } = useZakatStore()
+  const { currentStep, goNext, goBack, storageError, results } = useZakatStore()
   useMarketPrice()
-
-  useEffect(() => {
-    recalculate()
-  }, [recalculate])
 
   const StepComponent = STEPS[currentStep].component
   const isFirst = currentStep === 0
@@ -42,6 +37,7 @@ export default function ZakatWizard() {
 
   return (
     <div className="zk-root">
+      {storageError && <p role="alert">{storageError}</p>}
       {/* Step Progress Dots */}
       <div className="zk-progress-row">
         {STEPS.map((s, i) => (
@@ -85,7 +81,7 @@ export default function ZakatWizard() {
 
         {isLast ? (
           <div className="flex items-center gap-2">
-            <span className="text-[10px] text-[var(--zk-green)] font-medium">Complete ✓</span>
+            <span className="text-xs text-[var(--zk-muted)]">{results.canEstimate ? 'Estimate complete' : 'Rates needed'}</span>
             <button
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               className="zk-nav-btn zk-nav-top"

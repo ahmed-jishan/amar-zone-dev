@@ -3,15 +3,17 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { formatCurrency } from '../utils'
+import { parseMoneyInput, type MoneyResult } from '../ledger'
 
 interface ContributeModalProps {
   open: boolean
   onClose: () => void
-  onSubmit: (amount: number) => void
+  onSubmit: (amount: number) => MoneyResult
+  currencySymbol: string
   goalName?: string
 }
 
-export default function ContributeModal({ open, onClose, onSubmit, goalName }: ContributeModalProps) {
+export default function ContributeModal({ open, onClose, onSubmit, goalName, currencySymbol }: ContributeModalProps) {
   const [amount, setAmount] = useState('')
   const [error, setError] = useState('')
   const [mounted, setMounted] = useState(false)
@@ -27,14 +29,13 @@ export default function ContributeModal({ open, onClose, onSubmit, goalName }: C
   }, [open])
 
   const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value.replace(/[^\d.]/g, '')
-    setAmount(val)
+    setAmount(e.target.value)
     setError('')
   }
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault()
-    const num = parseFloat(amount)
+    const num = parseMoneyInput(amount)
     if (!amount || isNaN(num)) {
       setError('Please enter a valid amount')
       return
@@ -44,14 +45,14 @@ export default function ContributeModal({ open, onClose, onSubmit, goalName }: C
       return
     }
     setError('')
-    onSubmit(num)
+    const reason = onSubmit(num)
+    if (reason) return setError(reason)
     setAmount('')
     onClose()
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') onClose()
-    if (e.key === 'Enter') handleSubmit()
   }
 
   // Quick amount suggestions
@@ -109,12 +110,11 @@ export default function ContributeModal({ open, onClose, onSubmit, goalName }: C
             <div className="flex items-center justify-center gap-1.5">
               <input
                 ref={inputRef}
-                type="number"
+                type="text" inputMode="decimal"
                 value={amount}
                 onChange={handleInput}
                 onKeyDown={handleKeyDown}
                 placeholder="0"
-                step="any"
                 className="w-36 bg-transparent text-[36px] font-black text-center outline-none tabular-nums"
                 style={{ color: 'var(--mon-gold)', caretColor: 'var(--mon-gold)' }}
                 aria-label="Contribution amount"
@@ -149,7 +149,7 @@ export default function ContributeModal({ open, onClose, onSubmit, goalName }: C
           {/* Submit Button */}
           <button
             type="submit"
-            disabled={!amount || parseFloat(amount) <= 0 || !!error}
+            disabled={!amount}
             className="w-full py-3.5 rounded-[var(--mon-radius-xl)] text-[15px] font-bold text-white transition-all active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed"
             style={{
               background: 'linear-gradient(135deg, var(--mon-gold), var(--mon-gold-2))',
@@ -158,7 +158,7 @@ export default function ContributeModal({ open, onClose, onSubmit, goalName }: C
           >
             <span className="flex items-center justify-center gap-2">
               🎯 Contribute
-              {amount && parseFloat(amount) > 0 ? ` ${formatCurrency(parseFloat(amount), '৳')}` : ''}
+               {parseMoneyInput(amount) > 0 ? ` ${formatCurrency(parseMoneyInput(amount), currencySymbol)}` : ''}
             </span>
           </button>
         </form>

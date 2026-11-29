@@ -4,6 +4,7 @@ const TEXT_DECODER = new TextDecoder()
 const PBKDF2_ITERATIONS = 100000
 const SALT_BYTES = 16
 const IV_BYTES = 12
+const TRANSFER_ITERATIONS = 150000
 
 export type EncryptedData = {
   v: 1
@@ -16,41 +17,55 @@ export type EncryptedData = {
 }
 
 export async function encryptData(data: unknown, password: string): Promise<string> {
-  if (!password.trim()) throw new Error('Sync password is required')
-
-  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES))
-  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
-  const key = await deriveKey(password, salt)
-  const plaintext = TEXT_ENCODER.encode(JSON.stringify(data))
-  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: toArrayBuffer(iv) }, key, toArrayBuffer(plaintext))
-
-  const payload: EncryptedData = {
-    v: 1,
-    alg: 'AES-GCM',
-    kdf: 'PBKDF2-SHA256',
-    iterations: PBKDF2_ITERATIONS,
-    salt: toBase64(salt),
-    iv: toBase64(iv),
-    ciphertext: toBase64(new Uint8Array(encrypted)),
-  }
-
+  const payload: EncryptedData = { ...await seal(JSON.stringify(data), password, PBKDF2_ITERATIONS), kdf: 'PBKDF2-SHA256' }
   return toBase64(TEXT_ENCODER.encode(JSON.stringify(payload)))
 }
 
 export async function decryptData<T = unknown>(encryptedBase64: string, password: string): Promise<T> {
-  if (!password.trim()) throw new Error('Sync password is required')
-
   const envelope = JSON.parse(TEXT_DECODER.decode(fromBase64(encryptedBase64))) as EncryptedData
-  if (envelope.v !== 1 || envelope.alg !== 'AES-GCM' || envelope.kdf !== 'PBKDF2-SHA256') {
-    throw new Error('Unsupported encrypted backup format')
-  }
+  if (envelope?.kdf !== 'PBKDF2-SHA256') throw new Error('Unsupported encrypted backup format')
+  return JSON.parse(await unseal(envelope, password, false)) as T
+}
 
-  const salt = fromBase64(envelope.salt)
+// Keep the shipped QR/Fast wire format, including read-only support for old transfer keys.
+type TransferCiphertext = Omit<EncryptedData, 'kdf'> & { kdf: 'PBKDF2'; compressed?: boolean }
+
+export async function encryptTransferText(compressed: string, password: string) {
+  return JSON.stringify({ ...await seal(compressed, password, TRANSFER_ITERATIONS), kdf: 'PBKDF2', compressed: true })
+}
+
+export async function decryptTransferText(raw: string, password: string) {
+  const envelope = JSON.parse(raw) as TransferCiphertext
+  if (envelope?.kdf !== 'PBKDF2') throw new Error('Not an encrypted transfer.')
+  return { text: await unseal(envelope, password, true), compressed: envelope.compressed === true }
+}
+
+async function seal(text: string, password: string, iterations: number) {
+  if (!password.trim()) throw new Error('A password is required.')
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES))
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
+  const key = await deriveKey(password, salt, iterations)
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, TEXT_ENCODER.encode(text))
+  return { v: 1, alg: 'AES-GCM', iterations, salt: toBase64(salt), iv: toBase64(iv), ciphertext: toBase64(new Uint8Array(ciphertext)) } as const
+}
+
+async function unseal(envelope: EncryptedData | TransferCiphertext, password: string, allowLegacyKey: boolean) {
+  if (!password.trim() || envelope.v !== 1 || envelope.alg !== 'AES-GCM' || !Number.isSafeInteger(envelope.iterations) || envelope.iterations < 1 || envelope.iterations > 1000000) {
+    throw new Error('Invalid encrypted backup parameters.')
+  }
   const iv = fromBase64(envelope.iv)
-  const ciphertext = fromBase64(envelope.ciphertext)
+  const salt = fromBase64(envelope.salt)
+  if (iv.length !== IV_BYTES || salt.length !== SALT_BYTES) throw new Error('Invalid encrypted backup parameters.')
+  const params = { name: 'AES-GCM', iv: toArrayBuffer(iv) }
+  const ciphertext = toArrayBuffer(fromBase64(envelope.ciphertext))
   const key = await deriveKey(password, salt, envelope.iterations)
-  const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: toArrayBuffer(iv) }, key, toArrayBuffer(ciphertext))
-  return JSON.parse(TEXT_DECODER.decode(decrypted)) as T
+  try {
+    return TEXT_DECODER.decode(await crypto.subtle.decrypt(params, key, ciphertext))
+  } catch (error) {
+    if (!allowLegacyKey) throw error
+    const legacyKey = await crypto.subtle.importKey('raw', TEXT_ENCODER.encode(password.padEnd(16, ' ').slice(0, 16)), 'AES-GCM', false, ['decrypt'])
+    return TEXT_DECODER.decode(await crypto.subtle.decrypt(params, legacyKey, ciphertext))
+  }
 }
 
 async function deriveKey(password: string, salt: Uint8Array, iterations = PBKDF2_ITERATIONS): Promise<CryptoKey> {

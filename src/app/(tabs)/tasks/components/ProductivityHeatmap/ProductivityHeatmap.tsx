@@ -1,5 +1,7 @@
 'use client';
-import { todayISO, toLocalDateISO } from '@/lib/utils/helpers'
+import { offsetDay } from '@/lib/utils/helpers'
+import { useLocalDay } from '../../hooks/useLocalDay';
+import { taskActivity } from '../../utils/taskActivity';
 
 import { useMemo } from 'react';
 import { Task } from '../../types';
@@ -9,29 +11,14 @@ interface Props {
 }
 
 export default function ProductivityHeatmap({ tasks }: Props) {
-  const { weeks, maxCount } = useMemo(() => {
-    const today = new Date();
-    const data: Record<string, number> = {};
-
-    // Generate last 16 weeks of data
-    for (let i = 0; i < 112; i++) {
-      const d = new Date(today);
-      d.setDate(d.getDate() - i);
-      const iso = toLocalDateISO(d);
-      const count = tasks.filter((t) => t.completedDates.includes(iso)).length;
-      data[iso] = count;
-    }
-
-    // Group into weeks
-    const weeks: string[][] = [];
-    const dates = Object.keys(data).sort();
-    for (let i = 0; i < dates.length; i += 7) {
-      weeks.push(dates.slice(i, i + 7));
-    }
-
-    const maxCount = Math.max(...Object.values(data), 1);
-    return { weeks: weeks.slice(0, 16).reverse(), maxCount, data };
-  }, [tasks]);
+  const today = useLocalDay();
+  const { weeks, maxCount, data } = useMemo(() => {
+    const data = taskActivity(tasks).completed;
+    const weekday = (new Date(`${today}T12:00:00`).getDay() + 6) % 7;
+    const firstMonday = offsetDay(today, -15 * 7 - weekday);
+    const weeks = Array.from({ length: 16 }, (_, w) => Array.from({ length: 7 }, (_, d) => offsetDay(firstMonday, w * 7 + d)).filter((day) => day <= today));
+    return { weeks, maxCount: Math.max(...weeks.flat().map((day) => data[day] || 0), 1), data };
+  }, [tasks, today]);
 
   const getIntensity = (count: number) => {
     if (count === 0) return 'bg-[var(--az-surface-3)]';
@@ -48,7 +35,7 @@ export default function ProductivityHeatmap({ tasks }: Props) {
     weeks.forEach((week, wi) => {
       const firstDay = week[0];
       if (firstDay) {
-        const date = new Date(firstDay);
+        const date = new Date(`${firstDay}T12:00:00`);
         const month = date.toLocaleDateString('en-US', { month: 'short' });
         if (month !== lastMonth) {
           labels.push({ index: wi, label: month });
@@ -103,9 +90,9 @@ export default function ProductivityHeatmap({ tasks }: Props) {
         {weeks.map((week, wi) => (
           <div key={wi} className="flex flex-col gap-[3px]">
             {week.map((date) => {
-              const count = tasks.filter((t) => t.completedDates.includes(date)).length;
-              const d = new Date(date);
-              const isToday = date === todayISO();
+              const count = data[date] || 0;
+              const d = new Date(`${date}T12:00:00`);
+              const isToday = date === today;
               return (
                 <div
                   key={date}

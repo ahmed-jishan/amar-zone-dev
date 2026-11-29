@@ -1,5 +1,8 @@
 'use client';
-import { todayISO, toLocalDateISO } from '@/lib/utils/helpers'
+import { localDayKey, offsetDay } from '@/lib/utils/helpers'
+import { useLocalDay } from '../../hooks/useLocalDay';
+import { isOverdue, isToday } from '../../utils/taskFilters';
+import { periodActivity } from '../../utils/taskActivity';
 
 import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -16,8 +19,6 @@ interface Props {
   onCarryForward: (task: Task) => void;
   onArchive: (task: Task) => void;
 }
-
-const dayMs = 24 * 60 * 60 * 1000;
 
 const priorityScore: Record<Task['priority'], number> = {
   critical: 100,
@@ -42,20 +43,15 @@ export default function SmartPlanSection({
   onArchive,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const today = useLocalDay();
 
   const plan = useMemo(() => {
-    const today = todayISO();
     const suggestedEnergy = getSuggestedEnergy();
-    const now = new Date();
-    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-    const weekDates = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(weekStart.getTime() + i * dayMs);
-      return toLocalDateISO(d);
-    });
+    const weekStart = offsetDay(today, -6);
 
     const active = tasks.filter((t) => !t.completed && t.status !== 'archived');
-    const overdue = active.filter((t) => t.dueDate && t.dueDate < today);
-    const dueToday = active.filter((t) => t.status === 'today' || t.dueDate === today);
+    const overdue = active.filter((t) => isOverdue(t, today));
+    const dueToday = active.filter((t) => isToday(t, today));
 
     const recommended = [...active]
       .sort((a, b) => {
@@ -81,19 +77,16 @@ export default function SmartPlanSection({
       })
       .slice(0, 5);
 
-    const completedThisWeek = tasks.filter((t) =>
-      t.completedDates.some((d) => weekDates.includes(d))
-    );
-    const missed = active
-      .filter((t) => !t.completed && t.dueDate && t.dueDate < today)
+    const { completions: completedThisWeek, focusMinutes } = periodActivity(tasks, weekStart, today);
+    const missed = overdue
       .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''))
       .slice(0, 4);
     const staleInbox = active
       .filter((t) => !t.completed && t.status === 'inbox')
-      .filter((t) => new Date(t.createdAt).getTime() < now.getTime() - 7 * dayMs)
+      .filter((t) => localDayKey(t.createdAt) < offsetDay(today, -7))
       .slice(0, 3);
-    const focusMinutes = tasks.reduce((sum, t) => sum + (t.actualTime || 0), 0);
-    const totalMinutes = recommended.reduce((sum, t) => sum + (t.timeEstimate || 0), 0);
+    const totalMinutes = recommended.every((t) => t.timeEstimate && t.timeEstimate > 0)
+      ? recommended.reduce((sum, t) => sum + t.timeEstimate!, 0) : null;
 
     return {
       activeCount: active.length,
@@ -107,10 +100,10 @@ export default function SmartPlanSection({
       staleInbox,
       focusMinutes,
     };
-  }, [tasks]);
+  }, [tasks, today]);
 
   const primaryTask = plan.recommended[0];
-  const hasWeeklyContent = plan.completedThisWeek.length > 0 || plan.missed.length > 0 || plan.staleInbox.length > 0;
+  const hasWeeklyContent = plan.completedThisWeek > 0 || plan.missed.length > 0 || plan.staleInbox.length > 0 || plan.focusMinutes > 0;
   const hasContent = plan.activeCount > 0;
 
   if (!hasContent && !hasWeeklyContent) return null;
@@ -119,6 +112,7 @@ export default function SmartPlanSection({
     <section className="mb-4">
       {/* Summary pill (always visible) */}
       <motion.button
+        aria-expanded={expanded}
         onClick={() => setExpanded((e) => !e)}
         className="w-full flex items-center gap-3 px-4 py-3 rounded-[var(--az-radius-xl)] border border-[var(--az-accent-border)] bg-gradient-to-r from-[var(--az-surface-1)] to-[var(--az-accent-bg)] shadow-[var(--az-shadow-sm)] hover:shadow-[var(--az-shadow-md)] transition-all duration-300 cursor-pointer"
         whileTap={{ scale: 0.99 }}
@@ -157,7 +151,7 @@ export default function SmartPlanSection({
             </span>
           )}
           <span className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--az-surface-2)] text-[var(--az-text-3)] border border-[var(--az-border)]">
-            {plan.completedThisWeek.length} ✓ week
+            {plan.completedThisWeek} ✓ week
           </span>
         </div>
       </motion.button>
@@ -176,7 +170,7 @@ export default function SmartPlanSection({
               {/* Metrics bar */}
               <div className="grid grid-cols-3 gap-2">
                 <Metric label="Focus list" value={plan.recommended.length} tone="var(--az-accent)" />
-                <Metric label="Est. time" value={`${plan.totalMinutes}m`} tone="var(--az-warn)" />
+                <Metric label="Est. time" value={plan.totalMinutes === null ? 'Not set' : `${plan.totalMinutes}m`} tone="var(--az-warn)" />
                 <Metric label="Overdue" value={plan.overdueCount} tone={plan.overdueCount > 0 ? 'var(--az-danger)' : 'var(--az-success)'} />
               </div>
 
@@ -253,7 +247,7 @@ export default function SmartPlanSection({
                       >
                         <span className="h-1.5 w-1.5 rounded-full" style={{ background: PRIORITIES[task.priority].accentColor }} />
                         <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--az-text-2)]">{task.title}</span>
-                        <span className="text-[11px] text-[var(--az-text-4)]">{task.timeEstimate || 25}m</span>
+                        <span className="text-[11px] text-[var(--az-text-4)]">{task.timeEstimate ? `${task.timeEstimate}m` : 'No estimate'}</span>
                       </button>
                     ))}
                   </div>
@@ -302,7 +296,7 @@ export default function SmartPlanSection({
 
               {/* Weekly metrics row */}
               <div className="grid grid-cols-3 gap-2">
-                <Metric label="Week Completed" value={plan.completedThisWeek.length} tone="var(--az-success)" />
+                <Metric label="Week Completed" value={plan.completedThisWeek} tone="var(--az-success)" />
                 <Metric label="Tracked" value={`${plan.focusMinutes}m`} tone="var(--az-warn)" />
                 <Metric label="Overdue" value={plan.overdueCount} tone={plan.overdueCount > 0 ? 'var(--az-danger)' : 'var(--az-success)'} />
               </div>

@@ -3,9 +3,11 @@
 
 import { useMemo } from 'react';
 import { formatLocalDateKey } from '../../utils/dateHelpers';
-import type { DailyPrayerLog, PrayerName, PrayerStatus } from '../../types/prayer.types';
+import type { DailyPrayerLog } from '../../types/prayer.types';
+import { getCompletedPrayerCount, getPrayerStatusFromLog, TRACKED_PRAYERS } from '../../store/logsStore';
 
 interface MonthCalendarProps {
+  today: string;
   currentDate: Date;
   logs: Record<string, DailyPrayerLog>;
   onDayClick: (date: Date) => void;
@@ -13,18 +15,15 @@ interface MonthCalendarProps {
 
 type DayStatus = 'full' | 'partial' | 'mostlyMissed' | 'none';
 
-const prayerOrder: PrayerName[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
-const doneStatuses: PrayerStatus[] = ['onTime', 'late', 'jamaat'];
-
 const getDayStatus = (date: Date, logs: Record<string, DailyPrayerLog>): DayStatus => {
   const dateKey = formatLocalDateKey(date);
   const dayLog = logs[dateKey];
   if (!dayLog) return 'none';
 
-  const completedCount = prayerOrder.filter((prayer) => doneStatuses.includes(dayLog[prayer]?.status || 'pending')).length;
-  const missedCount = prayerOrder.filter((prayer) => dayLog[prayer]?.status === 'missed').length;
+  const completedCount = getCompletedPrayerCount(dayLog);
+  const missedCount = TRACKED_PRAYERS.filter(p => getPrayerStatusFromLog(dayLog, p) === 'missed').length;
 
-  if (completedCount === prayerOrder.length) return 'full';
+  if (completedCount === TRACKED_PRAYERS.length) return 'full';
   if (missedCount >= 3) return 'mostlyMissed';
   if (completedCount > 0) return 'partial';
   return 'none';
@@ -37,7 +36,7 @@ const statusConfig = {
   none: { dot: 'bg-slate-300', ring: 'ring-slate-200', text: 'text-slate-500' }
 };
 
-export default function MonthCalendar({ currentDate, logs, onDayClick }: MonthCalendarProps) {
+export default function MonthCalendar({ today, currentDate, logs, onDayClick }: MonthCalendarProps) {
   const calendarDays = useMemo<Array<{ date: Date | null; status: DayStatus }>>(() => {
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
@@ -90,7 +89,7 @@ export default function MonthCalendar({ currentDate, logs, onDayClick }: MonthCa
                 <div key={idx} className="aspect-square p-1 opacity-0" />
               );
             }
-            const isToday = day.date.toDateString() === new Date().toDateString();
+            const isToday = formatLocalDateKey(day.date) === today;
             const config = statusConfig[day.status];
             return (
               <button

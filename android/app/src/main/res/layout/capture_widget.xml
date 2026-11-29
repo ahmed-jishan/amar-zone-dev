@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical"
+    android:background="#182131" android:padding="8dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/app_name" android:textColor="#D9E6FF" android:textSize="14sp"
+        android:textStyle="bold" android:paddingStart="6dp" android:paddingEnd="6dp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:baselineAligned="false">
+        <Button android:id="@+id/capture_add_task" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:minHeight="48dp" android:textAllCaps="false"
+            android:text="@string/capture_add_task" />
+        <Button android:id="@+id/capture_add_expense" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:minHeight="48dp" android:textAllCaps="false"
+            android:text="@string/capture_add_expense" />
+    </LinearLayout>
+</LinearLayout>

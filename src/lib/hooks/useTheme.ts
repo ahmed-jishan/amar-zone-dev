@@ -1,18 +1,24 @@
-// lib/hooks/useTheme.ts
 import { useEffect } from 'react'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
 
 export function useTheme() {
-  const { theme, _hydrated } = useSettingsStore()
+  const theme = useSettingsStore((s) => s.theme)
+  const language = useSettingsStore((s) => s.language)
+  const hydrated = useSettingsStore((s) => s._hydrated)
 
   useEffect(() => {
-    // Only apply theme after store is hydrated
-    if (!_hydrated) return
-
+    if (!hydrated) return
     const root = document.documentElement
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-    const isDark = theme === 'dark' || (theme === 'system' && prefersDark)
-
-    root.classList.toggle('dark', isDark)
-  }, [theme, _hydrated])
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => {
+      const dark = theme === 'system' ? media.matches : theme !== 'light'
+      root.classList.toggle('dark', dark)
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0f0f13' : '#ffffff')
+    }
+    root.lang = language === 'en' ? 'en' : 'bn'
+    apply()
+    if (theme !== 'system') return
+    media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [theme, language, hydrated])
 }

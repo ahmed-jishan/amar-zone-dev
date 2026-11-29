@@ -40,6 +40,7 @@ export default function CommandPalette() {
   const setFocusedTask = useTaskStore((s) => s.setFocusedTask);
 
   const commands = useMemo<Command[]>(() => {
+    if (!open) return [];
     const base: Command[] = [
       {
         id: 'new-task',
@@ -55,7 +56,7 @@ export default function CommandPalette() {
       },
       {
         id: 'select-all',
-        label: 'Select all visible tasks',
+        label: 'Enter task selection mode',
         shortcut: 'A',
         icon: <SelectIcon />,
         action: () => {
@@ -77,11 +78,12 @@ export default function CommandPalette() {
       },
       {
         id: 'focus-mode',
-        label: focusedTask ? 'Stop focus mode' : 'Start focus mode',
+        label: focusedTask ? 'Stop focus mode' : 'Focus on next open task',
         shortcut: 'F',
         icon: <FocusIcon />,
         action: () => {
           if (focusedTask) setFocusedTask(null);
+          else setFocusedTask(tasks.find((t) => !t.completed && t.status !== 'archived') ?? null);
           setOpen(false);
         },
         category: 'Actions',
@@ -139,7 +141,7 @@ export default function CommandPalette() {
 
     // Add task search results
     const matchingTasks = tasks
-      .filter((t) => t.title.toLowerCase().includes(query.toLowerCase()))
+      .filter((t) => t.status !== 'archived' && t.title.toLowerCase().includes(query.toLowerCase()))
       .slice(0, 6)
       .map((task) => ({
         id: `task-${task.id}`,
@@ -153,7 +155,7 @@ export default function CommandPalette() {
       }));
 
     return [...base, ...matchingTasks];
-  }, [tasks, query, focusedTask, setSearchQuery, setSortMode, setViewMode, setSelectionMode, undo, setFocusedTask]);
+  }, [open, tasks, query, focusedTask, setSearchQuery, setSortMode, setViewMode, setSelectionMode, undo, setFocusedTask]);
 
   const filtered = useMemo(() => {
     if (!query) return commands;

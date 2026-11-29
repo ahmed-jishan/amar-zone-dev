@@ -2,13 +2,12 @@
 
 import { DollarSign, Wifi, WifiOff, RefreshCw } from 'lucide-react'
 import { useZakatStore } from '../../store/zakatStore'
-import { useMarketPrice } from '../../hooks/useMarketPrice'
 import CurrencyInput from '../ui/CurrencyInput'
-import { formatBDT } from '../../types'
+import { formatBDT, priceSourceLabel } from '../../types'
 
 export default function StepMarketPrices() {
-  const { inputs, setMarketMode, setManualGoldPrice, setManualSilverPrice, liveGoldPrice, liveSilverPrice } = useZakatStore()
-  const { isLive, isLoading, error, refresh } = useMarketPrice()
+  const { inputs, results, setMarketMode, setManualGoldPrice, setManualSilverPrice, isLiveLoading: isLoading, refreshMarket, quote } = useZakatStore()
+  const isLive = inputs.marketMode === 'live'
 
   return (
     <div className="space-y-5">
@@ -32,45 +31,47 @@ export default function StepMarketPrices() {
         >
           {isLoading ? (
             <RefreshCw size={20} className="animate-spin text-[var(--zk-accent)]" />
-          ) : isLive ? (
+          ) : results.calculationSource === 'live' ? (
             <Wifi size={20} className="text-[var(--zk-green)]" />
           ) : (
             <WifiOff size={20} className="text-[var(--zk-muted)]" />
           )}
-          <span className="zk-mode-label">Live Prices</span>
-          <span className="zk-mode-desc">Market data</span>
+          <span className="zk-mode-label">Market prices</span>
+          <span className="zk-mode-desc">Check online or use cache</span>
         </button>
       </div>
 
       {isLive ? (
         <div className="zk-card space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-[var(--zk-text)]">Live Market Rates</span>
-            <button onClick={refresh} disabled={isLoading} className="text-xs text-[var(--zk-accent)] hover:underline flex items-center gap-1">
+            <span className="text-sm font-semibold text-[var(--zk-text)]">{priceSourceLabel(results.calculationSource)}</span>
+            <button onClick={() => void refreshMarket(true)} disabled={isLoading} className="text-xs text-[var(--zk-accent)] hover:underline flex items-center gap-1">
               <RefreshCw size={12} className={isLoading ? 'animate-spin' : ''} />
-              Refresh
+              {isLoading ? 'Checking...' : 'Refresh'}
             </button>
           </div>
-          {error && <p className="text-xs text-[var(--zk-red)]">{error}</p>}
+          {!isLoading && !quote && <p role="status">No rates are available on this device. Enter local prices or try again online.</p>}
           <div className="grid grid-cols-2 gap-3">
             <div className="zk-price-box">
               <span className="zk-price-label">Gold</span>
-              <span className="zk-price-value">{liveGoldPrice ? formatBDT(liveGoldPrice) : '---'}</span>
+              <span className="zk-price-value">{quote ? formatBDT(quote.goldPrice) : 'Unavailable'}</span>
               <span className="zk-price-unit">/ gram</span>
             </div>
             <div className="zk-price-box">
               <span className="zk-price-label">Silver</span>
-              <span className="zk-price-value">{liveSilverPrice ? formatBDT(liveSilverPrice) : '---'}</span>
+              <span className="zk-price-value">{quote ? formatBDT(quote.silverPrice) : 'Unavailable'}</span>
               <span className="zk-price-unit">/ gram</span>
             </div>
           </div>
           <p className="text-xs text-[var(--zk-muted)] mt-2">
-            These market values are estimates from external data sources. Enter your own local market prices for more accurate calculations.
+            {quote && <>Retrieved {new Date(quote.timestamp).toLocaleString()}. </>}
+            {quote?.provider === 'gold-api' && <>Gold API spot prices, converted to BDT with ExchangeRate-API. </>}
+            Market estimates may differ from local prices.
           </p>
         </div>
       ) : (
         <div className="space-y-4">
-          <CurrencyInput label="Gold Price (per gram)" value={inputs.manualGoldPrice} onChange={setManualGoldPrice} step={100} />
+          <CurrencyInput label="Pure gold price (BDT per gram, 24K)" value={inputs.manualGoldPrice} onChange={setManualGoldPrice} step={100} />
           <CurrencyInput label="Silver Price (per gram)" value={inputs.manualSilverPrice} onChange={setManualSilverPrice} step={10} />
         </div>
       )}

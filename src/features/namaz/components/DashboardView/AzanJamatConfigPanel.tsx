@@ -57,11 +57,7 @@ function SegmentedControl({
 
 // ─── Format 24h time to HH:MM string for <input type="time"> ───
 function formatTimeForInput(value: string): string {
-  if (!value) return '00:00';
-  const parts = value.split(':');
-  const h = String(Math.min(23, Math.max(0, parseInt(parts[0], 10) || 0))).padStart(2, '0');
-  const m = String(Math.min(59, Math.max(0, parseInt(parts[1], 10) || 0))).padStart(2, '0');
-  return `${h}:${m}`;
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : '';
 }
 
 // ─── Time Row ───
@@ -179,13 +175,14 @@ function PreviewStrip({
 // ─── Preference Card (NO local state, NO useState, NO useMemo, bulletproof) ───
 function PreferenceCard({
   prayer,
-  startTime,
+  day,
 }: {
   prayer: ConfigurablePrayerName;
-  startTime: string;
+  day: PrayerTimesResponse;
 }) {
   const preference = usePrefsStore((s) => s.prayerTimePreferences[prayer]);
   const updatePref = usePrefsStore((s) => s.updatePrayerTimePreference);
+  const startTime = day.timings[prayer].time;
 
   // Safety: if preference is undefined (corrupted data), use a safe fallback
   const safePreference = preference ?? {
@@ -198,7 +195,7 @@ function PreferenceCard({
   };
 
   // Compute preview inline — no useMemo to avoid reference-type dependency issues
-  const preview = computePrayerTimeConfig(startTime, safePreference);
+  const preview = computePrayerTimeConfig(day, prayer, safePreference);
   const isValid = preview.errors.length === 0;
 
   // Stable callbacks
@@ -239,6 +236,10 @@ function PreferenceCard({
 
       {/* Controls */}
       <div className="px-4 pb-3 space-y-3">
+        <label className="flex items-center gap-2 text-sm nz-text">
+          <input type="checkbox" checked={preference?.alertsEnabled !== false} onChange={event => updatePref(prayer, { alertsEnabled: event.target.checked })} />
+          Allow alerts for {PRAYER_CONFIG_LABELS[prayer]}
+        </label>
         <TimeRow
           label="Azan"
           icon={<BellRing size={13} className="text-emerald-500 dark:text-emerald-400" />}
@@ -311,7 +312,7 @@ export default function AzanJamatConfigPanel({ prayerTimesResponse }: Props) {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.05, type: 'spring', stiffness: 200, damping: 25 }}
             >
-              <PreferenceCard prayer={prayer} startTime={prayerData.time} />
+               <PreferenceCard prayer={prayer} day={prayerTimesResponse} />
             </motion.div>
           );
         })}

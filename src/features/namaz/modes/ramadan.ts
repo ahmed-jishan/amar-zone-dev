@@ -9,29 +9,13 @@ import type { PrayerTimesResponse } from '../types/prayer.types';
 import type { IftarSehriTimes, FastingStatus } from './types';
 
 /**
- * Parse a time string "HH:MM" to total minutes from midnight
- */
-function parseTimeToMinutes(time: string): number {
-  const [h, m] = time.split(':').map(Number);
-  return h * 60 + m;
-}
-
-/**
- * Get current time in minutes from midnight
- */
-function nowMinutes(): number {
-  const now = new Date();
-  return now.getHours() * 60 + now.getMinutes();
-}
-
-/**
  * Compute Iftar & Sehri times from prayer times response
  * Iftar = Maghrib time. Sehri ends = Fajr time.
  * 
  * The engine also provides "remaining" counts for real-time countdown.
  */
 export function computeIftarSehriTimes(
-  prayerTimes: PrayerTimesResponse | null
+  prayerTimes: PrayerTimesResponse | null, now = Date.now()
 ): IftarSehriTimes | null {
   if (!prayerTimes) return null;
 
@@ -40,21 +24,10 @@ export function computeIftarSehriTimes(
 
   if (!maghribTime || !fajrTime) return null;
 
-  const iftarMinutes = parseTimeToMinutes(maghribTime);
-  const sehriEndMinutes = parseTimeToMinutes(fajrTime);
-  const now = nowMinutes();
-
-  // Calculate remaining ms
-  const iftarRemaining = iftarMinutes > now
-    ? (iftarMinutes - now) * 60 * 1000
-    : ((iftarMinutes + 1440) - now) * 60 * 1000; // Next day
-
-  const sehriRemaining = sehriEndMinutes > now
-    ? (sehriEndMinutes - now) * 60 * 1000
-    : 0; // Sehri already passed for today
-
-  const isSehriWindow = now >= sehriEndMinutes - 45 && now < sehriEndMinutes; // 45 min before Fajr
-  const isIftarSoon = iftarMinutes > now && (iftarMinutes - now) <= 30; // Within 30 min
+  const iftarRemaining = Math.max(0, Date.parse(prayerTimes.timings.maghrib.timestamp) - now);
+  const sehriRemaining = Math.max(0, Date.parse(prayerTimes.timings.fajr.timestamp) - now);
+  const isSehriWindow = sehriRemaining > 0 && sehriRemaining <= 45 * 60_000;
+  const isIftarSoon = iftarRemaining > 0 && iftarRemaining <= 30 * 60_000;
 
   return {
     sehriEnd: fajrTime,

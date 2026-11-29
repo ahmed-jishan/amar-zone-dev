@@ -2,72 +2,55 @@
 
 import { useState, useRef, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Type, Lock, Image as ImageIcon, Link, Plus, Upload, Save, Bell, Clock } from 'lucide-react'
+import { X, Type, Image as ImageIcon, Link, Plus, Upload, Save, Bell } from 'lucide-react'
 import { useNotesStore } from '../store/notesStore'
-import { NoteType, NoteCategory, Note, NOTE_CATEGORIES, NOTE_CATEGORY_COLORS, NOTE_TEMPLATES, NoteTemplate } from '../types'
+import { NewNoteType, NoteCategory, Note, NOTE_CATEGORIES, NOTE_CATEGORY_COLORS, NoteTemplate, isNoteImage, noteWebUrl } from '../types'
 import MarkdownEditor from './MarkdownEditor'
 import NoteTemplates from './NoteTemplates'
 
 interface AddNoteModalProps {
   open: boolean
   onClose: () => void
-  editNote?: Note | null
+  editNote?: Exclude<Note, { type: 'password' }>
+  initialType?: NewNoteType
 }
 
-export default function AddNoteModal({ open, onClose, editNote }: AddNoteModalProps) {
+export default function AddNoteModal({ open, onClose, editNote, initialType }: AddNoteModalProps) {
   const addNote = useNotesStore((s) => s.addNote)
   const updateNote = useNotesStore((s) => s.updateNote)
+  const storageError = useNotesStore(s => s.storageError)
   const isEditing = !!editNote
+  const [original] = useState(editNote)
 
-  const [step, setStep] = useState<'choose' | 'fill' | 'template'>(editNote ? 'fill' : 'choose')
-  const [selectedType, setSelectedType] = useState<NoteType>(editNote?.type || 'text')
+  const [step, setStep] = useState<'choose' | 'fill'>(editNote || initialType ? 'fill' : 'choose')
+  const [selectedType, setSelectedType] = useState<NewNoteType>(editNote?.type ?? initialType ?? 'text')
   const [title, setTitle] = useState(editNote?.title || '')
   const [category, setCategory] = useState<NoteCategory>(editNote?.category || 'personal')
   const [tags, setTags] = useState(editNote?.tags?.join(', ') || '')
-  const [body, setBody] = useState(editNote?.type === 'text' ? (editNote as any).body || '' : '')
-  const [username, setUsername] = useState(editNote?.type === 'password' ? (editNote as any).username || '' : '')
-  const [password, setPassword] = useState(editNote?.type === 'password' ? (editNote as any).password || '' : '')
-  const [url, setUrl] = useState(
-    editNote?.type === 'password' ? (editNote as any).url || '' :
-    editNote?.type === 'link' ? (editNote as any).url || '' : ''
-  )
-  const [description, setDescription] = useState(editNote?.type === 'link' ? (editNote as any).description || '' : '')
-  const [caption, setCaption] = useState(editNote?.type === 'image' ? (editNote as any).caption || '' : '')
-  const [imageDataUrl, setImageDataUrl] = useState(editNote?.type === 'image' ? (editNote as any).dataUrl || '' : '')
+  const [body, setBody] = useState(editNote?.type === 'text' ? editNote.body || '' : '')
+  const [url, setUrl] = useState(editNote?.type === 'link' ? editNote.url : '')
+  const [description, setDescription] = useState(editNote?.type === 'link' ? editNote.description || '' : '')
+  const [caption, setCaption] = useState(editNote?.type === 'image' ? editNote.caption || '' : '')
+  const [imageDataUrl, setImageDataUrl] = useState(editNote?.type === 'image' ? editNote.dataUrl || '' : '')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [imageFileName, setImageFileName] = useState('')
   const [templateId, setTemplateId] = useState(editNote?.templateId || '')
   // Reminder
-  const [reminderDate, setReminderDate] = useState('')
-  const [reminderTime, setReminderTime] = useState('')
-
-  const resetForm = () => {
-    setStep('choose')
-    setSelectedType('text')
-    setTitle('')
-    setCategory('personal')
-    setTags('')
-    setBody('')
-    setUsername('')
-    setPassword('')
-    setUrl('')
-    setDescription('')
-    setCaption('')
-    setImageDataUrl('')
-    setImageFileName('')
-    setTemplateId('')
-    setReminderDate('')
-    setReminderTime('')
-  }
-
-  const handleClose = () => {
-    if (!isEditing) resetForm()
-    onClose()
-  }
+  const reminder = editNote?.reminderAt ? new Date(editNote.reminderAt) : null
+  const initialReminder = reminder && Number.isFinite(reminder.getTime())
+    ? new Date(reminder.getTime() - reminder.getTimezoneOffset() * 60000).toISOString() : ''
+  const [reminderDate, setReminderDate] = useState(initialReminder.slice(0, 10))
+  const [reminderTime, setReminderTime] = useState(initialReminder.slice(11, 16))
+  const [error, setError] = useState('')
 
   const handleImageUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+      setError('Choose a JPEG, PNG, WebP, or GIF image.')
+      return
+    }
+    setError('')
     setImageFileName(file.name)
     const reader = new FileReader()
     reader.onload = (ev) => {
@@ -110,6 +93,7 @@ export default function AddNoteModal({ open, onClose, editNote }: AddNoteModalPr
 
   const handleSubmit = () => {
     if (!title.trim()) return
+    if (editNote !== original) { setError('This note changed while you were editing. Close the editor and reopen the current note.'); return }
 
     const tagList = tags
       .split(',')
@@ -124,47 +108,20 @@ export default function AddNoteModal({ open, onClose, editNote }: AddNoteModalPr
       if (!isNaN(parsed)) reminderAt = parsed
     }
 
-    if (isEditing && editNote) {
-      const updates: any = {
-        title: title.trim(),
-        category,
-        tags: tagList,
-        type: selectedType,
-        templateId: templateId || undefined,
-        reminderAt,
-      }
-      if (selectedType === 'text') updates.body = body
-      if (selectedType === 'password') { updates.username = username; updates.password = password; updates.url = url }
-      if (selectedType === 'image') { updates.dataUrl = imageDataUrl; updates.caption = caption }
-      if (selectedType === 'link') { updates.url = url; updates.description = description }
-      updateNote(editNote.id, updates)
-    } else {
-      addNote(selectedType, {
-        title: title.trim(),
-        category,
-        tags: tagList,
-        templateId: templateId || undefined,
-        ...(selectedType === 'text' && { body }),
-        ...(selectedType === 'password' && { username, password, url }),
-        ...(selectedType === 'image' && { dataUrl: imageDataUrl, caption }),
-        ...(selectedType === 'link' && { url, description }),
-      })
-      // Set reminder if provided
-      if (reminderAt) {
-        const notes = useNotesStore.getState().notes
-        const newNote = notes[0]
-        if (newNote) {
-          useNotesStore.getState().setReminder(newNote.id, reminderAt)
-        }
-      }
+    if (selectedType === 'link' && !noteWebUrl(url.trim(), true)) {
+      setError('Enter a web address without a username or password.')
+      return
     }
-
-    handleClose()
+    const data = { title, category, tags: tagList, templateId: templateId || undefined, body,
+      reminderAt: initialReminder && reminderDate === initialReminder.slice(0, 10) && reminderTime === initialReminder.slice(11, 16)
+        ? editNote?.reminderAt : reminderAt,
+      dataUrl: imageDataUrl, caption, url: url.trim(), description }
+    if (editNote ? updateNote(editNote.id, data) : addNote(selectedType, data)) onClose()
+    else setError('This note was not saved.')
   }
 
-  const typeOptions: { type: NoteType; icon: typeof Type; label: string; color: string }[] = [
+  const typeOptions: { type: NewNoteType; icon: typeof Type; label: string; color: string }[] = [
     { type: 'text', icon: Type, label: 'Text', color: '#6366f1' },
-    { type: 'password', icon: Lock, label: 'Password', color: '#10b981' },
     { type: 'image', icon: ImageIcon, label: 'Image', color: '#ec4899' },
     { type: 'link', icon: Link, label: 'Link', color: '#3b82f6' },
   ]
@@ -177,10 +134,11 @@ export default function AddNoteModal({ open, onClose, editNote }: AddNoteModalPr
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={handleClose}
+          onClick={onClose}
         >
           <motion.div
             className="hm-modal-popup"
+            role="dialog" aria-modal="true" aria-label={isEditing ? 'Edit note' : 'New note'}
             initial={{ scale: 0.92, y: 12, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.92, y: 12, opacity: 0 }}
@@ -189,21 +147,17 @@ export default function AddNoteModal({ open, onClose, editNote }: AddNoteModalPr
           >
             <div className="flex items-center justify-between mb-5">
               <h2 className="text-lg font-bold text-[var(--hm-text)]">
-                {isEditing
-                  ? `Edit Note`
-                  : step === 'choose'
-                    ? 'New Note'
-                    : step === 'template'
-                      ? 'Choose a Template'
-                      : `New Note`}
+                {isEditing ? 'Edit Note' : 'New Note'}
               </h2>
               <button
-                onClick={handleClose}
+                onClick={onClose} data-back-dismiss aria-label="Close"
                 className="w-8 h-8 rounded-full bg-[var(--hm-soft)] flex items-center justify-center text-[var(--hm-muted)] hover:bg-[var(--hm-border)] transition-colors"
               >
                 <X size={16} />
               </button>
             </div>
+            <p className="text-xs text-[var(--hm-muted)] mb-3">Notes are not encrypted. Keep credentials in a password manager.</p>
+            {(error || storageError) && <p role="alert">{storageError || error}</p>}
 
             {step === 'choose' && !isEditing && (
               <div className="hm-modal-body space-y-4">
@@ -305,45 +259,6 @@ export default function AddNoteModal({ open, onClose, editNote }: AddNoteModalPr
                     </div>
                   )}
 
-                  {selectedType === 'password' && (
-                    <>
-                      <div>
-                        <label className="text-xs font-semibold text-[var(--hm-muted)] uppercase tracking-wider mb-1.5 block">
-                          Username / Email
-                        </label>
-                        <input
-                          value={username}
-                          onChange={(e) => setUsername(e.target.value)}
-                          placeholder="username@example.com"
-                          className="w-full bg-[var(--hm-soft)] border border-[var(--hm-border)] rounded-xl px-4 py-2.5 text-sm text-[var(--hm-text)] placeholder:text-[var(--hm-muted)] outline-none focus:border-[var(--hm-accent)] transition-colors"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs font-semibold text-[var(--hm-muted)] uppercase tracking-wider mb-1.5 block">
-                          Password
-                        </label>
-                        <input
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="••••••••"
-                          type="text"
-                          className="w-full bg-[var(--hm-soft)] border border-[var(--hm-border)] rounded-xl px-4 py-2.5 text-sm text-[var(--hm-text)] placeholder:text-[var(--hm-muted)] outline-none focus:border-[var(--hm-accent)] transition-colors"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs font-semibold text-[var(--hm-muted)] uppercase tracking-wider mb-1.5 block">
-                          URL (optional)
-                        </label>
-                        <input
-                          value={url}
-                          onChange={(e) => setUrl(e.target.value)}
-                          placeholder="https://example.com"
-                          className="w-full bg-[var(--hm-soft)] border border-[var(--hm-border)] rounded-xl px-4 py-2.5 text-sm text-[var(--hm-text)] placeholder:text-[var(--hm-muted)] outline-none focus:border-[var(--hm-accent)] transition-colors"
-                        />
-                      </div>
-                    </>
-                  )}
-
                   {selectedType === 'image' && (
                     <>
                       <div>
@@ -355,11 +270,11 @@ export default function AddNoteModal({ open, onClose, editNote }: AddNoteModalPr
                           <span className="text-sm font-medium">
                             {imageFileName || 'Tap to upload image'}
                           </span>
-                          {imageDataUrl && (
+                          {isNoteImage(imageDataUrl) && (
                             <img src={imageDataUrl} alt="Preview" className="w-20 h-20 object-cover rounded-lg mt-2" />
                           )}
                         </button>
-                        <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
+                        <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={handleImageUpload} />
                       </div>
                       <div>
                         <label className="text-xs font-semibold text-[var(--hm-muted)] uppercase tracking-wider mb-1.5 block">
@@ -406,7 +321,7 @@ export default function AddNoteModal({ open, onClose, editNote }: AddNoteModalPr
                   {/* Reminder */}
                   <div>
                     <label className="text-xs font-semibold text-[var(--hm-muted)] uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                      <Bell size={12} /> Reminder (optional)
+                      <Bell size={12} /> Reminder time (saved only, no alert)
                     </label>
                     <div className="flex gap-2">
                       <input

@@ -3,30 +3,34 @@
 import { todayISO } from '@/lib/utils/helpers'
 
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react'
+import dynamic from 'next/dynamic'
+import Image from 'next/image'
 import {
   Sun, Moon, Monitor, Globe, Lock, Download,
-  Upload, Trash2, ChevronDown, Check, Shield,
+  Trash2, ChevronDown, Check, Shield,
   Info, Palette, Bell, Eye, EyeOff, X, ExternalLink,
   Smartphone, Clock, ShieldCheck, ShieldAlert, HardDrive,
   DownloadCloud, UploadCloud, FileSpreadsheet, Database,
-  Key, Share2, RefreshCw, Search, MoonStar, Sun as SunIcon,
+  Key, Share2, Search, MoonStar, Sun as SunIcon,
   ShieldBan, Fingerprint, Wifi, Activity, BatteryFull,
   Server, HardDrive as HDD, User, ChevronRight, ChevronLeft,
   Heart, Cloud, Mail
 } from 'lucide-react'
-import { useSettingsStore, type Theme, type Language } from '@/features/settings/store/settingsStore'
+import { saveAppLock, useSettingsStore, type Theme, type Language } from '@/features/settings/store/settingsStore'
 import { usePrefsStore } from '@/features/namaz/store/prefsStore'
-import { useNamazStore } from '@/features/namaz/store/namazStore'
+import { useLogsStore } from '@/features/namaz/store/logsStore'
 import { useTaskStore } from '@/lib/store/taskStore'
 import { useMoneyStore } from '@/features/money/store/moneyStore'
-import { NAMAZ_STORAGE_KEYS } from '@/features/namaz/constants/storageKeys'
+import { clearDeviceData, getDeviceDataKeys } from '@/lib/backup/device-data'
+import { BACKUP_META_KEYS } from '@/lib/backup/types'
 import '@/features/settings/settings.css'
-import { getBiometricStatus } from '@/features/settings/utils/biometricAuth'
-import { hashPin } from '@/features/settings/utils/security'
-import CloudSyncCard from '@/components/settings/CloudSyncCard'
-import BackupManagerDialog from '@/components/settings/BackupManagerDialog'
-import QuickTransferDialog from '@/components/sync/QuickTransferDialog'
-import { cancelAllAppNotifications, requestAppNotificationPermission } from '@/lib/native/notifications'
+import { getBiometricStatus, verifyDeviceBiometric } from '@/features/settings/utils/biometricAuth'
+import { checkPinAttempt, hashPin, isLegacyPinHash, normalizePin, pinRetryUntil, resetPinRetries, validPin } from '@/features/settings/utils/security'
+import { cancelAllAppNotifications, cancelCategoryAppNotifications, requestAppNotificationPermission } from '@/lib/native/notifications'
+
+const CloudSyncCard = dynamic(() => import('@/components/settings/CloudSyncCard'), { ssr: false })
+const BackupManagerDialog = dynamic(() => import('@/components/settings/BackupManagerDialog'), { ssr: false })
+const QuickTransferDialog = dynamic(() => import('@/components/sync/QuickTransferDialog'), { ssr: false })
 
 const PRIVACY_URL = "https://ahmed-jishan.github.io/selfsync-privacy/";
 
@@ -60,69 +64,57 @@ const translations = {
     quietHoursSub: 'এই সময়ে নোটিফিকেশন নীরব থাকবে',
     quietStart: 'শুরু',
     quietEnd: 'শেষ',
-    calculatorToggle: 'ফ্লোটিং ক্যালকুলেটর',
-    calculatorSub: 'স্ক্রিনে ক্যালকুলেটর আইকন দেখাবে',
+    calculatorToggle: 'টাকার ক্যালকুলেটর',
+    calculatorSub: 'মানি পেজে ক্যালকুলেটর দেখাবে',
     security: 'নিরাপত্তা',
     pinLock: 'PIN লক',
     pinActive: 'সক্রিয় আছে ✓',
     pinInactive: 'নিষ্ক্রিয়',
-    biometricLock: 'Fingerprint lock',
-    biometricActive: 'Phone biometric ready',
-    biometricInactive: 'Use fingerprint / phone lock',
-    biometricNeedsPin: 'Fingerprint er jonno age PIN set korun',
-    biometricUnavailable: 'Native biometric APK install korle check hobe',
-    toastBiometricOn: 'Fingerprint lock on hoyeche',
-    toastBiometricOff: 'Fingerprint lock off hoyeche',
+    biometricLock: 'ফোন লক দিয়ে খুলুন',
+    biometricActive: 'ফোনের পরিচয় যাচাই সক্রিয়',
+    biometricInactive: 'আঙুলের ছাপ বা ফোনের লক ব্যবহার করুন',
+    biometricNeedsPin: 'বিকল্প হিসেবে আগে অ্যাপ PIN সেট করুন',
+    biometricUnavailable: 'ফোনের পরিচয় যাচাই হয়নি। অ্যাপ PIN চালু আছে।',
+    toastBiometricOn: 'ফোন লক দিয়ে খোলা চালু হয়েছে',
+    toastBiometricOff: 'ফোন লক দিয়ে খোলা বন্ধ হয়েছে',
     autoLock: 'অটো লক',
     autoLockSub: 'নির্দিষ্ট সময় নিষ্ক্রিয় থাকলে লক হবে',
     dataManage: 'ডেটা ব্যবস্থাপনা',
     backup: 'ব্যাকআপ করুন',
-    backupSub: 'JSON ফাইলে সংরক্ষণ করুন',
+    backupSub: 'ব্যক্তিগত JSON ফাইল বানান; পাসওয়ার্ড ও ফোন লক বাদ থাকে',
     exportCsv: 'CSV এক্সপোর্ট',
     exportCsvSub: 'টাস্ক ও মানি ডেটা বের করুন',
     restore: 'ডেটা পুনরুদ্ধার করুন',
-    restoreSub: 'JSON ফাইল থেকে লোড করুন',
-    clearData: 'সব ডেটা মুছুন',
-    clearSub: 'স্থায়ীভাবে সরিয়ে ফেলবে',
+    restoreSub: 'প্রথমে প্রিভিউ দেখুন; নিশ্চিত না করলে কিছু বদলাবে না',
+    clearData: 'এই ডিভাইসের SelfSync ডেটা মুছুন',
+    clearSub: 'স্থানীয় রেকর্ড, সেটিংস ও রিকভারি কপি',
     about: 'অ্যাপ সম্পর্কে',
     privacyPolicy: 'Privacy Policy',
     privacyPolicySub: 'Open app privacy details',
-    version: 'সংস্করণ ১.০.০ · লোকাল-ফার্স্ট',
-    storageUsed: 'স্টোরেজ ব্যবহার',
+    version: 'সংস্করণ ১.১.০ · লোকাল-ফার্স্ট',
+    storageUsed: 'স্থানীয় রেকর্ডের আনুমানিক আকার',
     dataSummary: 'ডেটা সারাংশ',
-    localNote: 'সমস্ত ডেটা শুধু আপনার ডিভাইসে সংরক্ষিত। কোনো সার্ভারে পাঠানো হয় না।',
-    backupTitle: 'ব্যাকআপ করুন',
-    backupBody: 'সমস্ত ডেটা একটি JSON ফাইলে সংরক্ষিত হবে।',
-    backupIncludes: 'যা যা সংরক্ষিত হবে',
+    localNote: 'কাজ, নোট ও হিসাব এই ডিভাইসে থাকে। অনলাইন কুরআন, অবস্থান অনুসন্ধান, বাজারদর, Google বা দ্রুত স্থানান্তর ব্যবহার করলে সংশ্লিষ্ট সেবার সঙ্গে সংযোগ হয়। অ্যাপ PIN পর্দা লক করে, সংরক্ষিত ডেটা এনক্রিপ্ট করে না।',
     exportTitle: 'CSV এক্সপোর্ট',
     exportTasks: 'টাস্ক CSV ডাউনলোড',
     exportMoney: 'মানি CSV ডাউনলোড',
-    backupConfirm: 'ডাউনলোড করুন',
-    restoreTitle: 'ডেটা পুনরুদ্ধার করুন',
-    restoreBody: 'ব্যাকআপ JSON ফাইল নির্বাচন করুন',
-    restoreSelect: 'ফাইল নির্বাচন করুন',
-    restoreWarn: '⚠ বিদ্যমান ডেটা প্রতিস্থাপিত হবে',
-    clearTitle: 'সব ডেটা মুছুন?',
-    clearBody: 'এই কাজটি পূর্বাবস্থায় ফেরানো যাবে না। সমস্ত লেনদেন, ধার, এবং নামাজের রেকর্ড মুছে যাবে।',
+    clearTitle: 'এই ডিভাইসের SelfSync ডেটা মুছবেন?',
+    clearBody: 'এই ডিভাইসের কাজ, মানি, নামাজ, তাসবিহ, নোট (পাসওয়ার্ড নোটসহ), স্বাস্থ্য, যাকাত, PIN, স্থানীয় অ্যাকাউন্ট তথ্য, মেইল Undo, ক্যাশ ও রিকভারি কপি মুছে যাবে। ডাউনলোড করা ফাইল, Drive, Gmail বা অন্য অ্যাপের ডেটা মুছবে না। এটি ফেরানো যাবে না।',
     clearConfirm: 'মুছে ফেলুন',
     cancel: 'বাতিল করুন',
     pinSetupTitle: 'PIN সেট করুন',
-    pinEnter: 'নতুন PIN দিন (কমপক্ষে ৪ সংখ্যা)',
+    pinEnter: '৪ থেকে ৬ সংখ্যার নতুন PIN দিন',
     pinConfirm: 'আবার PIN দিন (নিশ্চিত করুন)',
     pinNext: 'পরবর্তী',
     pinSave: 'সংরক্ষণ করুন',
     pinDisableTitle: 'PIN বন্ধ করুন',
     pinDisableConfirm: 'বর্তমান PIN দিন',
     pinDisableBtn: 'PIN বন্ধ করুন',
-    pinErrorShort: 'কমপক্ষে ৪ সংখ্যা দিন',
+    pinErrorShort: 'শুধু ৪ থেকে ৬টি সংখ্যা দিন',
     pinErrorMismatch: 'PIN মেলেনি',
     pinErrorWrong: 'ভুল PIN',
-    toastBackup: 'ব্যাকআপ সংরক্ষিত হয়েছে ✓',
     toastPinSet: 'PIN সেট হয়েছে ✓',
     toastPinRemoved: 'PIN মুছে ফেলা হয়েছে',
-    toastDataCleared: 'সব ডেটা মুছে ফেলা হয়েছে',
-    toastRestore: 'ডেটা পুনরুদ্ধার হয়েছে। রিফ্রেশ করুন।',
-    toastRestoreError: 'ফাইল পড়তে সমস্যা হয়েছে',
     toastNotifBlocked: 'ব্রাউজার নোটিফিকেশন অনুমতি দেয়নি',
     greetingMorning: 'সুপ্রভাত',
     greetingAfternoon: 'শুভ অপরাহ্ন',
@@ -132,8 +124,7 @@ const translations = {
     secData: 'ব্যাকআপ, রিস্টোর ও ডেটা এক্সপোর্ট',
     secAbout: 'অ্যাপ সংক্রান্ত তথ্য',
     searchPlaceholder: 'সেটিংস খুঁজুন...',
-    healthScore: 'ডেটা হেল্থ',
-    healthDesc: 'আপনার ডেটা সুরক্ষিত এবং ব্যাকআপ করা আছে',
+    healthDesc: 'এই ডিভাইসে শেষ যাচাইয়ের তথ্য',
     darkMode: 'ডার্ক মোড',
     quickTheme: 'থিম',
     quickSecurity: 'সুরক্ষা',
@@ -168,69 +159,57 @@ const translations = {
     quietHoursSub: 'Silence notifications during this window',
     quietStart: 'Start',
     quietEnd: 'End',
-    calculatorToggle: 'Floating Calculator',
-    calculatorSub: 'Show calculator icon on screen',
+    calculatorToggle: 'Money calculator',
+    calculatorSub: 'Show the calculator in Money',
     security: 'Security',
     pinLock: 'PIN Lock',
     pinActive: 'Active ✓',
     pinInactive: 'Disabled',
-    biometricLock: 'Fingerprint lock',
-    biometricActive: 'Phone biometric ready',
+    biometricLock: 'Unlock with device authentication',
+    biometricActive: 'Device authentication enabled',
     biometricInactive: 'Use fingerprint / phone lock',
     biometricNeedsPin: 'Set a PIN first to keep fallback unlock available',
-    biometricUnavailable: 'Native biometric can only be checked inside the installed app',
-    toastBiometricOn: 'Fingerprint lock enabled',
-    toastBiometricOff: 'Fingerprint lock disabled',
+    biometricUnavailable: 'Device authentication did not complete. Your app PIN still works.',
+    toastBiometricOn: 'Device authentication enabled',
+    toastBiometricOff: 'Device authentication disabled',
     autoLock: 'Auto lock',
     autoLockSub: 'Lock after inactivity',
     dataManage: 'Data Management',
     backup: 'Backup',
-    backupSub: 'Save to JSON file',
+    backupSub: 'Export a private JSON file without passwords or device locks',
     exportCsv: 'Export CSV',
     exportCsvSub: 'Download tasks & money data',
     restore: 'Restore Data',
-    restoreSub: 'Load from JSON file',
-    clearData: 'Clear All Data',
-    clearSub: 'Permanently remove',
+    restoreSub: 'Preview a file before choosing what to restore',
+    clearData: 'Erase SelfSync Device Data',
+    clearSub: 'Local records, settings and recovery copies',
     about: 'About',
     privacyPolicy: 'Privacy Policy',
     privacyPolicySub: 'Open app privacy details',
-    version: 'Version 1.0.0 · Local-first',
-    storageUsed: 'Storage used',
+    version: 'Version 1.1.0 · Local-first',
+    storageUsed: 'Estimated local record size',
     dataSummary: 'Data summary',
-    localNote: 'All data is stored only on your device. No data is sent to any server.',
-    backupTitle: 'Backup',
-    backupBody: 'All data will be saved as a JSON file.',
-    backupIncludes: 'What will be included',
+    localNote: 'Tasks, notes and finances are stored on this device. Online Quran, location lookups, market rates, Google services and fast transfers contact their providers when used. An app PIN locks the screen; it does not encrypt local records.',
     exportTitle: 'Export CSV',
     exportTasks: 'Download tasks CSV',
     exportMoney: 'Download money CSV',
-    backupConfirm: 'Download',
-    restoreTitle: 'Restore Data',
-    restoreBody: 'Select a backup JSON file',
-    restoreSelect: 'Select file',
-    restoreWarn: '⚠ Existing data will be replaced',
-    clearTitle: 'Clear all data?',
-    clearBody: 'This action cannot be undone. All transactions, loans, and prayer records will be lost.',
+    clearTitle: 'Erase SelfSync data on this device?',
+    clearBody: 'Erases this device’s tasks, money, prayers, tasbih, notes (including password notes), health, Zakat, PIN, local account data, mail Undo, caches and recovery copies. Downloaded files, Drive, Gmail and other apps are not erased. This cannot be undone.',
     clearConfirm: 'Delete',
     cancel: 'Cancel',
     pinSetupTitle: 'Set PIN',
-    pinEnter: 'Enter new PIN (at least 4 digits)',
+    pinEnter: 'Enter a new 4 to 6 digit PIN',
     pinConfirm: 'Confirm PIN',
     pinNext: 'Next',
     pinSave: 'Save',
     pinDisableTitle: 'Disable PIN',
     pinDisableConfirm: 'Enter current PIN',
     pinDisableBtn: 'Disable PIN',
-    pinErrorShort: 'At least 4 digits required',
+    pinErrorShort: 'Use 4 to 6 digits only',
     pinErrorMismatch: 'PINs do not match',
     pinErrorWrong: 'Wrong PIN',
-    toastBackup: 'Backup saved ✓',
     toastPinSet: 'PIN set ✓',
     toastPinRemoved: 'PIN removed',
-    toastDataCleared: 'All data cleared',
-    toastRestore: 'Data restored. Refresh the page.',
-    toastRestoreError: 'Failed to read file',
     toastNotifBlocked: 'Browser notification permission denied',
     greetingMorning: 'Good Morning',
     greetingAfternoon: 'Good Afternoon',
@@ -240,8 +219,7 @@ const translations = {
     secData: 'Backup, restore & export your data',
     secAbout: 'App information & privacy',
     searchPlaceholder: 'Search settings...',
-    healthScore: 'Data Health',
-    healthDesc: 'Your data is secured and backed up',
+    healthDesc: 'Verification history on this device',
     darkMode: 'Dark Mode',
     quickTheme: 'Theme',
     quickSecurity: 'Security',
@@ -268,35 +246,6 @@ const sectionDefs = (t: typeof translations.en): SectionDef[] => [
 ]
 
 // ==================== Helper ====================
-function getStorageSize(): string {
-  if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
-    return '0.0 KB'
-  }
-  let total = 0
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i)
-    if (key && (key.startsWith('selfsync') || key.startsWith('namaz') || key.startsWith('money_') || key.startsWith('amar'))) {
-      total += (localStorage.getItem(key) || '').length
-    }
-  }
-  const kb = (total / 1024).toFixed(1)
-  return `${kb} KB`
-}
-
-function getStorageSizeBytes(): number {
-  if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
-    return 0
-  }
-  let total = 0
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i)
-    if (key && (key.startsWith('selfsync') || key.startsWith('namaz') || key.startsWith('money_') || key.startsWith('amar'))) {
-      total += (localStorage.getItem(key) || '').length
-    }
-  }
-  return total / 1024
-}
-
 function getGreeting(language: Language): string {
   const hour = new Date().getHours()
   const t = translations[language]
@@ -354,7 +303,8 @@ export default function SettingsPage() {
   const budgets = useMoneyStore((s) => s.budgets)
   const savingsGoals = useMoneyStore((s) => s.savingsGoals)
   const subscriptions = useMoneyStore((s) => s.subscriptions)
-  const namazRecords = useNamazStore((s) => s.records)
+  const prayerLogs = useLogsStore((s) => s.logs)
+  const lastDriveBackup = useSettingsStore((s) => s.lastVerifiedBackupAt)
 
   const t = translations[language]
   const greeting = getGreeting(language)
@@ -363,11 +313,12 @@ export default function SettingsPage() {
   const [showPinDisable, setShowPinDisable] = useState(false)
   const [enableBiometricAfterPin, setEnableBiometricAfterPin] = useState(false)
   const [biometricChecking, setBiometricChecking] = useState(false)
-  const [showBackupModal, setShowBackupModal] = useState(false)
-  const [showRestoreModal, setShowRestoreModal] = useState(false)
   const [showClearModal, setShowClearModal] = useState(false)
+  const [clearing, setClearing] = useState(false)
   const [showExportModal, setShowExportModal] = useState(false)
-  const [showBackupManager, setShowBackupManager] = useState(false)
+  const [backupAction, setBackupAction] = useState<'menu' | 'export' | 'import' | null>(null)
+  const [fileRestoredAt, setFileRestoredAt] = useState<string | null>(null)
+  const [storageSize, setStorageSize] = useState<string | null>(null)
   const [showQuickTransfer, setShowQuickTransfer] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -387,6 +338,7 @@ export default function SettingsPage() {
   }
 
   const handleBiometricToggle = async (next: boolean) => {
+    if (biometricChecking) return
     if (!next) {
       update({ biometricLockEnabled: false })
       showToast(t.toastBiometricOff)
@@ -402,115 +354,35 @@ export default function SettingsPage() {
 
     setBiometricChecking(true)
     const status = await getBiometricStatus()
+    const verified = status.available && await verifyDeviceBiometric()
     setBiometricChecking(false)
-    update({ biometricLockEnabled: true })
-    showToast(status.available ? t.toastBiometricOn : t.biometricUnavailable)
+    if (verified && useSettingsStore.getState().pinEnabled) update({ biometricLockEnabled: true })
+    showToast(verified ? t.toastBiometricOn : t.biometricUnavailable)
   }
 
-  const handleBackup = () => {
-    const allKeys = [
-      'money_transactions',
-      'money_loans',
-      'selfsync-tasks',
-      'selfsync-namaz',
-      'selfsync-settings',
-      'selfsync-money-v2',
-      NAMAZ_STORAGE_KEYS.settings,
-    ]
-    const backup: Record<string, any> = {
-      _version: 1,
-      _date: new Date().toISOString(),
-      _status: {
-        tasks: tasks.length,
-        transactions: transactions.length,
-        loans: loans.length,
-        budgets: budgets.length,
-        savingsGoals: savingsGoals.length,
-        subscriptions: subscriptions.length,
-        namazLogs: namazRecords.length,
-      },
+  const handleClearData = async () => {
+    if (clearing) return
+    setClearing(true)
+    try {
+      const { replaceNativePrayerAlarms } = await import('@/lib/native/azan')
+      await replaceNativePrayerAlarms([])
+      await cancelAllAppNotifications()
+      clearDeviceData()
+      window.location.reload()
+    } catch {
+      setClearing(false)
+      showToast(language === 'bn' ? 'ডেটা মোছা সম্পূর্ণ হয়নি।' : 'Device erase did not complete.')
     }
-    allKeys.forEach(k => {
-      const v = localStorage.getItem(k)
-      if (v) backup[k] = JSON.parse(v)
-    })
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    const now = new Date()
-    const dateStr = `${now.getMonth() + 1}-${now.getDate()}-${now.getFullYear()}`
-    const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })
-    const countStr = [
-      tasks.length > 0 ? `task-${tasks.length}` : '',
-      transactions.length > 0 ? `money-${transactions.length}` : '',
-      loans.length > 0 ? `loan-${loans.length}` : '',
-      budgets.length > 0 ? `budget-${budgets.length}` : '',
-      savingsGoals.length > 0 ? `goal-${savingsGoals.length}` : '',
-      subscriptions.length > 0 ? `sub-${subscriptions.length}` : '',
-      namazRecords.length > 0 ? `namaz-${namazRecords.length}` : '',
-    ].filter(Boolean).join('-')
-    a.download = `selfsync-backup-${dateStr}-${timeStr}${countStr ? `-${countStr}` : ''}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-    showToast(t.toastBackup)
-    setShowBackupModal(false)
-  }
-
-  const handleRestore = (file: File) => {
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      try {
-        const data = JSON.parse(e.target?.result as string)
-        Object.keys(data).forEach(k => {
-          if (!k.startsWith('_')) localStorage.setItem(k, JSON.stringify(data[k]))
-        })
-        showToast(t.toastRestore)
-        setShowRestoreModal(false)
-        setTimeout(() => window.location.reload(), 1000)
-      } catch {
-        showToast(t.toastRestoreError)
-      }
-    }
-    reader.readAsText(file)
-  }
-
-  const handleClearData = () => {
-    // Full reset: remove all app data including wallets, reset to brand new state
-    const keys = [
-      'selfsync-tasks',
-      'selfsync-namaz',
-      'selfsync-money-v2',
-      'money_transactions',
-      'money_loans',
-      NAMAZ_STORAGE_KEYS.settings,
-    ]
-    keys.forEach(k => localStorage.removeItem(k))
-    showToast(t.toastDataCleared)
-    setShowClearModal(false)
-    // Force a full page reload to reset all Zustand stores to defaults
-    setTimeout(() => window.location.reload(), 600)
   }
 
   const dataSummary = useMemo(() => {
     const taskCount = tasks.length
     const moneyCount = transactions.length + loans.length + budgets.length + savingsGoals.length + subscriptions.length
-    const namazCount = namazRecords.length
+    const namazCount = Object.keys(prayerLogs).length
     return language === 'bn'
-      ? `টাস্ক ${taskCount} · মানি ${moneyCount} · নামাজ লগ ${namazCount}`
-      : `Tasks ${taskCount} · Money ${moneyCount} · Namaz logs ${namazCount}`
-  }, [budgets.length, language, loans.length, namazRecords.length, savingsGoals.length, subscriptions.length, tasks.length, transactions.length])
-
-  const backupItems = useMemo(() => (
-    [
-      { label: language === 'bn' ? 'টাস্ক' : 'Tasks', value: tasks.length },
-      { label: language === 'bn' ? 'ট্রান্স্যাকশন' : 'Transactions', value: transactions.length },
-      { label: language === 'bn' ? 'লোন' : 'Loans', value: loans.length },
-      { label: language === 'bn' ? 'বাজেট' : 'Budgets', value: budgets.length },
-      { label: language === 'bn' ? 'সেভিংস গোল' : 'Goals', value: savingsGoals.length },
-      { label: language === 'bn' ? 'সাবস্ক্রিপশন' : 'Subscriptions', value: subscriptions.length },
-      { label: language === 'bn' ? 'নামাজ লগ' : 'Namaz logs', value: namazRecords.length },
-    ]
-  ), [budgets.length, language, loans.length, namazRecords.length, savingsGoals.length, subscriptions.length, tasks.length, transactions.length])
+      ? `টাস্ক ${taskCount} · মানি ${moneyCount} · নামাজের দিন ${namazCount}`
+      : `Tasks ${taskCount} · Money ${moneyCount} · Prayer days ${namazCount}`
+  }, [budgets.length, language, loans.length, prayerLogs, savingsGoals.length, subscriptions.length, tasks.length, transactions.length])
 
   const handleExportTasksCsv = () => {
     const rows: string[][] = [
@@ -549,6 +421,7 @@ export default function SettingsPage() {
     if (!next) {
       setReminderPrefs(false)
       update({ notificationCategories: { ...notificationCategories, prayer: false } })
+      await cancelCategoryAppNotifications('prayer')
       return
     }
     const permission = await requestAppNotificationPermission()
@@ -579,39 +452,19 @@ export default function SettingsPage() {
   }
 
   const handleNotificationCategoryToggle = async (category: keyof typeof notificationCategories, next: boolean) => {
-    const categories = { ...notificationCategories, [category]: next }
-    update({ notificationCategories: categories })
-    if (!next) {
-      await cancelAllAppNotifications().catch(() => undefined)
-    } else if (!notificationsEnabled) {
-      await handleNotificationsToggle(true)
-    }
+    if (next && await requestAppNotificationPermission() !== 'granted') { showToast(t.toastNotifBlocked); return }
+    const settings = useSettingsStore.getState()
+    update({ notificationsEnabled: next || settings.notificationsEnabled, notificationCategories: { ...settings.notificationCategories, [category]: next } })
+    if (!next) await cancelCategoryAppNotifications(category)
   }
 
-  // Compute storage
-  const storageKB = getStorageSizeBytes()
-  const storagePercent = Math.min(storageKB / 500, 1) // assume ~500KB max for ring
-
-  // Compute health score
-  const healthScore = useMemo(() => {
-    let score = 0
-    if (pinEnabled) score += 30
-    if (biometricLockEnabled) score += 10
-    if (notificationsEnabled) score += 10
-    if (tasks.length > 0) score += 10
-    if (namazRecords.length > 0) score += 10
-    if (transactions.length > 0) score += 10
-    // backup check - if any data exists
-    if (tasks.length > 0 || transactions.length > 0 || namazRecords.length > 0) score += 20
-    return Math.min(score, 100)
-  }, [pinEnabled, biometricLockEnabled, notificationsEnabled, tasks.length, namazRecords.length, transactions.length])
-
-  const healthRingColor = healthScore >= 80 ? 'var(--st-success)' : healthScore >= 50 ? 'var(--st-gold)' : 'var(--st-danger)'
-  const healthRingOffset = 188.5 - (188.5 * healthScore / 100)
-  const healthRingCircumference = 188.5
-
-  // Storage ring circumference
-  const storageRingOffset = 188.5 - (188.5 * storagePercent)
+  useEffect(() => {
+    try {
+      setFileRestoredAt(localStorage.getItem(BACKUP_META_KEYS.lastFileCheck))
+      const bytes = getDeviceDataKeys(localStorage).reduce((n, key) => n + new Blob([key, localStorage.getItem(key) ?? '']).size, 0)
+      setStorageSize(`${(bytes / 1024).toFixed(1)} KiB`)
+    } catch { setStorageSize(null) }
+  }, [backupAction, dataSummary])
 
   // Toggle section collapse
   const toggleSection = (id: string) => {
@@ -656,10 +509,6 @@ export default function SettingsPage() {
           <linearGradient id="st-ring-grad" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="var(--st-accent)" />
             <stop offset="100%" stopColor="var(--st-accent-2)" />
-          </linearGradient>
-          <linearGradient id="st-health-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={healthScore >= 80 ? 'var(--st-success)' : healthScore >= 50 ? 'var(--st-gold)' : 'var(--st-danger)'} />
-            <stop offset="100%" stopColor={healthScore >= 80 ? '#34d399' : healthScore >= 50 ? '#dbb85c' : '#ef4444'} />
           </linearGradient>
         </defs>
       </svg>
@@ -943,13 +792,13 @@ export default function SettingsPage() {
             <div className="st-security-info">
               <div className="st-security-label">
                 {pinEnabled
-                  ? (language === 'bn' ? 'সুরক্ষিত' : 'Protected')
-                  : (language === 'bn' ? 'সুরক্ষিত নয়' : 'Not Protected')}
+                  ? (language === 'bn' ? 'অ্যাপ লক সক্রিয়' : 'App lock enabled')
+                  : (language === 'bn' ? 'অ্যাপ লক বন্ধ' : 'App lock off')}
               </div>
               <div className="st-security-status">
                 <span className={`st-security-dot ${pinEnabled ? 'st-security-dot--active' : 'st-security-dot--inactive'}`} />
                 {pinEnabled
-                  ? (language === 'bn' ? 'PIN & বায়োমেট্রিক সক্রিয়' : 'PIN & biometric active')
+                  ? (biometricLockEnabled ? (language === 'bn' ? 'PIN অথবা ফোন লক' : 'PIN or device authentication') : (language === 'bn' ? 'শুধু অ্যাপ PIN' : 'App PIN only'))
                   : (language === 'bn' ? 'কোনো PIN সেট করা নেই' : 'No PIN set')}
               </div>
             </div>
@@ -967,7 +816,7 @@ export default function SettingsPage() {
             icon={<Smartphone size={14} />}
             iconType="accent"
             label={t.biometricLock}
-            sub={biometricChecking ? 'Checking...' : biometricLockEnabled ? t.biometricActive : t.biometricInactive}
+            sub={biometricChecking ? (language === 'bn' ? 'যাচাই হচ্ছে…' : 'Checking…') : biometricLockEnabled ? t.biometricActive : t.biometricInactive}
             value={biometricLockEnabled}
             onChange={handleBiometricToggle}
           />
@@ -978,7 +827,7 @@ export default function SettingsPage() {
             label={t.autoLock}
             sub={t.autoLockSub}
             value={autoLockEnabled}
-            onChange={v => update({ autoLockEnabled: v })}
+            onChange={v => { if (v && !pinEnabled) { setShowPinSetup(true); return } update({ autoLockEnabled: v }) }}
           />
           {autoLockEnabled && (
             <RowChoice
@@ -990,7 +839,6 @@ export default function SettingsPage() {
           )}
         </Section>
 
-        {/* Data Health Score - Premium Ring */}
         <Section
           id="health"
           icon={<Heart size={16} />}
@@ -1000,26 +848,14 @@ export default function SettingsPage() {
           onToggle={() => toggleSection('health')}
         >
           <div className="st-health-score">
-            <div className="st-health-score-ring">
-              <svg viewBox="0 0 65 65">
-                <circle className="st-health-score-ring-bg" cx="32.5" cy="32.5" r="30" />
-                <circle
-                  className="st-health-score-ring-fill"
-                  cx="32.5"
-                  cy="32.5"
-                  r="30"
-                  stroke={healthRingColor}
-                  style={{ strokeDashoffset: healthRingOffset }}
-                />
-              </svg>
-              <div className="st-health-score-ring-center">{healthScore}</div>
-            </div>
             <div className="st-health-score-info">
-              <div className="st-health-score-title">{t.dataHealth}</div>
+              <div className="st-health-score-title">{language === 'bn' ? 'সর্বশেষ যাচাইকৃত Drive ব্যাকআপ' : 'Last verified Drive backup'}</div>
               <div className="st-health-score-desc">
-                {healthScore >= 80 ? (language === 'bn' ? 'চমৎকার! সবকিছু সুরক্ষিত' : 'Excellent! Everything is secure')
-                  : healthScore >= 50 ? (language === 'bn' ? 'ভালো, কিন্তু আরও উন্নতি সম্ভব' : 'Good, but can improve')
-                  : (language === 'bn' ? 'একটি PIN সেট করুন এবং ব্যাকআপ নিন' : 'Set a PIN and take a backup')}
+                {lastDriveBackup && Number.isFinite(Date.parse(lastDriveBackup)) ? new Date(lastDriveBackup).toLocaleString() : language === 'bn' ? 'যাচাইয়ের রেকর্ড নেই' : 'No verified backup recorded'}
+              </div>
+              <div className="st-health-score-title">{language === 'bn' ? 'সর্বশেষ যাচাইকৃত ফাইল রিস্টোর' : 'Last verified file restore'}</div>
+              <div className="st-health-score-desc">
+                {fileRestoredAt && Number.isFinite(Date.parse(fileRestoredAt)) ? new Date(fileRestoredAt).toLocaleString() : language === 'bn' ? 'যাচাইয়ের রেকর্ড নেই' : 'No verified restore recorded'}
               </div>
             </div>
           </div>
@@ -1029,12 +865,12 @@ export default function SettingsPage() {
         <Section
           id="cloud"
           icon={<Cloud size={16} />}
-          title={language === 'bn' ? 'ক্লাউড ও সিঙ্ক' : 'Cloud & Sync'}
-          desc={language === 'bn' ? 'গুগল ড্রাইভ সিঙ্ক ও ব্যাকআপ ম্যানেজমেন্ট' : 'Google Drive sync & backup management'}
+          title={language === 'bn' ? 'ড্রাইভ ব্যাকআপ' : 'Drive backups'}
+          desc={language === 'bn' ? 'নিজে ব্যাকআপ সংরক্ষণ ও পুনরুদ্ধার করুন' : 'Save or restore a backup manually'}
           collapsed={collapsedSections.has('cloud')}
           onToggle={() => toggleSection('cloud')}
         >
-          <CloudSyncCard />
+          {!collapsedSections.has('cloud') && <CloudSyncCard />}
         </Section>
 
         {/* Data Management */}
@@ -1059,7 +895,7 @@ export default function SettingsPage() {
             iconType="gold"
             label={t.backup}
             sub={t.backupSub}
-            onClick={() => setShowBackupModal(true)}
+            onClick={() => setBackupAction('export')}
           />
           <div className="st-divider" />
           <RowArrow
@@ -1067,7 +903,7 @@ export default function SettingsPage() {
             iconType="gold"
             label={t.restore}
             sub={t.restoreSub}
-            onClick={() => setShowRestoreModal(true)}
+            onClick={() => setBackupAction('import')}
           />
           <div className="st-divider" />
           <RowArrow
@@ -1086,14 +922,6 @@ export default function SettingsPage() {
             danger
             onClick={() => setShowClearModal(true)}
           />
-          <div className="st-divider" />
-          <RowArrow
-            icon={<RefreshCw size={14} />}
-            iconType="accent"
-            label={language === 'bn' ? '💼 অ্যাডভান্সড ব্যাকআপ' : '💼 Advanced Backup'}
-            sub={language === 'bn' ? 'ভ্যালিডেট, মার্জ, রিপ্লেস, স্ন্যাপশট' : 'Validate, Merge, Replace, Snapshot'}
-            onClick={() => setShowBackupManager(true)}
-          />
         </Section>
 
         {/* About */}
@@ -1106,34 +934,20 @@ export default function SettingsPage() {
           onToggle={() => toggleSection('about')}
         >
           <div className="st-about-card">
-            <img src="/icons/app-icon.png" alt="SelfSync" className="st-about-logo-img" />
+            <Image src="/icons/icon-192.png" width={48} height={48} alt="SelfSync" className="st-about-logo-img" />
             <div>
               <p className="st-about-name">SelfSync</p>
               <p className="st-about-ver">{t.version}</p>
             </div>
           </div>
 
-          {/* Storage Ring (replaces bar) */}
           <div className="st-storage-ring-section">
-            <div className="st-storage-ring">
-              <svg viewBox="0 0 65 65">
-                <circle className="st-storage-ring-bg" cx="32.5" cy="32.5" r="30" />
-                <circle
-                  className={`st-storage-ring-fill ${storagePercent > 0.7 ? 'st-storage-ring-fill--high' : ''} ${storagePercent > 0.9 ? 'st-storage-ring-fill--full' : 'st-storage-ring-fill--default'}`}
-                  cx="32.5"
-                  cy="32.5"
-                  r="30"
-                  style={{ strokeDashoffset: storageRingOffset }}
-                />
-              </svg>
-              <div className="st-storage-ring-center">{Math.round(storagePercent * 100)}%</div>
-            </div>
             <div className="st-storage-ring-info">
               <div className="st-storage-ring-label">
                 <HardDrive size={14} />
                 {' '}{t.storageUsed}
               </div>
-              <div className="st-storage-ring-value">{getStorageSize()}</div>
+              <div className="st-storage-ring-value">{storageSize ?? (language === 'bn' ? 'অজানা' : 'Not available')}</div>
               <div className="st-storage-breakdown">
                 <span className="st-storage-tag">
                   <span className="st-storage-tag-dot" style={{ background: 'var(--st-accent)' }} />
@@ -1163,10 +977,12 @@ export default function SettingsPage() {
             setEnableBiometricAfterPin(false)
             setShowPinSetup(false)
           }}
-          onSave={(pin) => {
-            update({ pinEnabled: true, pinHash: hashPin(pin), biometricLockEnabled: enableBiometricAfterPin ? true : biometricLockEnabled })
-            showToast(translations[language].toastPinSet)
-            if (enableBiometricAfterPin) showToast(translations[language].toastBiometricOn)
+          onSave={async (pin) => {
+            const verifier = await hashPin(pin)
+            const deviceVerified = enableBiometricAfterPin && (await getBiometricStatus()).available && await verifyDeviceBiometric()
+            resetPinRetries()
+            saveAppLock({ pinEnabled: true, pinHash: verifier, biometricLockEnabled: deviceVerified, autoLockEnabled: true })
+            showToast(enableBiometricAfterPin && !deviceVerified ? t.biometricUnavailable : t.toastPinSet)
             setEnableBiometricAfterPin(false)
             setShowPinSetup(false)
           }}
@@ -1178,29 +994,11 @@ export default function SettingsPage() {
           pinHash={pinHash}
           onClose={() => setShowPinDisable(false)}
           onConfirm={() => {
-            update({ pinEnabled: false, pinHash: undefined, biometricLockEnabled: false })
+            resetPinRetries()
+            saveAppLock({ pinEnabled: false, pinHash: undefined, biometricLockEnabled: false, autoLockEnabled: false })
             showToast(translations[language].toastPinRemoved)
             setShowPinDisable(false)
           }}
-        />
-      )}
-      {showBackupModal && (
-        <BackupModal
-          language={language}
-          title={t.backupTitle}
-          body={t.backupBody}
-          summaryTitle={t.backupIncludes}
-          items={backupItems}
-          confirmLabel={t.backupConfirm}
-          onConfirm={handleBackup}
-          onClose={() => setShowBackupModal(false)}
-        />
-      )}
-      {showRestoreModal && (
-        <RestoreModal
-          language={language}
-          onClose={() => setShowRestoreModal(false)}
-          onRestore={handleRestore}
         />
       )}
       {showClearModal && (
@@ -1211,7 +1009,7 @@ export default function SettingsPage() {
           confirmLabel={t.clearConfirm}
           confirmClass="mo-submit--exp"
           onConfirm={handleClearData}
-          onClose={() => setShowClearModal(false)}
+          onClose={() => { if (!clearing) setShowClearModal(false) }}
           icon={<Trash2 size={22} />}
           danger
         />
@@ -1226,10 +1024,11 @@ export default function SettingsPage() {
         />
       )}
 
-      {showBackupManager && (
+      {backupAction && (
         <BackupManagerDialog
-          open={showBackupManager}
-          onClose={() => setShowBackupManager(false)}
+          open
+          initialAction={backupAction}
+          onClose={() => setBackupAction(null)}
         />
       )}
 
@@ -1255,26 +1054,30 @@ function Section({ id, icon, title, desc, children, collapsed, onToggle }: {
   collapsed?: boolean;
   onToggle?: () => void;
 }) {
+  const Header = onToggle ? 'button' : 'div'
   return (
     <div className="st-section" id={id ? `st-section-${id}` : undefined}>
-      <div
+      <Header
+        aria-expanded={onToggle ? !collapsed : undefined}
+        aria-controls={id ? `st-body-${id}` : undefined}
+        style={{ width: '100%', textAlign: 'start' }}
         className={`st-section-head ${onToggle ? 'st-section-head--clickable' : ''}`}
         onClick={onToggle}
       >
         <span className="st-section-icon">{icon}</span>
-        <div className="st-section-title-group">
+        <span className="st-section-title-group">
           <span className="st-section-title">{title}</span>
           {desc && <span className="st-section-desc">{desc}</span>}
-        </div>
+        </span>
         {onToggle && (
           <span className={`st-section-chevron ${collapsed ? '' : 'st-section-chevron--open'}`}>
             <ChevronDown size={16} />
           </span>
         )}
-      </div>
-      <div className={`st-section-body ${collapsed ? 'st-section-body--collapsed' : 'st-section-body--expanded'}`}>
+      </Header>
+      <div id={id ? `st-body-${id}` : undefined} className={`st-section-body ${collapsed ? 'st-section-body--collapsed' : 'st-section-body--expanded'}`}>
         <div className="st-section-body-inner">
-          {children}
+          {!collapsed && children}
         </div>
       </div>
     </div>
@@ -1300,7 +1103,7 @@ function RowSwitch({ icon, iconType, label, sub, value, onChange }: {
         <span className="st-row-label">{label}</span>
         {sub && <span className="st-row-sub">{sub}</span>}
       </div>
-      <button className={`st-switch ${value ? 'st-switch--on' : ''}`} onClick={() => onChange(!value)} aria-label={label}>
+      <button type="button" role="switch" aria-checked={value} className={`st-switch ${value ? 'st-switch--on' : ''}`} onClick={() => onChange(!value)} aria-label={label}>
         <span className="st-switch-thumb" />
       </button>
     </div>
@@ -1386,16 +1189,17 @@ function RowExternalLink({ label, sub, href }: { label: string; sub?: string; hr
 }
 
 // ==================== Modal Components ====================
-function PinSetupModal({ language, onClose, onSave }: { language: Language; onClose: () => void; onSave: (pin: string) => void }) {
+function PinSetupModal({ language, onClose, onSave }: { language: Language; onClose: () => void; onSave: (pin: string) => Promise<void> }) {
   const t = translations[language]
   const [pin, setPin] = useState('')
   const [confirmPin, setConfirmPin] = useState('')
   const [step, setStep] = useState(0)
   const [error, setError] = useState('')
   const [showPin, setShowPin] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   const handleNext = () => {
-    if (pin.length < 4) {
+    if (!validPin(pin)) {
       setError(t.pinErrorShort)
       return
     }
@@ -1403,21 +1207,25 @@ function PinSetupModal({ language, onClose, onSave }: { language: Language; onCl
     setStep(1)
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (saving) return
     if (pin !== confirmPin) {
       setError(t.pinErrorMismatch)
       return
     }
-    onSave(pin)
+    setSaving(true)
+    try { await onSave(pin) } catch {
+      setError(language === 'bn' ? 'এই ডিভাইসে নিরাপদ PIN সংরক্ষণ করা যায়নি।' : 'Could not save a secure PIN on this device.')
+    } finally { setSaving(false) }
   }
 
   return (
-    <div className="mo-backdrop" onClick={onClose}>
-      <div className="mo-sheet" onClick={e => e.stopPropagation()}>
+    <div className="mo-backdrop" onClick={() => { if (!saving) onClose() }}>
+      <div className="mo-sheet" role="dialog" aria-modal="true" aria-label={t.pinSetupTitle} onClick={e => e.stopPropagation()}>
         <div className="mo-notch" />
         <div className="mo-head">
           <span className="mo-title">{step === 0 ? t.pinSetupTitle : t.pinConfirm}</span>
-          <button className="mo-close" onClick={onClose}><X size={16} /></button>
+          <button className="mo-close" data-back-dismiss aria-label={t.cancel} disabled={saving} onClick={onClose}><X size={16} /></button>
         </div>
         <div className="st-pin-wrap">
           <p className="st-pin-hint">{step === 0 ? t.pinEnter : t.pinConfirm}</p>
@@ -1426,11 +1234,15 @@ function PinSetupModal({ language, onClose, onSave }: { language: Language; onCl
               className="mo-inp"
               type={showPin ? 'text' : 'password'}
               inputMode="numeric"
+              aria-label={step === 0 ? t.pinEnter : t.pinConfirm}
+              autoComplete="new-password"
+              disabled={saving}
               maxLength={6}
               placeholder="••••"
               value={step === 0 ? pin : confirmPin}
               onChange={e => {
-                step === 0 ? setPin(e.target.value) : setConfirmPin(e.target.value)
+                const digits = normalizePin(e.target.value)
+                step === 0 ? setPin(digits) : setConfirmPin(digits)
                 setError('')
               }}
               autoFocus
@@ -1442,6 +1254,7 @@ function PinSetupModal({ language, onClose, onSave }: { language: Language; onCl
           {error && <p className="st-error">{error}</p>}
           <button
             className="mo-submit mo-submit--neu"
+            disabled={saving}
             onClick={step === 0 ? handleNext : handleSave}
           >
             {step === 0 ? t.pinNext : t.pinSave}
@@ -1457,22 +1270,29 @@ function PinDisableModal({ language, pinHash, onClose, onConfirm }: { language: 
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
   const [showPin, setShowPin] = useState(false)
+  const [checking, setChecking] = useState(false)
 
-  const handleConfirm = () => {
-    if (hashPin(pin) !== pinHash) {
-      setError(t.pinErrorWrong)
-      return
-    }
-    onConfirm()
+  const handleConfirm = async () => {
+    if (checking) return
+    setChecking(true)
+    try {
+      const result = await checkPinAttempt(pin, pinHash)
+      if (result === 'ok' && useSettingsStore.getState().pinHash === pinHash) onConfirm()
+      else if (result === 'wait') {
+        const secs = Math.ceil((pinRetryUntil() - Date.now()) / 1000)
+        setError(language === 'bn' ? `${secs} সেকেন্ড পরে চেষ্টা করুন।` : `Try again in ${secs} seconds.`)
+      } else setError(t.pinErrorWrong)
+    } catch { setError(language === 'bn' ? 'PIN যাচাই করা যায়নি।' : 'PIN verification is unavailable.') }
+    finally { setChecking(false) }
   }
 
   return (
-    <div className="mo-backdrop" onClick={onClose}>
-      <div className="mo-sheet" onClick={e => e.stopPropagation()}>
+    <div className="mo-backdrop" onClick={() => { if (!checking) onClose() }}>
+      <div className="mo-sheet" role="dialog" aria-modal="true" aria-label={t.pinDisableTitle} onClick={e => e.stopPropagation()}>
         <div className="mo-notch" />
         <div className="mo-head">
           <span className="mo-title">{t.pinDisableTitle}</span>
-          <button className="mo-close" onClick={onClose}><X size={16} /></button>
+          <button className="mo-close" data-back-dismiss aria-label={t.cancel} disabled={checking} onClick={onClose}><X size={16} /></button>
         </div>
         <div className="st-pin-wrap">
           <p className="st-pin-hint">{t.pinDisableConfirm}</p>
@@ -1480,7 +1300,9 @@ function PinDisableModal({ language, pinHash, onClose, onConfirm }: { language: 
             <input
               className="mo-inp"
               type={showPin ? 'text' : 'password'}
-              inputMode="numeric"
+              inputMode={isLegacyPinHash(pinHash) ? 'text' : 'numeric'}
+              aria-label={t.pinDisableConfirm}
+              autoComplete="current-password"
               maxLength={6}
               placeholder="••••"
               value={pin}
@@ -1492,80 +1314,8 @@ function PinDisableModal({ language, pinHash, onClose, onConfirm }: { language: 
             </button>
           </div>
           {error && <p className="st-error">{error}</p>}
-          <button className="mo-submit mo-submit--exp" onClick={handleConfirm}>
+          <button className="mo-submit mo-submit--exp" disabled={checking || !pin} onClick={handleConfirm}>
             {t.pinDisableBtn}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function BackupModal({ language, title, body, summaryTitle, items, confirmLabel, onConfirm, onClose }: {
-  language: Language; title: string; body: string; summaryTitle: string; items: { label: string; value: number }[]; confirmLabel: string; onConfirm: () => void; onClose: () => void
-}) {
-  return (
-    <div className="mo-backdrop" onClick={onClose}>
-      <div className="mo-sheet" onClick={e => e.stopPropagation()}>
-        <div className="mo-notch" />
-        <div className="mo-head">
-          <span className="mo-title">{title}</span>
-          <button className="mo-close" onClick={onClose}><X size={16} /></button>
-        </div>
-        <p style={{ fontSize: 13, color: 'var(--st-text-3)', marginBottom: 8, lineHeight: 1.5 }}>{body}</p>
-        <div className="st-confirm-body">
-          <div className="st-confirm-icon st-confirm-icon--gold">
-            <Download size={24} />
-          </div>
-          <div className="st-backup-block">
-            <div className="st-backup-title">{summaryTitle}</div>
-            <div className="st-backup-list">
-              {items.map((item) => (
-                <div key={item.label} className="st-backup-row">
-                  <span>{item.label}</span>
-                  <span className="st-backup-value">{item.value}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <button className="mo-submit mo-submit--neu" onClick={onConfirm}>
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function RestoreModal({ language, onClose, onRestore }: { language: Language; onClose: () => void; onRestore: (file: File) => void }) {
-  const t = translations[language]
-  const fileRef = useRef<HTMLInputElement>(null)
-
-  return (
-    <div className="mo-backdrop" onClick={onClose}>
-      <div className="mo-sheet" onClick={e => e.stopPropagation()}>
-        <div className="mo-notch" />
-        <div className="mo-head">
-          <span className="mo-title">{t.restoreTitle}</span>
-          <button className="mo-close" onClick={onClose}><X size={16} /></button>
-        </div>
-        <div className="st-restore-body">
-          <Upload size={40} className="st-restore-icon" />
-          <p className="st-restore-text">{t.restoreBody}</p>
-          <p className="st-restore-warn">{t.restoreWarn}</p>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".json"
-            style={{ display: 'none' }}
-            onChange={e => {
-              const file = e.target.files?.[0]
-              if (file) onRestore(file)
-            }}
-          />
-          <button className="st-file-label" onClick={() => fileRef.current?.click()}>
-            <UploadCloud size={16} />
-            {' '}{t.restoreSelect}
           </button>
         </div>
       </div>

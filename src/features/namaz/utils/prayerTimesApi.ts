@@ -1,150 +1,99 @@
-import { API_ENDPOINTS } from '../constants/apiEndpoints';
-import { NAMAZ_STORAGE_KEYS } from '../constants/storageKeys';
-import { PRAYER_NAME_LABELS } from '../constants/prayerNames';
-import { formatLocalDateKey } from './dateHelpers';
-import { getItem, setItem } from './storageHelpers';
-import type {
-  CanonicalPrayerName,
-  Madhab,
-  PrayerTime,
-  PrayerTimesRequest,
-  PrayerTimesResponse,
-} from '../types/prayer.types';
+import { CalculationMethod, Coordinates, HighLatitudeRule, Madhab, PrayerTimes } from 'adhan';
+import { PRAYER_NAMES, PRAYER_NAME_LABELS } from '../constants/prayerNames';
+import type { CanonicalPrayerTimes, Madhab as PrayerMadhab, PrayerLocation, PrayerTimesRequest, PrayerTimesResponse } from '../types/prayer.types';
+import { shiftDateKey, zonedDateKey, zoneFormats } from './dateHelpers';
 
-interface AladhanTimingResponse {
-  code: number;
-  status: string;
-  data: {
-    timings: Record<string, string>;
-    date: {
-      readable: string;
-      gregorian: { date: string };
-      hijri?: { date: string };
-    };
-    meta: {
-      timezone: string;
-      method?: { id: number; name: string };
-      latitude?: number;
-      longitude?: number;
-    };
-  };
+// These are the IDs already stored by our method picker, not AlAdhan API IDs.
+const methods: Record<number, () => ReturnType<typeof CalculationMethod.Karachi>> = {
+  1: CalculationMethod.MuslimWorldLeague, 2: CalculationMethod.NorthAmerica,
+  3: CalculationMethod.Egyptian, 4: CalculationMethod.UmmAlQura, 5: CalculationMethod.Karachi,
+};
+
+export function validCoordinates(latitude: number, longitude: number): boolean {
+  return Number.isFinite(latitude) && Math.abs(latitude) <= 90 && Number.isFinite(longitude) && Math.abs(longitude) <= 180;
 }
 
-type PrayerTimesCache = Record<string, { savedAt: number; value: PrayerTimesResponse }>;
-
-const CACHE_MAX_AGE_MS = 1000 * 60 * 60 * 12;
-const inFlightRequests = new Map<string, Promise<PrayerTimesResponse>>();
-
-function formatDate(date: Date | string): string {
-  if (typeof date === 'string') return date;
-  return formatLocalDateKey(date);
+export function hasPrayerLocation(location: PrayerLocation): boolean {
+  return (location?.source === 'manual' || location?.source === 'device') && validCoordinates(location.latitude, location.longitude);
 }
 
-function cacheKey(input: PrayerTimesRequest): string {
-  return [
-    formatDate(input.date),
-    input.latitude.toFixed(4),
-    input.longitude.toFixed(4),
-    input.method,
-    input.madhab,
-  ].join(':');
+export function validTimezone(zone: unknown): zone is string {
+  if (typeof zone !== 'string' || !zone.trim()) return false;
+  try { zoneFormats(zone); return true; } catch { return false; }
 }
 
-function cleanTime(value: string): string {
-  return value.replace(/\s*\(.+\)\s*$/, '').trim();
-}
-
-function mapTiming(name: CanonicalPrayerName, timings: Record<string, string>): PrayerTime {
-  const apiName = PRAYER_NAME_LABELS[name].en;
-  return {
-    name,
-    label: PRAYER_NAME_LABELS[name].bn,
-    time: cleanTime(timings[apiName] ?? '00:00'),
-  };
-}
-
-function normalizeResponse(
-  input: PrayerTimesRequest,
-  payload: AladhanTimingResponse
-): PrayerTimesResponse {
-  const { timings, date, meta } = payload.data;
-
-  return {
-    date: formatDate(input.date),
-    readableDate: date.readable,
-    hijriDate: date.hijri?.date,
-    timezone: meta.timezone,
-    latitude: input.latitude,
-    longitude: input.longitude,
-    method: input.method,
-    madhab: input.madhab,
-    timings: {
-      fajr: mapTiming('fajr', timings),
-      dhuhr: mapTiming('dhuhr', timings),
-      asr: mapTiming('asr', timings),
-      maghrib: mapTiming('maghrib', timings),
-      isha: mapTiming('isha', timings),
-    },
-    rawTimings: {
-      Fajr: cleanTime(timings.Fajr),
-      Sunrise: cleanTime(timings.Sunrise),
-      Dhuhr: cleanTime(timings.Dhuhr),
-      Asr: cleanTime(timings.Asr),
-      Maghrib: cleanTime(timings.Maghrib),
-      Isha: cleanTime(timings.Isha),
-    },
-  };
-}
-
-export async function fetchPrayerTimes(input: PrayerTimesRequest, signal?: AbortSignal): Promise<PrayerTimesResponse> {
-  const key = cacheKey(input);
-  const cache = getItem<PrayerTimesCache>(NAMAZ_STORAGE_KEYS.prayerTimesCache, {});
-  const cached = cache[key];
-
-  if (cached && Date.now() - cached.savedAt < CACHE_MAX_AGE_MS) {
-    return cached.value;
+export function calculatePrayerDay(input: PrayerTimesRequest): PrayerTimesResponse {
+  const { latitude, longitude, timezone, date, method, madhab } = input;
+  if (!validCoordinates(latitude, longitude) || !validTimezone(timezone)) throw new Error('Check your prayer coordinates and time zone.');
+  if (!Object.hasOwn(methods, method) || !['shafi', 'hanafi'].includes(madhab)) throw new Error('Select a supported calculation method and madhab.');
+  const params = methods[method]();
+  params.madhab = madhab === 'hanafi' ? Madhab.Hanafi : Madhab.Shafi;
+  const hijri = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', calendar: 'islamic-umalqura', day: 'numeric', month: 'long', year: 'numeric' });
+  const hasHijri = hijri.resolvedOptions().calendar === 'islamic-umalqura';
+  if (method === 4) {
+    if (!hasHijri) throw new Error('Umm al-Qura calendar unavailable on this device.');
+    // The Hijri date advances at sunset. adhan documents a 120-minute Isha on Ramadan nights instead of 90.
+    const eveningDate = new Date(`${shiftDateKey(date, 1)}T12:00:00Z`);
+    if (hijri.formatToParts(eveningDate).some(p => p.type === 'month' && p.value === 'Ramadan')) params.adjustments.isha = 30;
   }
-
-  const inFlight = !signal ? inFlightRequests.get(key) : undefined;
-  if (inFlight) return inFlight;
-
-  const params = new URLSearchParams({
-    latitude: String(input.latitude),
-    longitude: String(input.longitude),
-    method: String(input.method),
-    school: input.madhab === 'hanafi' ? '1' : '0',
-  });
-
-  const request = (async () => {
-    // External data fetch: Aladhan API returns prayer timings for one date and location.
-    const response = await fetch(`${API_ENDPOINTS.aladhanTimings}/${formatDate(input.date)}?${params.toString()}`, { signal });
-    if (!response.ok) {
-      throw new Error(`Failed to fetch prayer times: ${response.status}`);
-    }
-
-    const payload = (await response.json()) as AladhanTimingResponse;
-    if (payload.code !== 200 || !payload.data?.timings) {
-      throw new Error(payload.status || 'Invalid prayer times response');
-    }
-
-    const value = normalizeResponse(input, payload);
-    setItem<PrayerTimesCache>(NAMAZ_STORAGE_KEYS.prayerTimesCache, {
-      ...getItem<PrayerTimesCache>(NAMAZ_STORAGE_KEYS.prayerTimesCache, {}),
-      [key]: { savedAt: Date.now(), value },
-    });
-
-    return value;
-  })();
-
-  if (!signal) inFlightRequests.set(key, request);
-  try {
-    return await request;
-  } finally {
-    if (!signal) inFlightRequests.delete(key);
+  const coordinates = new Coordinates(latitude, longitude);
+  params.highLatitudeRule = HighLatitudeRule.recommended(coordinates);
+  const calculate = (offset: number) => {
+    const [y, m, d] = shiftDateKey(date, offset).split('-').map(Number);
+    // adhan reads *local calendar fields* as input and returns absolute UTC instants.
+    return new PrayerTimes(coordinates, new Date(y, m - 1, d, 12), params);
+  };
+  let times = calculate(0);
+  const solarDay = zonedDateKey(times.dhuhr, timezone);
+  if (solarDay !== date) times = calculate(solarDay > date ? -1 : 1); // Political date line, e.g. Samoa.
+  const epochs = [times.fajr, times.sunrise, times.dhuhr, times.asr, times.maghrib, times.isha];
+  if (zonedDateKey(times.dhuhr, timezone) !== date || epochs.some((t, i) => !Number.isFinite(+t) || (i > 0 && t <= epochs[i - 1]))) {
+    throw new Error('No reliable prayer times for this date and location. Consult your local mosque.');
   }
+  const { clock } = zoneFormats(timezone);
+  const timings = Object.fromEntries(PRAYER_NAMES.map(name => [name, {
+    name, label: PRAYER_NAME_LABELS[name].bn, time: clock.format(times[name]), timestamp: times[name].toISOString(),
+  }])) as CanonicalPrayerTimes;
+  return {
+    ...input, timings, readableDate: date, sunriseTimestamp: times.sunrise.toISOString(),
+    hijriDate: hasHijri ? hijri.format(new Date(`${date}T12:00:00Z`)) : undefined,
+    rawTimings: { Fajr: timings.fajr.time, Sunrise: clock.format(times.sunrise), Dhuhr: timings.dhuhr.time,
+      Asr: timings.asr.time, Maghrib: timings.maghrib.time, Isha: timings.isha.time },
+  };
 }
 
-export function getCachedPrayerTimes(input: PrayerTimesRequest): PrayerTimesResponse | null {
-  const cached = getItem<PrayerTimesCache>(NAMAZ_STORAGE_KEYS.prayerTimesCache, {})[cacheKey(input)];
-  return cached?.value ?? null;
+export function calculatePrayerDays(input: PrayerTimesRequest, count: number) {
+  const days: PrayerTimesResponse[] = [];
+  for (let i = 0; i < count; i++) {
+    try {
+      const day = calculatePrayerDay({ ...input, date: shiftDateKey(input.date, i) });
+      if (i) days[i - 1].nextFajr = day.timings.fajr;
+      days.push(day);
+    } catch (error) {
+      if (!i) throw error;
+      break; // Never substitute a previous day when a later day cannot be calculated.
+    }
+  }
+  return days;
+}
+
+export function prayerScheduleFor(location: PrayerLocation, method: number, madhab: PrayerMadhab, date: string, count = 2) {
+  let days: PrayerTimesResponse[] = [];
+  let data: PrayerTimesResponse | null = null;
+  let error: string | null = null;
+  if (!hasPrayerLocation(location) || !validTimezone(location.timezone)) error = 'Set a location and time zone in Namaz preferences.';
+  else {
+    const input = { latitude: location.latitude, longitude: location.longitude, timezone: location.timezone, date, method, madhab };
+    try {
+      days = calculatePrayerDays(input, count);
+      data = days[0] ?? null;
+      if (data) {
+        // Yesterday's Isha (or an offset from it) can still be in the future after civil midnight.
+        try { days.unshift({ ...calculatePrayerDay({ ...input, date: shiftDateKey(date, -1) }), nextFajr: data.timings.fajr }); }
+        catch { /* A missing previous solar day does not invalidate today's schedule. */ }
+      }
+    }
+    catch (e) { error = e instanceof Error ? e.message : 'Prayer times unavailable.'; }
+  }
+  return { data, days, date, error };
 }

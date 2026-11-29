@@ -3,11 +3,9 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import TopbarNav, { type ActiveTab } from './TopbarNav';
 import DashboardView from './DashboardView';
 import { usePrayerTimes } from '../hooks/usePrayerTimes';
-import { useAzanScheduler } from '../hooks/useAzanScheduler';
 import { useLocationSync } from '../hooks/useLocationSync';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useSwipeNavigation } from '../hooks/useSwipeNavigation';
@@ -30,21 +28,13 @@ const PreferencesView = dynamic(() => import('./PreferencesView'), { loading: ta
 
 export function NamazTabWrapper() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
-  const [animateKey, setAnimateKey] = useState(0);
-  const { language } = useSettingsStore();
-  const locationSync = useLocationSync({ force: true, watch: false, deferMs: 1200 });
-  const { data: prayerTimes } = usePrayerTimes();
-  const azan = useAzanScheduler(prayerTimes);
+  const language = useSettingsStore(s => s.language);
+  const locationSync = useLocationSync();
+  const { data: prayerTimes, days, date, error } = usePrayerTimes();
 
   // Haptic + keyboard support for tab changes
   const handleTabChange = useCallback((tab: ActiveTab) => {
-    setActiveTab((current) => {
-      if (tab === current) return current;
-      void triggerHaptic('light');
-      vibrateBrowser(5);
-      setAnimateKey((k) => k + 1);
-      return tab;
-    });
+    setActiveTab(tab);
   }, []);
 
   // Swipe between dashboard/qibla/tasbih
@@ -53,7 +43,6 @@ export function NamazTabWrapper() {
     if (idx < TAB_ORDER.length - 1) {
       triggerHaptic('light');
       vibrateBrowser(5);
-      setAnimateKey((k) => k + 1);
       setActiveTab(TAB_ORDER[idx + 1]);
     }
   }, [activeTab]);
@@ -63,7 +52,6 @@ export function NamazTabWrapper() {
     if (idx > 0) {
       triggerHaptic('light');
       vibrateBrowser(5);
-      setAnimateKey((k) => k + 1);
       setActiveTab(TAB_ORDER[idx - 1]);
     }
   }, [activeTab]);
@@ -75,6 +63,7 @@ export function NamazTabWrapper() {
   });
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('panel') === 'preferences') setActiveTab('preferences');
     const openQibla = () => handleTabChange('qibla');
     const openDua = () => handleTabChange('dua');
     window.addEventListener('namaz:open-qibla', openQibla);
@@ -109,40 +98,34 @@ export function NamazTabWrapper() {
         className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6"
         {...(isPrimaryTab ? swipeHandlers : {})}
       >
-        <div className="mt-6 transition-all duration-300 relative" style={{ zIndex: 1 }}>
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={`${activeTab}-${animateKey}`}
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ type: 'spring', stiffness: 200, damping: 25 }}
-            >
+        <div className="mt-6 relative" style={{ zIndex: 1 }}>
               <SafeRender
+                key={activeTab}
                 name={`Namaz ${activeTab}`}
-                fallback={<div className="rounded-2xl p-5 text-sm font-semibold nz-card nz-text">This Namaz section recovered from an error. Please switch tabs and try again.</div>}
+                fallback={<div role="alert" className="rounded-2xl p-5 text-sm font-semibold nz-card nz-text">{language === 'bn' ? 'এই অংশটি খোলা যায়নি। অন্য ট্যাব থেকে ফিরে আবার চেষ্টা করুন।' : 'This section could not be opened. Switch tabs and try again.'}</div>}
               >
                 {activeTab === 'dashboard' && (
                   <DashboardView
-                    azan={azan}
                     prayerTimesResponse={prayerTimes}
-                    locationLabel={locationSync.label}
+                    date={date}
+                    days={days}
+                    error={error}
+                    locationLabel={locationSync.label ? `${locationSync.location.source === 'device' ? (language === 'bn' ? 'সংরক্ষিত GPS' : 'Saved GPS') : (language === 'bn' ? 'ম্যানুয়াল' : 'Manual')}: ${locationSync.label}` : ''}
                     locationStatus={locationSync.status}
+                    onConfigure={() => handleTabChange('preferences')}
                     onOpenQuran={() => handleTabChange('quran')}
                     language={language}
                   />
                 )}
-                {activeTab === 'logs' && <LogsView />}
-                {activeTab === 'calendar' && <CalendarView />}
-                {activeTab === 'qibla' && <QiblaView />}
+                {activeTab === 'logs' && <LogsView today={date} />}
+                {activeTab === 'calendar' && <CalendarView today={date} />}
+                {activeTab === 'qibla' && <QiblaView detecting={locationSync.status === 'loading'} onConfigure={() => handleTabChange('preferences')} />}
                 {activeTab === 'tasbih' && <TasbihView />}
                 {activeTab === 'dua' && <DuaView />}
                 {activeTab === 'quran' && <QuranView />}
                 {activeTab === 'insights' && <InsightsView />}
                 {activeTab === 'preferences' && <PreferencesView />}
               </SafeRender>
-            </motion.div>
-          </AnimatePresence>
         </div>
       </div>
 

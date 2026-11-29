@@ -1,0 +1,12 @@
+.shell-search { position: fixed; inset: auto 0 0; margin: 0 auto; padding: 0; width: min(100%, 34rem); max-width: 100%; max-height: min(85dvh, 45rem); border: 1px solid rgb(var(--border)); border-radius: 1rem 1rem 0 0; background: rgb(var(--bg)); color: rgb(var(--fg)); }
+.shell-search::backdrop { background: rgba(8, 10, 20, .62); }
+.shell-search-inner { padding: .65rem max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
+.shell-search header, .shell-search-results a { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.shell-search h2 { font-size: 1.2rem; font-weight: 700; }
+.shell-search input { display: block; width: 100%; min-height: 48px; border: 1px solid rgb(var(--border)); border-radius: .6rem; background: rgb(var(--card)); padding: .5rem .75rem; font-size: 1rem; }
+.shell-search p { margin-block: .7rem; font-size: .9rem; color: rgb(var(--muted)); }
+.shell-search h3 { margin: .8rem 0 .2rem; font-size: .85rem; font-weight: 700; }
+.shell-search-results a { min-height: 46px; padding: .4rem; border-top: 1px solid rgb(var(--border)); overflow-wrap: anywhere; }
+.shell-search-results a span { flex: none; color: rgb(var(--muted)); }
+.shell-search-results a:hover { background: rgb(var(--card)); }
+@media (min-width: 600px) { .shell-search { inset: 0; margin: auto; border-radius: .9rem; } }

@@ -1,6 +1,7 @@
-import type { PrayerTimesResponse } from '../types/prayer.types';
+import type { PrayerTime, PrayerTimesResponse } from '../types/prayer.types';
+import { PRAYER_NAMES } from '../constants/prayerNames';
 
-export const AZAN_PRAYER_ORDER = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as const;
+export const AZAN_PRAYER_ORDER = PRAYER_NAMES;
 
 export type AzanPrayerName = (typeof AZAN_PRAYER_ORDER)[number];
 export type PrayerWindowStatus = 'before' | 'active' | 'ended';
@@ -21,9 +22,7 @@ export interface PrayerWindow {
   endsTomorrow: boolean;
 }
 
-const DEFAULT_TIME_ZONE = 'Asia/Dhaka';
-
-function getTimeZoneParts(date: Date, timeZone = DEFAULT_TIME_ZONE) {
+function getTimeZoneParts(date: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     year: 'numeric',
@@ -46,7 +45,7 @@ function getTimeZoneParts(date: Date, timeZone = DEFAULT_TIME_ZONE) {
   };
 }
 
-function getTimeZoneOffsetMs(date: Date, timeZone = DEFAULT_TIME_ZONE): number {
+function getTimeZoneOffsetMs(date: Date, timeZone: string): number {
   const parts = getTimeZoneParts(date, timeZone);
   const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
   return asUtc - date.getTime();
@@ -58,75 +57,60 @@ function zonedWallTimeToDate(
   day: number,
   hours: number,
   minutes: number,
-  timeZone = DEFAULT_TIME_ZONE
+  timeZone: string
 ): Date {
   const utcGuess = Date.UTC(year, month - 1, day, hours, minutes, 0, 0);
   const firstPass = new Date(utcGuess - getTimeZoneOffsetMs(new Date(utcGuess), timeZone));
   return new Date(utcGuess - getTimeZoneOffsetMs(firstPass, timeZone));
 }
 
-export function buildPrayerDate(time: string, baseDate: Date = new Date(), timeZone = DEFAULT_TIME_ZONE): Date {
+export function buildPrayerDate(time: string, baseDate: Date, timeZone: string): Date {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return new Date(NaN);
   const [hours, minutes] = time.split(':').map(Number);
   const parts = getTimeZoneParts(baseDate, timeZone);
-  return zonedWallTimeToDate(parts.year, parts.month, parts.day, hours || 0, minutes || 0, timeZone);
+  const near = new Date(+baseDate + ((hours - parts.hour) * 60 + minutes - parts.minute) * 60000);
+  const matches = (date: Date) => {
+    const p = getTimeZoneParts(date, timeZone);
+    return p.year === parts.year && p.month === parts.month && p.day === parts.day && p.hour === hours && p.minute === minutes;
+  };
+  if (matches(near)) return near;
+  const fixed = zonedWallTimeToDate(parts.year, parts.month, parts.day, hours, minutes, timeZone);
+  return matches(fixed) ? fixed : new Date(NaN); // A wall time in a DST gap does not exist.
 }
 
-export function getNextAzan(prayerTimes?: PrayerTimesResponse | null, now: Date = new Date()) {
-  if (!prayerTimes) return null;
-  const timeZone = prayerTimes.timezone || DEFAULT_TIME_ZONE;
-
-  for (const prayer of AZAN_PRAYER_ORDER) {
-    const entry = prayerTimes.timings[prayer];
-    const target = buildPrayerDate(entry.time, now, timeZone);
-    if (target.getTime() > now.getTime()) {
-      return { prayer, label: entry.label, time: entry.time, displayTime: formatPrayerTime12h(entry.time), target };
+export function getNextPrayer(days: PrayerTimesResponse[], now: Date) {
+  let next: PrayerTime | null = null;
+  for (const day of days) {
+    for (const name of PRAYER_NAMES) {
+      const prayer = day.timings[name];
+      if (Date.parse(prayer.timestamp) > +now && (!next || prayer.timestamp < next.timestamp)) next = prayer;
     }
   }
+  return next;
+}
 
-  const fajr = prayerTimes.timings.fajr;
-  const target = buildPrayerDate(fajr.time, now, timeZone);
-  target.setUTCDate(target.getUTCDate() + 1);
-  return { prayer: 'fajr' as const, label: fajr.label, time: fajr.time, displayTime: formatPrayerTime12h(fajr.time), target };
+export function prayerEnd(day: PrayerTimesResponse, prayer: AzanPrayerName) {
+  if (prayer === 'fajr') return { time: day.rawTimings.Sunrise ?? '--:--', timestamp: day.sunriseTimestamp };
+  if (prayer === 'isha') return day.nextFajr;
+  return day.timings[PRAYER_NAMES[PRAYER_NAMES.indexOf(prayer) + 1]];
 }
 
 export function buildPrayerWindows(prayerTimes?: PrayerTimesResponse | null, now: Date = new Date()): PrayerWindow[] {
   if (!prayerTimes) return [];
 
-  const timeZone = prayerTimes.timezone || DEFAULT_TIME_ZONE;
   const starts = AZAN_PRAYER_ORDER.map((prayer) => ({
     prayer,
     label: prayerTimes.timings[prayer].label,
     time: prayerTimes.timings[prayer].time,
-    date: buildPrayerDate(prayerTimes.timings[prayer].time, now, timeZone),
+    date: new Date(prayerTimes.timings[prayer].timestamp),
   }));
 
-  if (starts[starts.length - 1].date.getTime() <= starts[0].date.getTime()) {
-    starts[starts.length - 1].date.setUTCDate(starts[starts.length - 1].date.getUTCDate() - 1);
-  }
-
   const nowMs = now.getTime();
-  return starts.map((entry, index) => {
-    let end: Date;
-    let endTime: string;
-    let endsTomorrow = false;
-
-    if (entry.prayer === 'fajr' && prayerTimes.rawTimings.Sunrise) {
-      end = buildPrayerDate(prayerTimes.rawTimings.Sunrise, now, timeZone);
-      endTime = prayerTimes.rawTimings.Sunrise;
-    } else {
-      const next = starts[index + 1] ?? starts[0];
-      end = new Date(next.date);
-      endTime = next.time;
-      if (index === starts.length - 1) {
-        end.setUTCDate(end.getUTCDate() + 1);
-        endsTomorrow = true;
-      }
-    }
-
-    if (end.getTime() <= entry.date.getTime()) {
-      end.setUTCDate(end.getUTCDate() + 1);
-      endsTomorrow = true;
-    }
+  return starts.flatMap((entry): PrayerWindow[] => {
+    const limit = prayerEnd(prayerTimes, entry.prayer);
+    if (!limit) return [];
+    const end = new Date(limit.timestamp), endTime = limit.time;
+    if (!(end > entry.date)) return [];
 
     const isCurrent = nowMs >= entry.date.getTime() && nowMs < end.getTime();
     const isNext = entry.date.getTime() > nowMs && !starts.some((candidate) => {
@@ -134,7 +118,7 @@ export function buildPrayerWindows(prayerTimes?: PrayerTimesResponse | null, now
       return candidate.date.getTime() < entry.date.getTime();
     });
 
-    return {
+    return [{
       prayer: entry.prayer,
       label: entry.label,
       start: entry.date,
@@ -147,8 +131,8 @@ export function buildPrayerWindows(prayerTimes?: PrayerTimesResponse | null, now
       remainingSeconds: Math.max(0, Math.floor(((isCurrent ? end : entry.date).getTime() - nowMs) / 1000)),
       isCurrent,
       isNext,
-      endsTomorrow,
-    };
+      endsTomorrow: entry.prayer === 'isha',
+    }];
   });
 }
 
@@ -158,21 +142,7 @@ export function getCurrentOrNextPrayer(prayerTimes?: PrayerTimesResponse | null,
   if (current) return current;
   const next = windows.find((window) => window.start.getTime() > now.getTime());
   if (next) return { ...next, isNext: true };
-  const fajr = windows[0];
-  if (!fajr) return null;
-  const tomorrowStart = new Date(fajr.start);
-  const tomorrowEnd = new Date(fajr.end);
-  tomorrowStart.setUTCDate(tomorrowStart.getUTCDate() + 1);
-  tomorrowEnd.setUTCDate(tomorrowEnd.getUTCDate() + 1);
-  return {
-    ...fajr,
-    start: tomorrowStart,
-    end: tomorrowEnd,
-    status: 'before',
-    remainingSeconds: Math.max(0, Math.floor((tomorrowStart.getTime() - now.getTime()) / 1000)),
-    isCurrent: false,
-    isNext: true,
-  };
+  return null;
 }
 
 export function formatRemaining(target?: Date | null, now: Date = new Date()): string {
@@ -195,6 +165,7 @@ function toBanglaDigits(value: string): string {
 }
 
 export function formatPrayerTime12h(time: string, options: PrayerTimeFormatOptions = {}): string {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return '--:--';
   const [rawHours, rawMinutes] = time.split(':').map(Number);
   const hours = Number.isFinite(rawHours) ? rawHours : 0;
   const minutes = Number.isFinite(rawMinutes) ? rawMinutes : 0;

@@ -1,39 +1,39 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState } from 'react'
 import { EXPENSE_CATEGORIES, CATEGORY_META } from '../constants'
 import { formatCurrency, getCurrentMonth } from '../utils'
 import type { MonthlyBudget, Transaction } from '@/lib/types'
+import { selectBudgetUsage, selectCategoryBreakdown } from '../selectors'
+import { parseMoneyInput } from '../ledger'
 
 export default function BudgetTab({ budgets, transactions, currency_symbol, language, month, t, onSetBudget }: any) {
   const [editing, setEditing] = useState(false)
   const [salaryInput, setSalaryInput] = useState('')
   const [budgetInputs, setBudgetInputs] = useState<Record<string, string>>({})
+  const [error, setError] = useState('')
 
   const currentBudget = budgets.find((b: MonthlyBudget) => b.month === month)
-  const monthTxns = transactions.filter((t: Transaction) => t.date.startsWith(month) && t.type === 'expense')
-
-  const spending = useMemo(() => {
-    const map: Record<string, number> = {}
-    monthTxns.forEach((t: Transaction) => { map[t.category] = (map[t.category] || 0) + t.amount })
-    return map
-  }, [monthTxns])
-
-  const totalSpent = Object.values(spending).reduce((a: number, b: number) => a + b, 0)
+  const spending = selectCategoryBreakdown(transactions, month)
+  const { spent: totalSpent, limit, remaining } = selectBudgetUsage(currentBudget, spending)
   const salary = currentBudget?.salary || 0
-  const remaining = salary - totalSpent
-  const pctUsed = salary > 0 ? (totalSpent / salary) * 100 : 0
-  const statusLabel = pctUsed >= 100 ? 'Over budget' : pctUsed >= 80 ? 'Watch closely' : salary > 0 ? 'On track' : 'Not set'
+  const pctUsed = limit > 0 ? (totalSpent / limit) * 100 : 0
+  const statusLabel = pctUsed > 100 ? 'Over budget' : pctUsed === 100 ? 'At limit' : pctUsed >= 80 ? 'Watch closely' : limit > 0 ? 'On track' : 'Not set'
   const statusColor = pctUsed >= 100 ? 'var(--mon-expense)' : pctUsed >= 80 ? 'var(--mon-gold)' : 'var(--mon-income)'
   const topCategory = Object.entries(spending).sort((a, b) => b[1] - a[1])[0]
 
   const handleSave = () => {
     const newBudgets: Record<string, number> = {}
-    EXPENSE_CATEGORIES.forEach((cat) => {
-      const val = parseFloat(budgetInputs[cat] || '0')
+    for (const cat of EXPENSE_CATEGORIES) {
+      const val = parseMoneyInput(budgetInputs[cat] || '0')
+      if (!Number.isFinite(val)) return setError('Enter nonnegative category limits with at most two decimals.')
       if (val > 0) newBudgets[cat] = val
-    })
-    onSetBudget({ month, salary: parseFloat(salaryInput) || 0, budgets: newBudgets })
+    }
+    const income = parseMoneyInput(salaryInput || '0')
+    if (!Number.isFinite(income)) return setError('Enter valid expected income or leave it blank.')
+    const reason = onSetBudget({ month, salary: income, budgets: newBudgets })
+    if (reason) return setError(reason)
+    setError('')
     setEditing(false)
   }
 
@@ -46,13 +46,13 @@ export default function BudgetTab({ budgets, transactions, currency_symbol, lang
             <h3 className="mt-1 text-[18px] font-black" style={{ color: statusColor }}>{statusLabel}</h3>
           </div>
           <span className="rounded-full px-3 py-1 text-[12px] font-bold" style={{ background: 'var(--mon-surface-2)', color: statusColor }}>
-            {Math.round(pctUsed)}%
+            {limit > 0 ? `${Math.round(pctUsed)}%` : 'Not set'}
           </span>
         </div>
         <p className="mt-2 text-[13px] leading-5" style={{ color: 'var(--mon-text-2)' }}>
-          {salary > 0
-            ? `You have spent ${formatCurrency(totalSpent, currency_symbol)} of ${formatCurrency(salary, currency_symbol)} this month.`
-            : 'Set a monthly income and category limits to see meaningful budget guidance.'}
+          {limit > 0
+            ? `Spending in capped categories: ${formatCurrency(totalSpent, currency_symbol)} of ${formatCurrency(limit, currency_symbol)} this month.`
+            : 'Set category limits to track a budget. Expected income is not a spending limit.'}
         </p>
         {topCategory && (
           <p className="mt-1 text-[12px]" style={{ color: 'var(--mon-text-3)' }}>
@@ -94,13 +94,14 @@ export default function BudgetTab({ budgets, transactions, currency_symbol, lang
                 </div>
               ))}
             </div>
+            {error && <p role="alert" className="text-sm text-[var(--mon-expense)]">{error}</p>}
             <button onClick={handleSave}
               className="w-full py-2.5 rounded-[var(--mon-radius-lg)] text-[14px] font-semibold text-white transition-all active:scale-[0.98]"
               style={{ background: 'linear-gradient(135deg, var(--mon-gold), var(--mon-gold-2))', boxShadow: '0 4px 16px var(--mon-gold-glow)' }}>
               {t.save}
             </button>
           </div>
-        ) : (
+        ) : limit > 0 ? (
           <>
             <div className="flex items-center justify-between mb-2">
               <span className="text-[14px] font-semibold" style={{ color: 'var(--mon-text-2)' }}>{formatCurrency(totalSpent, currency_symbol)} <span className="text-[11px]" style={{ color: 'var(--mon-text-3)' }}>{t.budgetUsed}</span></span>
@@ -113,7 +114,7 @@ export default function BudgetTab({ budgets, transactions, currency_symbol, lang
             </div>
             <p className="text-[11px] mt-1.5" style={{ color: 'var(--mon-text-3)' }}>{Math.round(pctUsed)}% {t.budgetUsed}</p>
           </>
-        )}
+        ) : <p className="text-sm">No category limits set.</p>}
       </div>
 
       {/* Category Budgets */}

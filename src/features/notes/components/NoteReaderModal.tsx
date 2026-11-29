@@ -1,9 +1,8 @@
 'use client'
 
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  X,
   Pin,
   Trash2,
   Copy,
@@ -24,14 +23,15 @@ import {
   Archive,
   RotateCcw,
   Bell,
-  BellOff,
 } from 'lucide-react'
-import { Note, NOTE_CATEGORY_COLORS, NOTE_CATEGORIES, NoteCategory } from '../types'
+import { Note, NOTE_CATEGORY_COLORS, NOTE_CATEGORIES, NoteCategory, isNoteImage, noteWebUrl, noteStatus } from '../types'
 import { useNotesStore } from '../store/notesStore'
 import AddNoteModal from './AddNoteModal'
+import NoteBody from './NoteBody'
 
 interface NoteReaderModalProps {
-  noteId: string | null
+  noteId: string
+  onTrashed: (id: string) => void
   onClose: () => void
 }
 
@@ -73,15 +73,16 @@ function noteTypeIcon(type: string) {
   }
 }
 
-export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProps) {
+export default function NoteReaderModal({ noteId, onClose, onTrashed }: NoteReaderModalProps) {
   const notes = useNotesStore((s) => s.notes)
-  const deleteNote = useNotesStore((s) => s.deleteNote)
+  const permanentDeleteNote = useNotesStore(s => s.permanentDeleteNote)
+  const statusFilter = useNotesStore(s => s.statusFilter)
+  const storageError = useNotesStore(s => s.storageError)
   const togglePin = useNotesStore((s) => s.togglePin)
   const softDeleteNote = useNotesStore((s) => s.softDeleteNote)
   const restoreNote = useNotesStore((s) => s.restoreNote)
   const archiveNote = useNotesStore((s) => s.archiveNote)
   const unarchiveNote = useNotesStore((s) => s.unarchiveNote)
-  const setReminder = useNotesStore((s) => s.setReminder)
 
   // Always get fresh note from store by ID - solves stale data after edit
   const note = noteId ? notes.find((n) => n.id === noteId) ?? null : null
@@ -89,15 +90,7 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
   const [copied, setCopied] = useState(false)
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const contentRef = useRef<HTMLDivElement>(null)
-
-  // Reset states when note changes
-  useEffect(() => {
-    setCopied(false)
-    setPasswordVisible(false)
-    setShowDeleteConfirm(false)
-  }, [noteId])
+  const [deleteTarget, setDeleteTarget] = useState<Note | null>(null)
 
   const handleCopy = useCallback(async (text: string) => {
     try {
@@ -117,11 +110,10 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
   }, [])
 
   const handleShare = useCallback(async () => {
-    if (!note) return
+    if (!note || note.type === 'password') return
     let shareText = `${note.title}\n`
     if (note.type === 'text') shareText += (note as any).body || ''
     else if (note.type === 'link') shareText += (note as any).url || ''
-    else if (note.type === 'password') shareText += `Username: ${(note as any).username || ''}`
     else if (note.type === 'image') shareText += (note as any).caption || ''
 
     if (navigator.share) {
@@ -133,12 +125,6 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
     }
   }, [note, handleCopy])
 
-  const handleDelete = useCallback(() => {
-    if (!note) return
-    deleteNote(note.id)
-    onClose()
-  }, [note, deleteNote, onClose])
-
   const handleEditClosed = useCallback(() => {
     setShowEditModal(false)
   }, [])
@@ -148,7 +134,10 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
   const categoryInfo = getCategoryInfo(note.category)
   const noteColor = NOTE_CATEGORY_COLORS[note.category]
   const TypeIcon = noteTypeIcon(note.type)
-  const bodyContent = (note as any).body || ''
+  const bodyContent = note.type === 'text' ? note.body || '' : ''
+  const link = note.type === 'link' ? noteWebUrl(note.url, true) : null
+  const trashed = noteStatus(note) === 'trashed'
+  const showDeleteConfirm = deleteTarget === note
 
   return (
     <>
@@ -163,6 +152,7 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
         >
           <motion.div
             className="notes-reader-modal"
+            role="dialog" aria-modal="true" aria-label="Read note"
             initial={{ opacity: 0, scale: 0.92, y: 24 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.92, y: 24 }}
@@ -174,60 +164,34 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
               <div className="notes-reader-header-top">
                 <button
                   onClick={onClose}
+                  data-back-dismiss aria-label="Close"
                   className="notes-reader-btn"
                 >
                   <ChevronLeft size={18} />
                 </button>
                 <div className="notes-reader-header-actions">
-                  <button
+                  {!trashed && note.type !== 'password' && <button
                     onClick={() => setShowEditModal(true)}
                     className="notes-reader-btn"
                     title="Edit"
                   >
                     <Edit3 size={15} />
-                  </button>
-                  <button
+                  </button>}
+                  {!trashed && note.type !== 'password' && <button
                     onClick={handleShare}
                     className="notes-reader-btn"
                     title="Share"
                   >
                     <Share2 size={15} />
-                  </button>
-                  <button
+                  </button>}
+                  {!trashed && <button
                     onClick={() => togglePin(note.id)}
                     className={`notes-reader-btn ${note.pinned ? 'active' : ''}`}
                     title={note.pinned ? 'Unpin' : 'Pin'}
                     style={note.pinned ? { color: noteColor } : undefined}
                   >
                     <Pin size={15} />
-                  </button>
-                  {showDeleteConfirm ? (
-                    <div className="notes-reader-delete-confirm">
-                      <span className="text-xs font-medium text-[var(--hm-red)]">Delete?</span>
-                      <button
-                        onClick={handleDelete}
-                        className="notes-reader-btn danger"
-                        title="Confirm delete"
-                      >
-                        <Check size={15} />
-                      </button>
-                      <button
-                        onClick={() => setShowDeleteConfirm(false)}
-                        className="notes-reader-btn"
-                        title="Cancel"
-                      >
-                        <X size={15} />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => setShowDeleteConfirm(true)}
-                      className="notes-reader-btn"
-                      title="Delete"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  )}
+                  </button>}
                 </div>
               </div>
 
@@ -278,12 +242,14 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
             </div>
 
             {/* Content */}
-            <div className="notes-reader-content" ref={contentRef}>
+            <div className="notes-reader-content">
+              {storageError && <p role="alert">{storageError}</p>}
+              {note.reminderAt != null && <p className="notes-reader-footer-text"><Bell size={12} />Saved time: {new Date(note.reminderAt).toLocaleString()} (no alert)</p>}
               {/* TEXT NOTE */}
               {note.type === 'text' && (
                 <div className="notes-reader-text-content">
                   {bodyContent ? (
-                    <div className="notes-reader-body">{bodyContent}</div>
+                    <NoteBody text={bodyContent} />
                   ) : (
                     <p className="notes-reader-empty">No content</p>
                   )}
@@ -312,22 +278,10 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
                     </div>
                   </div>
                   <div className="notes-reader-link-actions">
-                    <button
-                      onClick={() => {
-                        const url = (note as any).url
-                        if (url) {
-                          window.open(
-                            url.startsWith('http') ? url : `https://${url}`,
-                            '_blank',
-                            'noopener,noreferrer'
-                          )
-                        }
-                      }}
-                      className="notes-reader-action-btn primary"
-                    >
+                    {link && <a href={link} target="_blank" rel="noopener noreferrer" className="notes-reader-action-btn primary">
                       <ExternalLink size={14} />
                       Open Link
-                    </button>
+                    </a>}
                     <button
                       onClick={() => handleCopy((note as any).url)}
                       className="notes-reader-action-btn"
@@ -342,79 +296,33 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
               {/* PASSWORD NOTE */}
               {note.type === 'password' && (
                 <div className="notes-reader-password-content">
-                  <div className="notes-reader-password-field">
-                    <label>Username / Email</label>
-                    <div className="notes-reader-password-value">
-                      <span>{(note as any).username || 'Not set'}</span>
-                      {(note as any).username && (
-                        <button onClick={() => handleCopy((note as any).username)}>
-                          <Copy size={12} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="notes-reader-password-field">
-                    <label>Password</label>
-                    <div className="notes-reader-password-value">
-                      <span className="font-mono">
-                        {passwordVisible ? (note as any).password : '••••••••'}
-                      </span>
-                      <button onClick={() => setPasswordVisible(!passwordVisible)}>
-                        {passwordVisible ? <EyeOff size={12} /> : <Eye size={12} />}
-                      </button>
-                      {(note as any).password && (
-                        <button onClick={() => handleCopy((note as any).password)}>
-                          <Copy size={12} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {(note as any).url && (
-                    <div className="notes-reader-password-field">
-                      <label>URL</label>
-                      <div className="notes-reader-password-value">
-                        <span>{(note as any).url}</span>
-                        <button onClick={() => handleCopy((note as any).url)}>
-                          <Copy size={12} />
-                        </button>
-                        <button
-                          onClick={() => {
-                            const url = (note as any).url
-                            if (url) {
-                              window.open(
-                                url.startsWith('http') ? url : `https://${url}`,
-                                '_blank',
-                                'noopener,noreferrer'
-                              )
-                            }
-                          }}
-                        >
-                          <ExternalLink size={12} />
-                        </button>
+                  <p>This legacy note is stored unencrypted on this device. Move its details into a password manager before deleting it. New password notes are disabled.</p>
+                  <button className="notes-reader-action-btn" aria-expanded={passwordVisible} onClick={() => setPasswordVisible(!passwordVisible)}>
+                    {passwordVisible ? <EyeOff size={14} /> : <Eye size={14} />} {passwordVisible ? 'Hide details' : 'Reveal legacy details'}
+                  </button>
+                  {passwordVisible && [['Username / Email', note.username], ['Password', note.password], ['URL', note.url]].map(([label, value]) => (
+                    <div className="notes-reader-password-field" key={label}>
+                      <label>{label}</label>
+                      <div className="notes-reader-password-value"><span>{value || 'Not set'}</span>
+                        {value && <button aria-label={`Copy ${label}`} onClick={() => handleCopy(value)}><Copy size={12} /></button>}
                       </div>
                     </div>
-                  )}
+                  ))}
                 </div>
               )}
 
               {/* IMAGE NOTE */}
               {note.type === 'image' && (
                 <div className="notes-reader-image-content">
-                  {(note as any).dataUrl && (
+                  {isNoteImage(note.dataUrl) ? (
                     <div className="notes-reader-image-wrapper">
                       <img
-                        src={(note as any).dataUrl}
-                        alt={(note as any).caption || 'Image'}
+                        src={note.dataUrl}
+                        alt={note.caption || 'Saved image'}
                         className="notes-reader-image"
-                        onClick={() => {
-                          window.open((note as any).dataUrl, '_blank')
-                        }}
                       />
-                      <div className="notes-reader-image-hint">
-                        Tap to view full size
-                      </div>
                     </div>
-                  )}
+                  ) : <p>Image preview unavailable.</p>}
                   {(note as any).caption && (
                     <p className="notes-reader-image-caption">{(note as any).caption}</p>
                   )}
@@ -428,34 +336,14 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
                 <span className="notes-reader-footer-text">
                   {note.type === 'text' && `${bodyContent.length} characters`}
                   {note.type === 'link' && 'Link saved'}
-                  {note.type === 'password' && 'Credentials saved'}
+                  {note.type === 'password' && 'Legacy, read-only'}
                   {note.type === 'image' && 'Image saved'}
                 </span>
                 <div className="flex items-center gap-2">
-                  {/* Reminder */}
-                  <button
-                    onClick={() => {
-                      const d = prompt('Set reminder date (YYYY-MM-DD HH:MM) or leave empty to remove:')
-                      if (d === null) return
-                      if (!d.trim()) {
-                        setReminder(note.id, undefined)
-                      } else {
-                        const ts = Date.parse(d.trim())
-                        if (!isNaN(ts)) {
-                          setReminder(note.id, ts)
-                        }
-                      }
-                    }}
-                    className="notes-reader-btn"
-                    title={note.reminderAt ? 'Has reminder' : 'Set reminder'}
-                    style={note.reminderAt ? { color: noteColor } : undefined}
-                  >
-                    {note.reminderAt ? <Bell size={14} /> : <BellOff size={14} />}
-                  </button>
                   {/* Archive */}
-                  {!note.archivedAt && !note.trashedAt && (
+                  {noteStatus(note) === 'active' && (
                     <button
-                      onClick={() => { archiveNote(note.id); onClose() }}
+                      onClick={() => { if (archiveNote(note.id)) onClose() }}
                       className="notes-reader-btn"
                       title="Archive"
                     >
@@ -463,54 +351,47 @@ export default function NoteReaderModal({ noteId, onClose }: NoteReaderModalProp
                     </button>
                   )}
                   {/* Restore if trashed */}
-                  {note.trashedAt && (
+                  {trashed && (
                     <button
-                      onClick={() => { restoreNote(note.id); onClose() }}
-                      className="notes-reader-btn"
-                      title="Restore"
+                      onClick={() => { if (restoreNote(note.id)) onClose() }}
+                      className="notes-reader-action-btn" title={note.archivedAt != null ? 'Restore to Archive' : 'Restore to Active'}
                     >
-                      <RotateCcw size={14} />
+                      <RotateCcw size={14} /> Restore
                     </button>
                   )}
                   {/* Restore if archived */}
-                  {note.archivedAt && !note.trashedAt && (
+                  {noteStatus(note) === 'archived' && (
                     <button
-                      onClick={() => { unarchiveNote(note.id); onClose() }}
+                      onClick={() => { if (unarchiveNote(note.id)) onClose() }}
                       className="notes-reader-btn"
                       title="Unarchive"
                     >
                       <RotateCcw size={14} />
                     </button>
                   )}
-                  {/* Delete confirmation */}
-                  {showDeleteConfirm ? (
-                    <div className="notes-reader-delete-confirm">
-                      <span className="text-xs font-medium text-[var(--hm-red)]">Delete?</span>
-                      <button onClick={() => { softDeleteNote(note.id); onClose() }} className="notes-reader-btn danger" title="Move to trash">
-                        <Check size={14} />
-                      </button>
-                      <button onClick={() => setShowDeleteConfirm(false)} className="notes-reader-btn" title="Cancel">
-                        <X size={14} />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => setShowDeleteConfirm(true)}
-                      className="notes-reader-btn"
-                      title="Move to trash"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
+                  {!trashed && <button className="notes-reader-action-btn" onClick={() => {
+                    if (softDeleteNote(note.id)) { onTrashed(note.id); onClose() }
+                  }}><Trash2 size={14} /> Move to Trash</button>}
+                  {trashed && statusFilter === 'trashed' && !showDeleteConfirm &&
+                    <button className="notes-reader-action-btn" onClick={() => setDeleteTarget(note)}>Delete permanently</button>}
                 </div>
               </div>
+              {trashed && statusFilter === 'trashed' && showDeleteConfirm && (
+                <div role="alert" className="text-sm p-2">
+                  <p>Permanently delete &ldquo;{note.title}&rdquo; from Trash? This cannot be undone.</p>
+                  <button className="notes-reader-action-btn" onClick={() => setDeleteTarget(null)}>Cancel</button>
+                  <button className="notes-reader-action-btn" onClick={() => {
+                    if (useNotesStore.getState().notes.includes(note) && permanentDeleteNote(note.id, true)) onClose()
+                  }}>Confirm permanent deletion</button>
+                </div>
+              )}
             </div>
           </motion.div>
         </motion.div>
       </AnimatePresence>
 
       {/* Edit Modal - Gets fresh note data from store after edit */}
-      {showEditModal && note && (
+      {showEditModal && !trashed && note.type !== 'password' && (
         <AddNoteModal
           open={showEditModal}
           onClose={handleEditClosed}

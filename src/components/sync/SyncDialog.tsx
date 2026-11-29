@@ -1,99 +1,47 @@
 'use client'
 
-import { useState } from 'react'
-import { CheckCircle2, Loader2, ShieldCheck, XCircle } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import { Modal } from '@/components/shared/Modal'
-import { syncManager } from '@/lib/sync/sync-manager'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
+import { backUpCurrentAccount } from '@/lib/sync/sync-manager'
 
-type Props = {
-  open: boolean
-  onClose: () => void
-  onSuccess?: () => void
-}
-
-type SyncState = 'idle' | 'syncing' | 'success' | 'error'
-
-export default function SyncDialog({ open, onClose, onSuccess }: Props) {
+export default function SyncDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const bn = useSettingsStore(s => s.language === 'bn')
   const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [state, setState] = useState<SyncState>('idle')
-  const [message, setMessage] = useState('')
-  const update = useSettingsStore((s) => s.update)
-  const setLastSync = useSettingsStore((s) => s.setLastSync)
+  const [repeat, setRepeat] = useState('')
+  const [state, setState] = useState<'idle' | 'working' | 'done'>('idle')
+  const [error, setError] = useState('')
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
 
-  const canSubmit = password.length >= 8 && password === confirmPassword && state !== 'syncing'
-
-  const handleSync = async () => {
-    if (!canSubmit) {
-      setState('error')
-      setMessage(password.length < 8 ? 'Use at least 8 characters.' : 'Passwords do not match.')
-      return
-    }
-
-    setState('syncing')
-    setMessage('Encrypting your data on this device...')
+  const create = async () => {
+    if (request.current || password.trim().length < 8 || password !== repeat) return
+    const controller = new AbortController()
+    request.current = controller
+    setState('working'); setError(''); setPassword(''); setRepeat('')
     try {
-      const result = await syncManager.createBackup(password)
-      update({ syncPassword: password, syncEnabled: true })
-      setLastSync(result.createdAt)
-      setState('success')
-      setMessage('Backup uploaded securely to Google Drive.')
-      onSuccess?.()
-    } catch (error) {
-      setState('error')
-      setMessage(error instanceof Error ? error.message : 'Sync failed. Please try again.')
-    }
+      await backUpCurrentAccount(password, controller.signal)
+      if (controller.signal.aborted) return
+      setState('done')
+    } catch (err) {
+      if (!controller.signal.aborted) { setError(err instanceof Error ? err.message : 'Backup failed.'); setState('idle') }
+    } finally { request.current = null }
   }
 
-  return (
-    <Modal open={open} onClose={onClose} title="Encrypted Cloud Sync">
-      <div className="space-y-4">
-        <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-sm leading-6 text-emerald-200 dark:text-emerald-100">
-          <div className="mb-1 flex items-center gap-2 font-semibold">
-            <ShieldCheck size={17} /> Private by design
-          </div>
-          Your data is encrypted on your device before uploading. We never see your data.
-        </div>
-
-        <label className="block space-y-2">
-          <span className="text-sm font-semibold text-slate-500 dark:text-slate-300">Sync password</span>
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="input"
-            autoComplete="new-password"
-            placeholder="At least 8 characters"
-          />
-        </label>
-
-        <label className="block space-y-2">
-          <span className="text-sm font-semibold text-slate-500 dark:text-slate-300">Confirm password</span>
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
-            className="input"
-            autoComplete="new-password"
-            placeholder="Repeat sync password"
-          />
-        </label>
-
-        {message && (
-          <div className="flex items-start gap-2 rounded-2xl bg-slate-100 p-3 text-sm text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-            {state === 'syncing' && <Loader2 className="mt-0.5 animate-spin" size={16} />}
-            {state === 'success' && <CheckCircle2 className="mt-0.5 text-emerald-500" size={16} />}
-            {state === 'error' && <XCircle className="mt-0.5 text-red-500" size={16} />}
-            <span>{message}</span>
-          </div>
-        )}
-
-        <button type="button" onClick={handleSync} disabled={!canSubmit} className="btn-primary flex w-full items-center justify-center gap-2">
-          {state === 'syncing' && <Loader2 className="animate-spin" size={17} />}
-          {state === 'error' ? 'Retry Sync' : 'Sync Now'}
-        </button>
-      </div>
-    </Modal>
-  )
+  return <Modal open={open} onClose={() => { if (state !== 'working') onClose() }} title={bn ? 'এনক্রিপ্টেড ব্যাকআপ' : 'Create Encrypted Backup'}>
+    <div className="space-y-4 text-sm">
+      {state === 'idle' && <>
+        <p>{bn ? 'এটি নতুন একটি কপি। অ্যাপ পাসওয়ার্ড সংরক্ষণ করে না। এই কপি খুলতে পাসওয়ার্ডটি নিজের কাছে রাখুন।' : 'This creates a new copy. The app does not save the password. Keep it somewhere safe; it is needed to restore this copy.'}</p>
+        <p className="st-cloud-sub">{bn ? 'কপিতে অর্থ, নোট, স্বাস্থ্য ও নামাজের সংরক্ষিত অবস্থানের মতো ব্যক্তিগত তথ্য থাকতে পারে। ডিভাইসের লক, অ্যাকাউন্টের পরিচয়পত্র ও পাসওয়ার্ড নোট বাদ যায়।' : 'This portable snapshot can include finances, notes, health records and your saved prayer location. Device locks, account credentials and password notes are excluded.'}</p>
+        <label className="block">{bn ? 'ব্যাকআপের পাসওয়ার্ড (অন্তত ৮ অক্ষর)' : 'Backup password (at least 8 characters)'}<input type="password" className="input" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /></label>
+        <label className="block">{bn ? 'পাসওয়ার্ডটি আবার লিখুন' : 'Repeat backup password'}<input type="password" className="input" autoComplete="new-password" value={repeat} onChange={e => setRepeat(e.target.value)} /></label>
+        {repeat && repeat !== password && <p role="status">{bn ? 'পাসওয়ার্ড মিলছে না।' : 'The passwords do not match.'}</p>}
+        {error && <p role="alert" className="st-cloud-error">{error}</p>}
+        <button type="button" className="btn-primary w-full" disabled={password.trim().length < 8 || password !== repeat} onClick={create}>{bn ? 'নতুন ব্যাকআপ তৈরি করুন' : 'Create New Backup'}</button>
+      </>}
+      {state === 'working' && <p role="status" className="flex gap-2"><Loader2 size={17} className="animate-spin" />{bn ? 'এনক্রিপ্ট, আপলোড ও ড্রাইভ থেকে কপি যাচাই করা হচ্ছে…' : 'Encrypting, uploading and verifying the copy from Drive...'}</p>}
+      {state === 'done' && <><p role="status">{bn ? 'নতুন কপিটি ড্রাইভ থেকে পড়ে ও ডিক্রিপ্ট করে যাচাই করা হয়েছে।' : 'The new copy was downloaded from Drive, decrypted and verified.'}</p><button type="button" className="btn-primary w-full" onClick={onClose}>{bn ? 'বন্ধ করুন' : 'Close'}</button></>}
+    </div>
+  </Modal>
 }

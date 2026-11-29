@@ -1,30 +1,17 @@
-export const formatTaskDate = (dateStr: string): string => {
-  const date = new Date(dateStr);
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const diffDays = Math.round(
-    (startOfDate.getTime() - startOfToday.getTime()) / (1000 * 60 * 60 * 24)
-  );
-  if (diffDays < 0) return 'Overdue';
-  if (diffDays === 0) return 'Today';
-  if (diffDays === 1) return 'Tomorrow';
-  if (diffDays <= 6) return date.toLocaleDateString('en-US', { weekday: 'short' });
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-};
+import { calendarDayDifference, localDayKey, todayISO } from '@/lib/utils/helpers';
 
-export const isDateOverdue = (dateStr: string): boolean => {
-  const date = new Date(dateStr);
-  return date < new Date(new Date().setHours(0, 0, 0, 0));
-};
+function dayLabel(value: string, today: string, weekday: 'long' | 'short') {
+  const day = localDayKey(value);
+  const diff = calendarDayDifference(day, today);
+  if (!Number.isFinite(diff)) return 'No date';
+  if (diff < 0) return 'Overdue';
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  return new Date(`${day}T12:00:00`).toLocaleDateString('en-US', diff < 7 ? { weekday } : { month: 'short', day: 'numeric' });
+}
 
-export const getRelativeDate = (dateStr: string): { label: string; isOverdue: boolean } => {
-  const date = new Date(dateStr);
-  const now = new Date();
-  const diff = Math.floor((date.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-  if (diff < 0) return { label: 'Overdue', isOverdue: true };
-  if (diff === 0) return { label: 'Today', isOverdue: false };
-  if (diff === 1) return { label: 'Tomorrow', isOverdue: false };
-  if (diff < 7) return { label: date.toLocaleDateString('en-US', { weekday: 'long' }), isOverdue: false };
-  return { label: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), isOverdue: false };
-};
+export const formatTaskDate = (value: string, today = todayISO()) => dayLabel(value, today, 'short');
+export const isDateOverdue = (value: string, today = todayISO()) => calendarDayDifference(value, today) < 0;
+export const getRelativeDate = (value: string, today = todayISO()) => ({
+  label: dayLabel(value, today, 'long'), isOverdue: isDateOverdue(value, today),
+});

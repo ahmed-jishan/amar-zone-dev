@@ -4,19 +4,20 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Wallet } from '@/lib/types'
 import { WALLET_TYPES } from '../constants'
+import { parseMoneyInput, type MoneyResult } from '../ledger'
 
 interface Props {
   wallets: Wallet[]
   selectedWalletId: string | null
   onClose: () => void
-  onTransfer: (fromWalletId: string, toWalletId: string, amount: number) => void
-  onReconcile: (walletId: string, balance: number, note?: string) => void
-  onAddWallet: (wallet: Omit<Wallet, 'id'>) => void
-  onDeleteWallet: (walletId: string) => void
-  currencySymbol: string
+  onTransfer: (fromWalletId: string, toWalletId: string, amount: number) => MoneyResult
+  onReconcile: (walletId: string, balance: number, note?: string) => MoneyResult
+  onAddWallet: (wallet: Omit<Wallet, 'id'>) => MoneyResult
+  onDeleteWallet: (walletId: string) => MoneyResult
+  newWalletCurrency: string
 }
 
-export default function WalletToolsModal({ wallets, selectedWalletId, onClose, onTransfer, onReconcile, onAddWallet, onDeleteWallet, currencySymbol }: Props) {
+export default function WalletToolsModal({ wallets, selectedWalletId, onClose, onTransfer, onReconcile, onAddWallet, onDeleteWallet, newWalletCurrency }: Props) {
   const [mounted, setMounted] = useState(false)
   const defaultFrom = selectedWalletId || wallets[0]?.id || ''
   const defaultTo = wallets.find((wallet) => wallet.id !== defaultFrom)?.id || wallets[0]?.id || ''
@@ -31,9 +32,11 @@ export default function WalletToolsModal({ wallets, selectedWalletId, onClose, o
   const [newWalletType, setNewWalletType] = useState<Wallet['type']>('mobile')
   const [newWalletBalance, setNewWalletBalance] = useState('')
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
+  const [error, setError] = useState('')
 
   const selectedWallet = useMemo(() => wallets.find((wallet) => wallet.id === fromWalletId), [wallets, fromWalletId])
-  const destinationWallets = wallets.filter((wallet) => wallet.id !== fromWalletId)
+  const currencySymbol = `${selectedWallet?.currency ?? ''} `
+  const destinationWallets = wallets.filter((wallet) => wallet.id !== fromWalletId && wallet.currency === selectedWallet?.currency)
 
   useEffect(() => {
     if (!wallets.some((wallet) => wallet.id === fromWalletId)) {
@@ -54,54 +57,51 @@ export default function WalletToolsModal({ wallets, selectedWalletId, onClose, o
   // Reset confirm step when mode/wallets change
   useEffect(() => {
     setConfirmStep('form')
+    setError('')
   }, [mode, fromWalletId, toWalletId])
 
   const handleTransferConfirm = () => {
-    const numericAmount = Number(amount)
-    if (!fromWalletId || !toWalletId || fromWalletId === toWalletId || numericAmount <= 0) return
-    onTransfer(fromWalletId, toWalletId, numericAmount)
-    onClose()
+    const reason = onTransfer(fromWalletId, toWalletId, parseMoneyInput(amount))
+    if (reason) setError(reason)
+    else onClose()
   }
 
   const handleReconcileConfirm = () => {
-    const numericBalance = Number(balance)
-    if (!fromWalletId || Number.isNaN(numericBalance)) return
-    onReconcile(fromWalletId, numericBalance, reconcileNote.trim() || undefined)
-    onClose()
+    const reason = onReconcile(fromWalletId, parseMoneyInput(balance), reconcileNote.trim() || undefined)
+    if (reason) setError(reason)
+    else onClose()
   }
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault()
+    setError('')
     if (mode === 'transfer') {
-      const numericAmount = Number(amount)
-      if (!fromWalletId || !toWalletId || fromWalletId === toWalletId || numericAmount <= 0) return
-      // Show confirmation step
+      const numericAmount = parseMoneyInput(amount)
+      if (!(numericAmount > 0) || !destinationWallets.some(w => w.id === toWalletId)) return setError('Choose two wallets in the same currency and enter a positive amount.')
+      if (!selectedWallet || numericAmount > selectedWallet.balance) return setError('Insufficient funds in the source wallet.')
       setConfirmStep('confirm')
     } else {
-      const numericBalance = Number(balance)
-      if (!fromWalletId || Number.isNaN(numericBalance)) return
-      // If balance differs significantly, show confirmation
-      if (selectedWallet && Math.abs(numericBalance - selectedWallet.balance) > 0.01) {
-        setConfirmStep('confirm')
-      } else {
-        onReconcile(fromWalletId, numericBalance, reconcileNote.trim() || undefined)
-        onClose()
-      }
+      const numericBalance = parseMoneyInput(balance)
+      if (!selectedWallet || !(numericBalance >= 0)) return setError('Enter the actual balance, including 0 if the wallet is empty.')
+      if (selectedWallet.balance === numericBalance) return setError('The balance already matches. No adjustment is needed.')
+      setConfirmStep('confirm')
     }
   }
 
   const handleAddWallet = () => {
     if (!newWalletName.trim()) return
     const meta = WALLET_TYPES.find((item) => item.type === newWalletType)
-    onAddWallet({
+    const reason = onAddWallet({
       name: newWalletName.trim(),
       type: newWalletType,
-      balance: Number(newWalletBalance) || 0,
-      currency: 'BDT',
+      balance: newWalletBalance.trim() === '' ? 0 : parseMoneyInput(newWalletBalance),
+      currency: newWalletCurrency,
       color: newWalletType === 'cash' ? '#10b981' : newWalletType === 'bank' ? '#3b82f6' : newWalletType === 'mobile' ? '#c9a84c' : '#8b5cf6',
       icon: meta?.icon || '💳',
       isDefault: wallets.length === 0,
     })
+    if (reason) return setError(reason)
+    setError('')
     setNewWalletName('')
     setNewWalletBalance('')
   }
@@ -112,8 +112,9 @@ export default function WalletToolsModal({ wallets, selectedWalletId, onClose, o
     <div className="fixed inset-0 z-50 flex items-center justify-center animate-[mon-fade-in_150ms_ease-out]" onClick={onClose}>
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
       <form
+        role="dialog" aria-modal="true" aria-label="Wallet tools"
         onSubmit={handleSubmit}
-        className="relative mx-4 w-full max-w-[420px] overflow-hidden rounded-[var(--mon-radius-2xl)] p-5 mon-glass shadow-[var(--mon-shadow-lg)] animate-[mon-scale-in_200ms_ease-out]"
+        className="relative mx-4 w-full max-w-[420px] max-h-[90dvh] overflow-y-auto rounded-[var(--mon-radius-2xl)] p-5 mon-glass shadow-[var(--mon-shadow-lg)] animate-[mon-scale-in_200ms_ease-out]"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
@@ -129,11 +130,12 @@ export default function WalletToolsModal({ wallets, selectedWalletId, onClose, o
               {deleteConfirmId ? 'Delete Wallet' : confirmStep === 'confirm' ? 'Confirm' : 'Wallet Tools'}
             </h3>
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-[var(--mon-text-3)] hover:bg-[var(--mon-surface-hover)] hover:text-[var(--mon-text-1)]">
+          <button type="button" aria-label="Close" data-back-dismiss onClick={onClose} className="rounded-lg p-1.5 text-[var(--mon-text-3)] hover:bg-[var(--mon-surface-hover)] hover:text-[var(--mon-text-1)]">
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 
+        {error && <p role="alert" className="mb-3 text-sm text-[var(--mon-expense)]">{error}</p>}
         {deleteConfirmId ? (
           /* ── Delete Wallet Confirmation ── */
           <div>
@@ -147,13 +149,13 @@ export default function WalletToolsModal({ wallets, selectedWalletId, onClose, o
                   {wallets.find(w => w.id === deleteConfirmId)?.icon} {wallets.find(w => w.id === deleteConfirmId)?.name}
                 </p>
                 <p className="text-[12px]" style={{ color: 'var(--mon-text-3)' }}>
-                  Balance: {currencySymbol}{wallets.find(w => w.id === deleteConfirmId)?.balance.toLocaleString('en-BD')}
+                  Balance: {wallets.find(w => w.id === deleteConfirmId)?.currency} {wallets.find(w => w.id === deleteConfirmId)?.balance.toLocaleString('en-BD')}
                 </p>
               </div>
             </div>
             {wallets.length > 1 ? (
               <p className="text-[12px] text-center mb-4" style={{ color: 'var(--mon-text-3)' }}>
-                This action cannot be undone. Transactions linked to this wallet will remain in your history.
+                Only an empty wallet without linked records or pending Undo can be removed.
               </p>
             ) : (
               <p className="text-[12px] text-center mb-4" style={{ color: 'var(--mon-rose)' }}>
@@ -167,7 +169,7 @@ export default function WalletToolsModal({ wallets, selectedWalletId, onClose, o
               >
                 Cancel
               </button>
-              <button type="button" onClick={() => { onDeleteWallet(deleteConfirmId); onClose() }}
+              <button type="button" onClick={() => { const reason = onDeleteWallet(deleteConfirmId); if (reason) setError(reason); else onClose() }}
                 disabled={wallets.length <= 1}
                 className="flex-1 py-2.5 rounded-[var(--mon-radius-xl)] text-[14px] font-bold text-white transition-all active:scale-[0.98] disabled:opacity-40"
                 style={{ background: 'var(--mon-expense)', boxShadow: '0 4px 14px var(--mon-expense-glow)' }}
@@ -304,7 +306,7 @@ export default function WalletToolsModal({ wallets, selectedWalletId, onClose, o
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-sm">{w.icon}</span>
                       <span className="text-[13px] font-medium truncate" style={{ color: 'var(--mon-text-1)' }}>{w.name}</span>
-                      <span className="text-[11px]" style={{ color: 'var(--mon-text-3)' }}>{currencySymbol}{w.balance.toLocaleString('en-BD')}</span>
+                      <span className="text-[11px]" style={{ color: 'var(--mon-text-3)' }}>{w.currency} {w.balance.toLocaleString('en-BD')}</span>
                     </div>
                     <button
                       type="button"
@@ -340,7 +342,7 @@ export default function WalletToolsModal({ wallets, selectedWalletId, onClose, o
                 <div className="rounded-[var(--mon-radius-lg)] p-3" style={{ background: 'var(--mon-gold-bg)', border: '1px solid var(--mon-gold-glow)' }}>
                   <p className="text-[13px] font-bold" style={{ color: 'var(--mon-gold)' }}>Add another wallet to transfer</p>
                   <p className="mt-1 text-[12px]" style={{ color: 'var(--mon-text-2)' }}>
-                    You currently have only one wallet. Create a Bank, Mobile, or Savings wallet first.
+                    Choose or create a second wallet in the same currency. No currency conversion is assumed.
                   </p>
                 </div>
               )}
@@ -397,7 +399,7 @@ export default function WalletToolsModal({ wallets, selectedWalletId, onClose, o
                   type="number"
                   value={newWalletBalance}
                   onChange={(event) => setNewWalletBalance(event.target.value)}
-                  placeholder="Opening balance"
+                  step="0.01" min="0" aria-label={`Opening balance in ${newWalletCurrency}`} placeholder={`Opening balance (${newWalletCurrency}; default 0)`}
                   className="min-w-0 flex-1 rounded-[var(--mon-radius-md)] px-3 py-2 text-[13px] outline-none"
                   style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)' }}
                 />
@@ -448,7 +450,7 @@ function AmountInput({ label, value, onChange, currencySymbol }: { label: string
       <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>{label}</span>
       <div className="flex items-center gap-2 rounded-[var(--mon-radius-lg)] px-3 py-2" style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)' }}>
         <span style={{ color: 'var(--mon-text-3)' }}>{currencySymbol}</span>
-        <input type="number" value={value} onChange={(event) => onChange(event.target.value)}
+        <input type="number" min="0" step="0.01" value={value} onChange={(event) => onChange(event.target.value)}
           className="min-w-0 flex-1 bg-transparent text-[16px] font-bold outline-none"
           style={{ color: 'var(--mon-text-1)' }}
         />

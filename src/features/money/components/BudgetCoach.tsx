@@ -3,6 +3,7 @@
 import { EXPENSE_CATEGORIES, CATEGORY_META } from '../constants'
 import { formatCurrency } from '../utils'
 import type { MonthlyBudget, Transaction } from '@/lib/types'
+import { selectBudgetUsage, selectCategoryBreakdown } from '../selectors'
 
 interface Props {
   budget?: MonthlyBudget
@@ -13,21 +14,20 @@ interface Props {
 }
 
 export default function BudgetCoach({ budget, transactions, month, currencySymbol, onCreateTask }: Props) {
-  if (!budget || budget.salary <= 0) return null
+  if (!budget) return null
 
   const today = new Date()
   const end = new Date(today.getFullYear(), today.getMonth() + 1, 0)
   const daysLeft = Math.max(1, end.getDate() - today.getDate() + 1)
-  const monthExpenses = transactions.filter((txn) => txn.type === 'expense' && txn.date.startsWith(month) && txn.status === 'completed')
-  const totalSpent = monthExpenses.reduce((sum, txn) => sum + txn.amount, 0)
-  const remaining = budget.salary - totalSpent
-  const safePerDay = Math.max(0, remaining / daysLeft)
+  const spending = selectCategoryBreakdown(transactions, month)
+  const { limit, remaining } = selectBudgetUsage(budget, spending)
+  if (!limit) return null
 
   const categoryRows = EXPENSE_CATEGORIES
     .map((category) => {
       const limit = budget.budgets[category]
       if (!limit) return null
-      const spent = monthExpenses.filter((txn) => txn.category === category).reduce((sum, txn) => sum + txn.amount, 0)
+      const spent = spending[category] ?? 0
       const pct = limit > 0 ? (spent / limit) * 100 : 0
       return { category, limit, spent, pct }
     })
@@ -43,9 +43,9 @@ export default function BudgetCoach({ budget, transactions, month, currencySymbo
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>Budget Coach</p>
           <h3 className="mt-1 text-[20px] font-black" style={{ color: remaining >= 0 ? 'var(--mon-income)' : 'var(--mon-expense)' }}>
-            {formatCurrency(safePerDay, currencySymbol)}
+            {formatCurrency(remaining, currencySymbol)}
           </h3>
-          <p className="mt-0.5 text-[12px]" style={{ color: 'var(--mon-text-3)' }}>safe to spend per day</p>
+          <p className="mt-0.5 text-[12px]" style={{ color: 'var(--mon-text-3)' }}>remaining across your category limits, not available wallet cash</p>
         </div>
         {risk && (
           <button
@@ -59,7 +59,7 @@ export default function BudgetCoach({ budget, transactions, month, currencySymbo
       </div>
 
       <div className="grid grid-cols-2 gap-2 mb-4">
-        <Metric label="Remaining" value={formatCurrency(Math.abs(remaining), currencySymbol)} color={remaining >= 0 ? 'var(--mon-income)' : 'var(--mon-expense)'} />
+        <Metric label="Category limits" value={formatCurrency(limit, currencySymbol)} color="var(--mon-text-1)" />
         <Metric label="Days left" value={daysLeft} color="var(--mon-text-1)" />
       </div>
 

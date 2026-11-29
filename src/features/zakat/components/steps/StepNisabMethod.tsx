@@ -3,27 +3,24 @@
 import { motion } from 'framer-motion'
 import { Gem, Sparkles } from 'lucide-react'
 import { useZakatStore } from '../../store/zakatStore'
-import { formatBDT, calculateGoldNisab, calculateSilverNisab } from '../../types'
+import { formatBDT, GOLD_NISAB_GRAMS, SILVER_NISAB_GRAMS, priceSourceLabel } from '../../types'
 
 export default function StepNisabMethod() {
   const { inputs, results, setNisabMethod } = useZakatStore()
-
-  const goldNisab = calculateGoldNisab(inputs.manualGoldPrice)
-  const silverNisab = calculateSilverNisab(inputs.manualSilverPrice)
 
   const options = [
     {
       value: 'gold' as const,
       label: 'Gold Nisab',
-      desc: '87.48g × ' + formatBDT(inputs.manualGoldPrice) + '/g',
-      valueDisplay: formatBDT(goldNisab),
+      desc: `${GOLD_NISAB_GRAMS}g (7.5 vori) × ${results.goldPricePerGram ? formatBDT(results.goldPricePerGram) + '/g' : 'gold rate'}`,
+      valueDisplay: results.goldNisabThreshold ? formatBDT(results.goldNisabThreshold) : 'Rate needed',
       icon: Gem,
     },
     {
       value: 'silver' as const,
       label: 'Silver Nisab',
-      desc: '612.36g × ' + formatBDT(inputs.manualSilverPrice) + '/g',
-      valueDisplay: formatBDT(silverNisab),
+      desc: `${SILVER_NISAB_GRAMS}g (52.5 vori) × ${results.silverPricePerGram ? formatBDT(results.silverPricePerGram) + '/g' : 'silver rate'}`,
+      valueDisplay: results.silverNisabThreshold ? formatBDT(results.silverNisabThreshold) : 'Rate needed',
       icon: Sparkles,
     },
   ]
@@ -69,8 +66,8 @@ export default function StepNisabMethod() {
 
       {results && (
         <div className="zk-nisab-summary">
-          Current Nisab: <strong>{formatBDT(results.selectedNisabThreshold)}</strong>
-          {' '}({inputs.nisabMethod === 'gold' ? 'Gold' : 'Silver'} Method)
+          {inputs.nisabMethod === 'gold' ? 'Gold' : 'Silver'} Nisab: <strong>{results.selectedNisabThreshold ? formatBDT(results.selectedNisabThreshold) : 'Rate needed'}</strong>
+          {' '}({priceSourceLabel(results.calculationSource)})
         </div>
       )}
     </div>

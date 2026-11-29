@@ -48,12 +48,6 @@ export const STORAGE_KEYS = {
   MARKET_CACHE: 'az-zakat-market-cache',
 } as const
 
-/** Fallback market values (BDT per gram) when no cache/API available */
-export const FALLBACK_PRICES = {
-  GOLD_BDT_PER_GRAM: 12500,
-  SILVER_BDT_PER_GRAM: 180,
-} as const
-
 /* ═══════════════════════════════════════════════
    TYPES
    ═══════════════════════════════════════════════ */
@@ -68,7 +62,12 @@ export interface MarketCacheData {
   goldPrice: number
   silverPrice: number
   timestamp: number
+  provider?: 'gold-api'
+  metalsAsOf?: number
+  exchangeAsOf?: number
 }
+
+export interface MarketQuote extends MarketCacheData { source: 'live' | 'cached' | 'delayed' }
 
 /** All user input fields for the Zakat calculator */
 export interface ZakatInputs {
@@ -106,6 +105,8 @@ export interface ZakatInputs {
 
 /** Results computed from the calculation engine */
 export interface ZakatResults {
+  goldPricePerGram: number
+  silverPricePerGram: number
   goldNisabThreshold: number
   silverNisabThreshold: number
   selectedNisabThreshold: number
@@ -118,7 +119,8 @@ export interface ZakatResults {
   netWealth: number
   isEligible: boolean
   zakatDue: number
-  calculationSource: 'manual' | 'live' | 'cached' | 'fallback'
+  canEstimate: boolean
+  calculationSource: 'manual' | MarketQuote['source'] | 'unavailable'
 }
 
 /* ═══════════════════════════════════════════════
@@ -127,7 +129,7 @@ export interface ZakatResults {
 
 /** Convert weight from any unit to grams */
 export function toGrams(weight: number, unit: WeightUnit): number {
-  const w = Math.max(0, weight)
+  const w = Number.isFinite(weight) ? Math.max(0, weight) : 0
   switch (unit) {
     case 'vori': return w * GRAMS_PER_VORI
     case 'tola': return w * GRAMS_PER_TOLA
@@ -137,7 +139,7 @@ export function toGrams(weight: number, unit: WeightUnit): number {
 
 /** Convert grams to a display unit */
 export function fromGrams(grams: number, unit: WeightUnit): number {
-  const g = Math.max(0, grams)
+  const g = Number.isFinite(grams) ? Math.max(0, grams) : 0
   switch (unit) {
     case 'vori': return g / GRAMS_PER_VORI
     case 'tola': return g / GRAMS_PER_TOLA
@@ -167,6 +169,16 @@ export function unitName(unit: WeightUnit): string {
    PURE CALCULATION ENGINE
    All functions are deterministic — no side effects
    ═══════════════════════════════════════════════ */
+
+/** Reject malformed amounts as a whole instead of stripping their punctuation. */
+export function parseZakatNumber(text: string, suffix?: string, prefix = ''): number | null {
+  let raw = text.trim().replace(/[\u09e6-\u09ef]/g, d => String(d.charCodeAt(0) - 0x9e6))
+  if (prefix && raw.startsWith(prefix)) raw = raw.slice(prefix.length).trimStart()
+  if (suffix && raw.endsWith(suffix)) raw = raw.slice(0, -suffix.length).trimEnd()
+  if (!/^(?:(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d*)?|\.\d+)$/.test(raw)) return null
+  const value = Number(raw.replace(/,/g, ''))
+  return Number.isFinite(value) && value <= Number.MAX_SAFE_INTEGER ? value : null
+}
 
 /** Calculate Gold Nisab threshold */
 export function calculateGoldNisab(goldPricePerGram: number): number {
@@ -218,7 +230,8 @@ export function calculateNetWealth(totalAssets: number, totalLiabilities: number
 
 /** Determine if wealth meets Nisab threshold */
 export function isWealthEligible(netWealth: number, nisabThreshold: number): boolean {
-  return netWealth >= nisabThreshold
+  return Number.isFinite(netWealth) && Number.isFinite(nisabThreshold) && nisabThreshold > 0
+    && (netWealth >= nisabThreshold || nisabThreshold - netWealth <= Number.EPSILON * nisabThreshold * 2)
 }
 
 /** Calculate Zakat due (2.5% of net wealth if eligible) */
@@ -230,16 +243,13 @@ export function calculateZakatDue(netWealth: number, nisabThreshold: number): nu
 /** Main calculation: takes inputs + current prices → full results */
 export function computeZakat(
   inputs: ZakatInputs,
-  liveGoldPrice: number | null,
-  liveSilverPrice: number | null,
-  source: ZakatResults['calculationSource'],
+  quote: MarketQuote | null,
 ): ZakatResults {
-  const goldPrice = inputs.marketMode === 'live' && liveGoldPrice !== null
-    ? liveGoldPrice
-    : inputs.manualGoldPrice
-  const silverPrice = inputs.marketMode === 'live' && liveSilverPrice !== null
-    ? liveSilverPrice
-    : inputs.manualSilverPrice
+  const manual = inputs.marketMode === 'manual'
+  const gold = manual ? inputs.manualGoldPrice : quote?.goldPrice
+  const silver = manual ? inputs.manualSilverPrice : quote?.silverPrice
+  const goldPrice = gold && Number.isFinite(gold) && gold > 0 ? gold : 0
+  const silverPrice = silver && Number.isFinite(silver) && silver > 0 ? silver : 0
 
   const goldNisab = calculateGoldNisab(goldPrice)
   const silverNisab = calculateSilverNisab(silverPrice)
@@ -253,10 +263,14 @@ export function computeZakat(
   const totalAssets = cashSavings + goldVal + silverVal + businessAssets
   const totalLiabs = inputs.shortTermDebt + inputs.outstandingPayments + inputs.otherLiabilities
   const netWealth = calculateNetWealth(totalAssets, totalLiabs)
-  const eligible = isWealthEligible(netWealth, selectedNisab)
-  const zakatDue = calculateZakatDue(netWealth, selectedNisab)
+  const canEstimate = Number.isFinite(netWealth) && Number.isFinite(selectedNisab) && selectedNisab > 0
+    && (inputs.goldWeight === 0 || goldPrice > 0) && (inputs.silverWeight === 0 || silverPrice > 0)
+    && Object.values(inputs).every(v => typeof v !== 'number' || (Number.isFinite(v) && v >= 0))
+  const eligible = canEstimate && isWealthEligible(netWealth, selectedNisab)
 
   return {
+    goldPricePerGram: goldPrice,
+    silverPricePerGram: silverPrice,
     goldNisabThreshold: goldNisab,
     silverNisabThreshold: silverNisab,
     selectedNisabThreshold: selectedNisab,
@@ -268,8 +282,9 @@ export function computeZakat(
     totalLiabilities: totalLiabs,
     netWealth,
     isEligible: eligible,
-    zakatDue,
-    calculationSource: source,
+    zakatDue: eligible ? calculateZakatDue(netWealth, selectedNisab) : 0,
+    canEstimate,
+    calculationSource: manual ? 'manual' : quote && goldPrice && silverPrice ? quote.source : 'unavailable',
   }
 }
 
@@ -277,8 +292,8 @@ export function computeZakat(
 export const DEFAULT_ZAKAT_INPUTS: ZakatInputs = {
   nisabMethod: 'silver',
   marketMode: 'manual',
-  manualGoldPrice: 12500,
-  manualSilverPrice: 180,
+  manualGoldPrice: 0,
+  manualSilverPrice: 0,
   cashInHand: 0,
   bankBalance: 0,
   mobileBanking: 0,
@@ -298,5 +313,10 @@ export const DEFAULT_ZAKAT_INPUTS: ZakatInputs = {
 
 /** Format number to BDT currency string */
 export function formatBDT(amount: number): string {
-  return '৳' + Math.round(amount).toLocaleString('en-BD')
+  return Number.isFinite(amount) ? '৳' + amount.toLocaleString('en-BD', { maximumFractionDigits: 2 }) : 'Unavailable'
+}
+
+export function priceSourceLabel(source: ZakatResults['calculationSource']) {
+  return { live: 'Online market rates', delayed: 'Older quotes from the market provider', cached: 'Cached market rates', manual: 'Manual rates (not market-verified)',
+    unavailable: 'Market rates unavailable' }[source]
 }

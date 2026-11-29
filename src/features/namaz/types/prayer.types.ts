@@ -17,7 +17,7 @@ export interface PrayerTime {
   name: CanonicalPrayerName;
   label: string;
   time: string;
-  timestamp?: string;
+  timestamp: string;
 }
 
 export interface PrayerTimes {
@@ -42,12 +42,15 @@ export interface PrayerTimesResponse {
   madhab: Madhab;
   timings: CanonicalPrayerTimes;
   rawTimings: PrayerTimes;
+  sunriseTimestamp: string;
+  nextFajr?: PrayerTime;
 }
 
 export interface PrayerTimesRequest {
   latitude: number;
   longitude: number;
-  date: Date | string;
+  date: string;
+  timezone: string;
   method: number;
   madhab: Madhab;
 }
@@ -55,6 +58,7 @@ export interface PrayerTimesRequest {
 export interface PrayerLocation {
   latitude: number;
   longitude: number;
+  timezone?: string;
   houseNumber?: string;
   road?: string;
   streetAddress?: string;

@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef, memo } from 'react'
 import { Bold, Italic, List, ListOrdered, Heading1, Heading2, Code, Eye, Edit3 } from 'lucide-react'
+import NoteBody from './NoteBody'
 
 interface MarkdownEditorProps {
   value: string
@@ -9,62 +10,6 @@ interface MarkdownEditorProps {
   placeholder?: string
   minRows?: number
   maxRows?: number
-}
-
-// Ultra-lightweight markdown preview (no external deps)
-function renderMarkdown(text: string): string {
-  let html = text
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-
-  // Headers
-  html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>')
-  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>')
-  html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>')
-
-  // Bold & Italic
-  html = html.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
-  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>')
-
-  // Checklists
-  html = html.replace(/^- \[x\] (.+)$/gm, '<label class="hm-checklist-item"><input type="checkbox" checked disabled><span>$1</span></label>')
-  html = html.replace(/^- \[ \] (.+)$/gm, '<label class="hm-checklist-item"><input type="checkbox" disabled><span>$1</span></label>')
-
-  // Unordered list
-  html = html.replace(/^- (.+)$/gm, '<li>$1</li>')
-  html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>')
-
-  // Ordered list
-  html = html.replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
-  html = html.replace(/(<li>.*<\/li>\n?)+/g, (match) => {
-    if (match.includes('<ul>')) return match
-    return `<ol>${match}</ol>`
-  })
-
-  // Code blocks
-  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>')
-
-  // Inline code
-  html = html.replace(/`([^`]+)`/g, '<code>$1</code>')
-
-  // Links
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-
-  // Wiki-style links [[Note Title]]
-  html = html.replace(/\[\[([^\]]+)\]\]/g, '<span class="hm-wiki-link" data-title="$1">$1</span>')
-
-  // Horizontal rule
-  html = html.replace(/^---$/gm, '<hr>')
-
-  // Paragraphs (double newline)
-  html = html.replace(/\n\n/g, '</p><p>')
-
-  // Single newline
-  html = html.replace(/\n/g, '<br>')
-
-  return `<p>${html}</p>`
 }
 
 const ToolbarBtn = memo(function ToolbarBtn({
@@ -146,10 +91,7 @@ export default function MarkdownEditor({ value, onChange, placeholder, minRows =
 
       {/* Editor / Preview */}
       {preview ? (
-        <div
-          className="hm-md-preview"
-          dangerouslySetInnerHTML={{ __html: renderMarkdown(value || '*No content*') }}
-        />
+        <NoteBody text={value || '*No content*'} />
       ) : (
         <textarea
           ref={textareaRef}

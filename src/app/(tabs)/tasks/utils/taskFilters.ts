@@ -1,67 +1,37 @@
-import { todayISO } from '@/lib/utils/helpers'
-import { Task } from '../types';
+import { localDayKey, todayISO } from '@/lib/utils/helpers';
+import type { FilterKey, Task } from '../types';
+export { isDateOverdue } from './taskDates';
 
+export const isArchived = (task: Task) => task.status === 'archived';
+export const isCompleted = (task: Task) => !isArchived(task) && (task.completed || task.status === 'completed');
+export const isActive = (task: Task) => !isArchived(task) && !isCompleted(task);
+export const isDueToday = (value?: string, today = todayISO()) => localDayKey(value) === today;
 
-const startOfToday = (): Date => {
-  const d = new Date();
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-};
+export function isOverdue(task: Task, today = todayISO()) {
+  const due = localDayKey(task.dueDate);
+  return isActive(task) && (due ? due < today : task.status === 'overdue');
+}
+export function isToday(task: Task, today = todayISO()) {
+  const due = localDayKey(task.dueDate);
+  return isActive(task) && (due ? due === today : task.status === 'today' || task.recurring === 'daily' || localDayKey(task.createdAt) === today);
+}
+export const isInProgress = (task: Task) => isActive(task) && task.status === 'in-progress';
+export const isInbox = (task: Task) => isActive(task) && task.status === 'inbox';
+export const isHighPriority = (task: Task) => isActive(task) && (task.priority === 'high' || task.priority === 'critical');
+export function isUpcoming(task: Task, today = todayISO()) {
+  const due = localDayKey(task.dueDate);
+  return isActive(task) && (due ? due > today : task.status === 'upcoming');
+}
 
-export const isDateOverdue = (dueDate: string): boolean => {
-  if (!dueDate) return false;
-  return new Date(dueDate) < startOfToday();
-};
-
-export const isDueToday = (dueDate?: string): boolean => {
-  if (!dueDate) return false;
-  return dueDate === todayISO();
-};
-
-export const isOverdue = (task: Task): boolean => {
-  if (task.completed) return false;
-  if (task.status === 'overdue') return true;
-  return isDateOverdue(task.dueDate || '');
-};
-
-export const isToday = (task: Task): boolean => {
-  if (task.completed || task.status === 'archived') return false;
-  if (task.status === 'today') return true;
-  return isDueToday(task.dueDate);
-};
-
-export const isInProgress = (task: Task): boolean => {
-  if (task.completed || task.status === 'archived') return false;
-  return task.status === 'in-progress';
-};
-
-export const isInbox = (task: Task): boolean => {
-  if (task.completed || task.status === 'archived') return false;
-  return task.status === 'inbox';
-};
-
-export const isUpcoming = (task: Task): boolean => {
-  if (task.completed || task.status === 'archived') return false;
-  if (task.status === 'upcoming') return true;
-  // Upcoming = has a future due date, not overdue, not today
-  if (!task.dueDate) return false;
-  if (isDueToday(task.dueDate)) return false;
-  if (isDateOverdue(task.dueDate)) return false;
-  return true;
-};
-
-export const isCompleted = (task: Task): boolean => {
-  return task.completed && task.status !== 'archived';
-};
-
-export const isArchived = (task: Task): boolean => {
-  return task.status === 'archived';
-};
-
-export const isHighPriority = (task: Task): boolean => {
-  if (task.completed || task.status === 'archived') return false;
-  return task.priority === 'high' || task.priority === 'critical';
-};
-
-export const isActive = (task: Task): boolean => {
-  return !task.completed && task.status !== 'archived';
-};
+export function filterTasks(tasks: Task[], filter: FilterKey, today = todayISO()) {
+  switch (filter) {
+    case 'today': return tasks.filter((t) => isToday(t, today));
+    case 'overdue': return tasks.filter((t) => isOverdue(t, today));
+    case 'high': return tasks.filter(isHighPriority);
+    case 'inbox': return tasks.filter(isInbox);
+    case 'in-progress': return tasks.filter(isInProgress);
+    case 'completed': return tasks.filter(isCompleted);
+    case 'archived': return tasks.filter(isArchived);
+    default: return tasks.filter((t) => !isArchived(t));
+  }
+}

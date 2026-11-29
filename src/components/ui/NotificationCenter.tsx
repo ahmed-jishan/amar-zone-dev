@@ -1,529 +1,232 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Bell, BellRing, CheckCircle2, X } from 'lucide-react'
-import { useDraggable } from '@/lib/hooks/useDraggable'
-import { CATEGORY_META, EXPENSE_CATEGORIES } from '@/features/money/constants'
-import { getRecurringOccurrences } from '@/features/money/recurring'
-import { useMoneyStore } from '@/features/money/store/moneyStore'
-import { formatCurrency, getCurrentMonth } from '@/features/money/utils'
-import { useSettingsStore } from '@/features/settings/store/settingsStore'
+import { LocalNotifications } from '@capacitor/local-notifications'
+import { useShallow } from 'zustand/react/shallow'
 import { useTaskStore } from '@/lib/store/taskStore'
-import { todayISO } from '@/lib/utils/helpers'
-import type { Loan, MonthlyBudget, SavingsGoal, Subscription, Transaction } from '@/lib/types'
-import type { Task } from '@/app/(tabs)/tasks/types'
-import {
-  cancelAllAppNotifications,
-  ensureNotificationChannels,
-  getNotificationPermission,
-  isNativeNotificationPlatform,
-  requestAppNotificationPermission,
-  scheduleAppNotification,
-} from '@/lib/native/notifications'
-
-type AlertSeverity = 'low' | 'medium' | 'high'
-type AlertKind = 'task' | 'subscription' | 'loan' | 'budget' | 'goal' | 'recurring'
-
-type AppAlert = {
-  id: string
-  kind: AlertKind
-  title: string
-  body: string
-  severity: AlertSeverity
-}
+import { DurableStorageError } from '@/lib/store/durablePersist'
+import { useLocalDay } from '@/app/(tabs)/tasks/hooks/useLocalDay'
+import { allowed, isQuiet, reconcileDeviceQueue, SCHEDULE_KEY, taskNotices, type DeviceNotice, type DevicePolicy } from '@/app/(tabs)/tasks/utils/deviceReminders'
+import { useMoneyStore } from '@/features/money/store/moneyStore'
+import { selectCategoryBreakdown } from '@/features/money/selectors'
+import { getRecurringOccurrences } from '@/features/money/recurring'
+import { CATEGORY_META } from '@/features/money/constants'
+import { useSettingsStore } from '@/features/settings/store/settingsStore'
+import { calendarDayDifference, todayISO } from '@/lib/utils/helpers'
+import { getNotificationPermission, isNativeNotificationPlatform, notificationId, requestAppNotificationPermission, scheduleAppNotification } from '@/lib/native/notifications'
 
 const FIRED_KEY = 'selfsync-fired-alerts-v1'
-const DAY_MS = 24 * 60 * 60 * 1000
-const BELL_SIZE = 48
-const BELL_MODAL_WIDTH = 360
-const VIEWPORT_GAP = 12
-const MODAL_ESTIMATED_HEIGHT = 440
+const button = 'min-h-11 rounded-lg border border-[rgba(var(--border),0.7)] px-3 text-sm font-semibold'
+let nativeQueue = Promise.resolve()
 
-const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate())
-
-const daysUntil = (dateString?: string) => {
-  if (!dateString) return Number.POSITIVE_INFINITY
-  const date = new Date(dateString)
-  if (Number.isNaN(date.getTime())) return Number.POSITIVE_INFINITY
-  return Math.ceil((startOfDay(date).getTime() - startOfDay(new Date()).getTime()) / DAY_MS)
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
-
-const isTask = (value: unknown): value is Task =>
-  isRecord(value) &&
-  typeof value.id === 'string' &&
-  typeof value.title === 'string' &&
-  typeof value.completed === 'boolean' &&
-  Array.isArray(value.reminders)
-
-const isTransaction = (value: unknown): value is Transaction =>
-  isRecord(value) &&
-  typeof value.id === 'string' &&
-  typeof value.amount === 'number' &&
-  typeof value.type === 'string' &&
-  typeof value.category === 'string'
-
-const isLoan = (value: unknown): value is Loan =>
-  isRecord(value) &&
-  typeof value.id === 'string' &&
-  typeof value.personName === 'string' &&
-  typeof value.currentBalance === 'number'
-
-const isMonthlyBudget = (value: unknown): value is MonthlyBudget =>
-  isRecord(value) &&
-  typeof value.month === 'string' &&
-  isRecord(value.budgets)
-
-const isSavingsGoal = (value: unknown): value is SavingsGoal =>
-  isRecord(value) &&
-  typeof value.id === 'string' &&
-  typeof value.title === 'string' &&
-  typeof value.targetAmount === 'number' &&
-  typeof value.currentAmount === 'number'
-
-const isSubscription = (value: unknown): value is Subscription =>
-  isRecord(value) &&
-  typeof value.id === 'string' &&
-  typeof value.name === 'string' &&
-  typeof value.amount === 'number' &&
-  typeof value.status === 'string' &&
-  typeof value.nextBillingDate === 'string'
-
-const asArray = <T,>(value: unknown, guard: (item: unknown) => item is T): T[] =>
-  Array.isArray(value) ? value.filter(guard) : []
-
-const readFiredAlerts = (): Record<string, string> => {
-  if (typeof window === 'undefined') return {}
+function readMap<T extends number | string>(key: string): Record<string, T> {
   try {
-    return JSON.parse(window.localStorage.getItem(FIRED_KEY) || '{}')
-  } catch {
-    return {}
-  }
-}
-
-const markAlertFired = (id: string) => {
-  const today = todayISO()
-  const fired = readFiredAlerts()
-  window.localStorage.setItem(FIRED_KEY, JSON.stringify({ ...fired, [id]: today }))
-}
-
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
-
-const getViewportSize = () => {
-  if (typeof window === 'undefined') return { width: 0, height: 0 }
-  return {
-    width: window.visualViewport?.width ?? window.innerWidth,
-    height: window.visualViewport?.height ?? window.innerHeight,
-  }
+    const value = JSON.parse(localStorage.getItem(key) || '{}')
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  } catch { return {} }
 }
 
 export default function NotificationCenter() {
-  const taskItems = useTaskStore((s) => s.tasks)
-  const markReminderTriggered = useTaskStore((s) => s.markReminderTriggered)
-  const transactionItems = useMoneyStore((s) => s.transactions)
-  const loanItems = useMoneyStore((s) => s.loans)
-  const budgetItems = useMoneyStore((s) => s.budgets)
-  const savingsGoalItems = useMoneyStore((s) => s.savingsGoals)
-  const subscriptionItems = useMoneyStore((s) => s.subscriptions)
-  const getCategoryBreakdown = useMoneyStore((s) => s.getCategoryBreakdown)
-  const {
-    currency_symbol,
-    notificationsEnabled,
-    notificationCategories,
-    quietHoursEnabled,
-    quietHoursStart,
-    quietHoursEnd,
-    update,
-  } = useSettingsStore()
+  const tasks = useTaskStore((s) => s.tasks)
+  const day = useLocalDay()
   const [open, setOpen] = useState(false)
-  const [permission, setPermission] = useState<NotificationPermission>('default')
-  const [viewport, setViewport] = useState(getViewportSize)
-  const tasks = useMemo(() => asArray(taskItems, isTask), [taskItems])
-  const transactions = useMemo(() => asArray(transactionItems, isTransaction), [transactionItems])
-  const loans = useMemo(() => asArray(loanItems, isLoan), [loanItems])
-  const budgets = useMemo(() => asArray(budgetItems, isMonthlyBudget), [budgetItems])
-  const savingsGoals = useMemo(() => asArray(savingsGoalItems, isSavingsGoal), [savingsGoalItems])
-  const subscriptions = useMemo(() => asArray(subscriptionItems, isSubscription), [subscriptionItems])
-
-  useEffect(() => {
-    const loadPermission = async () => {
-      await ensureNotificationChannels().catch((error) => console.warn('Notification channel setup failed:', error))
-      const nextPermission = await getNotificationPermission()
-      setPermission(nextPermission)
+  const [permission, setPermission] = useState<NotificationPermission | null>(null)
+  const [clock, setClock] = useState(Date.now)
+  const [deviceError, setDeviceError] = useState('')
+  const dialog = useRef<HTMLDialogElement>(null)
+  const native = isNativeNotificationPlatform()
+  const { transactions, subscriptions, budgets, loans, savingsGoals } = useMoneyStore(useShallow((s) => ({
+    transactions: s.transactions, subscriptions: s.subscriptions, budgets: s.budgets, loans: s.loans, savingsGoals: s.savingsGoals,
+  })))
+  const { currency_symbol, notificationsEnabled, taskDevices, moneyDevices, quiet, start, end, privateAlerts } = useSettingsStore(useShallow((s) => ({
+    currency_symbol: s.currency_symbol, notificationsEnabled: s.notificationsEnabled, taskDevices: s.notificationCategories?.tasks,
+    moneyDevices: s.notificationCategories?.money, quiet: s.quietHoursEnabled, start: s.quietHoursStart, end: s.quietHoursEnd, privateAlerts: s.pinEnabled,
+  })))
+  const policy: DevicePolicy = useMemo(() => ({ enabled: notificationsEnabled && permission === 'granted', tasks: taskDevices, money: moneyDevices, quiet, start, end }), [notificationsEnabled, permission, taskDevices, moneyDevices, quiet, start, end])
+  const reminders = useMemo(() => taskNotices(tasks), [tasks])
+  const money = useMemo(() => {
+    const alerts: DeviceNotice[] = []
+    const at = new Date(`${day}T00:00:00`).getTime()
+    const add = (id: string, title: string, body: string) => alerts.push({ category: 'money', tag: `${id}:center-v2:${day}`, title, body, at, alertId: id })
+    const amount = (n: number) => `${currency_symbol}${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+    const when = (days: number) => days < 0 ? 'overdue' : days === 0 ? 'due today' : `due in ${days} days`
+    for (const s of subscriptions || []) {
+      const days = calendarDayDifference(s.nextBillingDate, day)
+      if (s.status === 'active' && days <= 3) add(`subscription-${s.id}-${s.nextBillingDate}`, `${s.name} bill ${when(days)}`, `${amount(s.amount)} ${s.billingCycle} payment.`)
     }
-    loadPermission()
-  }, [])
-
-  useEffect(() => {
-    const openNotifications = () => setOpen(true)
-    window.addEventListener('selfsync-open-notifications', openNotifications)
-    return () => window.removeEventListener('selfsync-open-notifications', openNotifications)
-  }, [])
-
-  useEffect(() => {
-    const updateViewport = () => setViewport(getViewportSize())
-    updateViewport()
-    window.addEventListener('resize', updateViewport)
-    window.addEventListener('orientationchange', updateViewport)
-    window.visualViewport?.addEventListener('resize', updateViewport)
-    window.visualViewport?.addEventListener('scroll', updateViewport)
-    return () => {
-      window.removeEventListener('resize', updateViewport)
-      window.removeEventListener('orientationchange', updateViewport)
-      window.visualViewport?.removeEventListener('resize', updateViewport)
-      window.visualViewport?.removeEventListener('scroll', updateViewport)
+    for (const o of getRecurringOccurrences(transactions || [], new Date(`${day}T12:00:00`), 3)) {
+      add(o.id, `${o.source.note || o.source.category} ${o.source.type} upcoming`, `${amount(o.source.amount)} scheduled on ${o.date}.`)
     }
-  }, [])
-
-  const alerts = useMemo<AppAlert[]>(() => {
-    const now = Date.now()
-    const month = getCurrentMonth()
-    const currentBudget = budgets.find((budget) => budget.month === month)
-    const categorySpend = (() => {
-      try {
-        return getCategoryBreakdown(month)
-      } catch (error) {
-        console.warn('[SelfSync] Category breakdown recovered:', error)
-        return {} as Record<string, number>
+    for (const l of loans || []) {
+      if (!l.dueDate || l.settled || !l.reminderEnabled) continue
+      const days = calendarDayDifference(l.dueDate, day)
+      if (days <= 3) add(`loan-${l.id}-${l.dueDate}`, `${l.personName} loan ${when(days)}`, `${amount(l.currentBalance)} remaining.`)
+    }
+    for (const g of savingsGoals || []) {
+      if (!g.deadline || !(g.targetAmount > g.currentAmount)) continue
+      const days = calendarDayDifference(g.deadline, day)
+      if (days <= 7) add(`goal-${g.id}-${g.deadline}`, `${g.title} ${when(days)}`, `${amount(g.targetAmount - g.currentAmount)} still needed.`)
+    }
+    const month = day.slice(0, 7)
+    const caps = budgets?.find((b) => b.month === month)?.budgets
+    if (caps) {
+      const spent = selectCategoryBreakdown(transactions || [], month)
+      for (const [category, cap] of Object.entries(caps)) {
+        if (cap > 0 && spent[category] >= cap * 0.8) add(`budget-${month}-${category}`, `${CATEGORY_META[category as keyof typeof CATEGORY_META]?.labelEn || category} budget ${spent[category] >= cap ? 'exceeded' : 'near limit'}`, `${amount(spent[category])} of ${amount(cap)} used.`)
       }
-    })()
-    const tasksEnabled = notificationCategories.tasks
-    const moneyEnabled = notificationCategories.money
-    const taskAlerts = tasks
-      .filter(() => tasksEnabled)
-      .filter((task) => !task.completed && task.status !== 'archived')
-      .flatMap((task) =>
-        task.reminders
-          .filter((reminder) => !reminder.triggered && new Date(reminder.remindAt).getTime() <= now)
-          .map((reminder) => ({
-            id: `task-${task.id}-${reminder.id}`,
-            kind: 'task' as const,
-            title: task.title,
-            body: reminder.message || 'Task reminder is due now.',
-            severity: task.priority === 'critical' || task.priority === 'high' ? 'high' as const : 'medium' as const,
-          }))
-      )
+    }
+    return alerts
+  }, [day, subscriptions, transactions, loans, savingsGoals, budgets, currency_symbol])
 
-    const subscriptionAlerts = subscriptions
-      .filter(() => moneyEnabled)
-      .filter((sub) => sub.status === 'active')
-      .map((sub) => ({ sub, days: daysUntil(sub.nextBillingDate) }))
-      .filter(({ days }) => days <= 3)
-      .map(({ sub, days }) => ({
-        id: `subscription-${sub.id}-${sub.nextBillingDate}`,
-        kind: 'subscription' as const,
-        title: `${sub.name} bill ${days < 0 ? 'overdue' : days === 0 ? 'due today' : `due in ${days} days`}`,
-        body: `${formatCurrency(sub.amount, currency_symbol)} upcoming ${sub.billingCycle} payment.`,
-        severity: days <= 0 ? 'high' as const : 'medium' as const,
-      }))
-
-    const recurringAlerts = moneyEnabled
-      ? getRecurringOccurrences(transactions, new Date(), 3).map((occurrence) => ({
-          id: occurrence.id,
-          kind: 'recurring' as const,
-          title: `${occurrence.source.note || occurrence.source.category} ${occurrence.source.type === 'income' ? 'income' : 'expense'} upcoming`,
-          body: `${formatCurrency(occurrence.source.amount, currency_symbol)} scheduled on ${occurrence.date}.`,
-          severity: 'medium' as const,
-        }))
-      : []
-
-    const loanAlerts = loans
-      .filter(() => moneyEnabled)
-      .filter((loan) => !loan.settled && loan.reminderEnabled && loan.dueDate)
-      .map((loan) => ({ loan, days: daysUntil(loan.dueDate) }))
-      .filter(({ days }) => days <= 3)
-      .map(({ loan, days }) => ({
-        id: `loan-${loan.id}-${loan.dueDate}`,
-        kind: 'loan' as const,
-        title: `${loan.personName} loan ${days < 0 ? 'overdue' : days === 0 ? 'due today' : `due in ${days} days`}`,
-        body: `${formatCurrency(loan.currentBalance, currency_symbol)} remaining balance.`,
-        severity: days <= 0 ? 'high' as const : 'medium' as const,
-      }))
-
-    const goalAlerts = savingsGoals
-      .filter(() => moneyEnabled)
-      .filter((goal) => goal.deadline && goal.currentAmount < goal.targetAmount)
-      .map((goal) => ({ goal, days: daysUntil(goal.deadline) }))
-      .filter(({ days }) => days <= 7)
-      .map(({ goal, days }) => ({
-        id: `goal-${goal.id}-${goal.deadline}`,
-        kind: 'goal' as const,
-        title: `${goal.title} deadline ${days < 0 ? 'passed' : days === 0 ? 'today' : `in ${days} days`}`,
-        body: `${formatCurrency(goal.targetAmount - goal.currentAmount, currency_symbol)} still needed.`,
-        severity: days <= 1 ? 'high' as const : 'medium' as const,
-      }))
-
-    const budgetAlerts = currentBudget && moneyEnabled
-      ? EXPENSE_CATEGORIES.map((category) => {
-          const limit = currentBudget.budgets[category] || 0
-          const spent = categorySpend[category] || 0
-          const ratio = limit > 0 ? spent / limit : 0
-          return { category, limit, spent, ratio }
-        })
-          .filter((row) => row.limit > 0 && row.ratio >= 0.8)
-          .map((row) => {
-            const label = CATEGORY_META[row.category]?.labelEn || row.category
-            return {
-              id: `budget-${month}-${row.category}`,
-              kind: 'budget' as const,
-              title: `${label} budget ${row.ratio >= 1 ? 'exceeded' : 'near limit'}`,
-              body: `${formatCurrency(row.spent, currency_symbol)} of ${formatCurrency(row.limit, currency_symbol)} used.`,
-              severity: row.ratio >= 1 ? 'high' as const : 'medium' as const,
-            }
-          })
-      : []
-
-    return [...taskAlerts, ...subscriptionAlerts, ...recurringAlerts, ...loanAlerts, ...goalAlerts, ...budgetAlerts].slice(0, 12)
-  }, [budgets, currency_symbol, getCategoryBreakdown, loans, notificationCategories.money, notificationCategories.tasks, savingsGoals, subscriptions, tasks, transactions])
-
-  const isWithinQuietHours = (date: Date) => {
-    if (!quietHoursEnabled) return false
-    const [startH, startM] = quietHoursStart.split(':').map((v) => Number(v))
-    const [endH, endM] = quietHoursEnd.split(':').map((v) => Number(v))
-    if (Number.isNaN(startH) || Number.isNaN(startM) || Number.isNaN(endH) || Number.isNaN(endM)) return false
-    const start = new Date(date)
-    start.setHours(startH, startM, 0, 0)
-    const end = new Date(date)
-    end.setHours(endH, endM, 0, 0)
-    if (start.getTime() === end.getTime()) return true
-    if (start < end) return date >= start && date <= end
-    return date >= start || date <= end
-  }
+  const devices = useMemo(() => [...reminders, ...money].map((n) => privateAlerts
+    ? { ...n, title: 'SelfSync reminder', body: 'Unlock SelfSync to view this reminder.' } : n), [reminders, money, privateAlerts])
+  const wake = useCallback(() => setClock(Date.now()), [])
+  useEffect(() => {
+    try { useTaskStore.getState().refreshRecurring(day) } catch (error) {
+      if (error instanceof DurableStorageError) setDeviceError(error.message)
+      else throw error
+    }
+  }, [day])
+  useEffect(() => {
+    let live = true
+    const refresh = () => {
+      if (document.hidden) return
+      void getNotificationPermission().then((p) => { if (live) { setPermission(p); wake() } })
+    }
+    const show = () => { setOpen(true); refresh() }
+    refresh()
+    window.addEventListener('selfsync-open-notifications', show)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => { live = false; window.removeEventListener('selfsync-open-notifications', show); document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh) }
+  }, [wake])
+  useEffect(() => {
+    if (open && dialog.current && !dialog.current.open) dialog.current.showModal()
+  }, [open])
 
   useEffect(() => {
-    if (!notificationsEnabled || permission !== 'granted' || isWithinQuietHours(new Date()) || !notificationCategories.tasks) return
     const now = Date.now()
-    tasks.forEach((task) => {
-      if (task.completed || task.status === 'archived') return
-      task.reminders.forEach((reminder) => {
-        if (reminder.triggered || new Date(reminder.remindAt).getTime() > now) return
-        if (isNativeNotificationPlatform()) {
-          void scheduleAppNotification({
-            tag: `task-${task.id}-${reminder.id}`,
-            title: task.title,
-            body: reminder.message || 'Task reminder is due now.',
-            at: new Date(Math.max(Date.now() + 500, new Date(reminder.remindAt).getTime())),
-          }).catch((error) => console.warn('Task notification failed:', error))
-        } else {
-          new Notification(task.title, {
-            body: reminder.message || 'Task reminder is due now.',
-            tag: `task-${task.id}-${reminder.id}`,
-          })
-        }
-        markReminderTriggered(task.id, reminder.id)
-      })
-    })
-  }, [markReminderTriggered, notificationCategories.tasks, notificationsEnabled, permission, quietHoursEnabled, quietHoursEnd, quietHoursStart, tasks])
-
-  useEffect(() => {
-    if (!notificationsEnabled || permission !== 'granted' || isWithinQuietHours(new Date()) || !notificationCategories.money) return
-    const today = todayISO()
-    const fired = readFiredAlerts()
-    alerts
-      .filter((alert) => alert.kind !== 'task' && alert.severity !== 'low')
-      .forEach((alert) => {
-        if (fired[alert.id] === today) return
-        if (isNativeNotificationPlatform()) {
-          void scheduleAppNotification({
-            tag: alert.id,
-            title: alert.title,
-            body: alert.body,
-            at: new Date(Date.now() + 500),
-          }).catch((error) => console.warn('Money alert notification failed:', error))
-        } else {
-          new Notification(alert.title, { body: alert.body, tag: alert.id })
-        }
-        markAlertFired(alert.id)
-      })
-  }, [alerts, notificationCategories.money, notificationsEnabled, permission, quietHoursEnabled, quietHoursEnd, quietHoursStart])
-
-  useEffect(() => {
-    if (!notificationsEnabled && isNativeNotificationPlatform()) {
-      cancelAllAppNotifications().catch((error) => {
-        console.warn('Failed to cancel pending notifications:', error)
-      })
+    let next = reminders.find((n) => n.at > now)?.at ?? Infinity
+    if (money.length && policy.enabled && isQuiet(now, policy) && start !== end) {
+      const until = new Date(`${todayISO()}T${end}:01`)
+      if (until.getTime() <= now) until.setDate(until.getDate() + 1)
+      next = Math.min(next, until.getTime())
     }
-  }, [notificationsEnabled])
+    if (!Number.isFinite(next)) return
+    const timer = window.setTimeout(wake, Math.min(2147483647, Math.max(1, next - now)))
+    return () => window.clearTimeout(timer)
+  }, [reminders, money, policy, start, end, clock, wake])
 
-  const requestPermission = async () => {
-    const next = await requestAppNotificationPermission()
-    setPermission(next)
-    if (next === 'granted') update({ notificationsEnabled: true })
+  const confirm = useCallback((n: DeviceNotice) => {
+    if (n.at > Date.now()) return
+    if (n.category === 'tasks' && n.taskId && n.reminderId) {
+      try { useTaskStore.getState().markReminderTriggered(n.taskId, n.reminderId, n.remindAt) }
+      catch { setDeviceError('Device delivery was observed, but its receipt could not be saved.') }
+    } else if (n.alertId) {
+      const today = todayISO()
+      if (!n.tag.endsWith(`:center-v2:${today}`)) return
+      const fired = Object.fromEntries(Object.entries(readMap<string>(FIRED_KEY)).filter(([, day]) => day === today))
+      try { localStorage.setItem(FIRED_KEY, JSON.stringify({ ...fired, [n.alertId]: today })) }
+      catch { setDeviceError('Device delivery was observed, but its receipt could not be saved.') }
+    }
+  }, [])
+  const latest = useRef(devices)
+  latest.current = devices
+  useEffect(() => {
+    if (!native) return
+    let live = true
+    const receive = (tag?: string) => {
+      const n = latest.current.find((v) => v.tag === tag)
+      if (live && n) confirm(n)
+    }
+    const received = LocalNotifications.addListener('localNotificationReceived', (v) => receive(v.extra?.tag))
+    const tapped = LocalNotifications.addListener('localNotificationActionPerformed', (v) => receive(v.notification.extra?.tag))
+    return () => { live = false; void received.then((h) => h.remove()); void tapped.then((h) => h.remove()) }
+  }, [native, confirm])
+
+  const shown = useRef(new Set<string>())
+  useEffect(() => {
+    if (permission === null || !useTaskStore.persist.hasHydrated() || !useMoneyStore.persist.hasHydrated() || !useSettingsStore.persist.hasHydrated()) return
+    let live = true
+    const fired = readMap<string>(FIRED_KEY)
+    const notices = devices.filter((n) => !n.alertId || fired[n.alertId] !== day)
+    if (native) {
+      // Serialize replacements across quick edits, StrictMode and shell remounts.
+      nativeQueue = nativeQueue.then(async () => {
+        if (!live) return
+        const accepted = readMap<number>(SCHEDULE_KEY)
+        const before = JSON.stringify(accepted)
+        let failed = false
+        try {
+          await reconcileDeviceQueue(notices, policy, accepted, {
+            pending: async () => (await LocalNotifications.getPending()).notifications,
+            delivered: async () => (await LocalNotifications.getDeliveredNotifications()).notifications,
+            idFor: notificationId,
+            cancel: (id) => LocalNotifications.cancel({ notifications: [{ id }] }),
+            schedule: async (n, at) => {
+              const success = await scheduleAppNotification({ tag: n.tag, title: n.title, body: n.body, category: n.category, at })
+              if (!success) failed = true
+              return success
+            },
+            fired: confirm,
+          }, Date.now(), () => live)
+          if (live) setDeviceError(failed ? 'A device alert could not be scheduled. Your in-app reminder is still saved.' : '')
+        } finally {
+          const after = JSON.stringify(accepted)
+          if (after !== before) localStorage.setItem(SCHEDULE_KEY, after)
+        }
+      }).catch(() => { if (live) setDeviceError('Device scheduling could not be verified. In-app reminders are still available.') })
+    } else if (policy.enabled && !document.hidden && !isQuiet(Date.now(), policy) && 'Notification' in window) {
+      const ids = new Set(notices.map((n) => n.tag))
+      for (const tag of shown.current) if (!ids.has(tag)) shown.current.delete(tag)
+      for (const n of notices) {
+        if (n.at > Date.now() || !allowed(n, policy, Date.now()) || shown.current.has(n.tag)) continue
+        try {
+          const notification = new Notification(n.title, { body: n.body, tag: n.tag })
+          shown.current.add(n.tag)
+          notification.onshow = () => confirm(n)
+          notification.onerror = () => { shown.current.delete(n.tag); setDeviceError('This browser could not display a device alert.') }
+        } catch { setDeviceError('This browser could not display a device alert.') }
+      }
+    }
+    return () => { live = false }
+  }, [permission, devices, day, policy, native, clock, confirm])
+
+  if (!open) return null
+  const due = reminders.filter((n) => n.at <= Date.now())
+  const changeReminder = (n: DeviceNotice, snooze: boolean) => {
+    const store = useTaskStore.getState()
+    const task = store.tasks.find((t) => t.id === n.taskId)
+    if (!task) return
+    store.updateTask(task.id, { reminders: task.reminders.map((r) => r.id !== n.reminderId || r.remindAt !== n.remindAt ? r
+      : snooze ? { ...r, remindAt: new Date(Date.now() + 600_000).toISOString(), triggered: false, dismissed: false } : { ...r, dismissed: true }) })
   }
-
-  const severityClass = (severity: AlertSeverity) =>
-    severity === 'high'
-      ? 'border-red-500/35 bg-red-500/10 text-red-300'
-      : severity === 'medium'
-        ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-        : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-
-  const {
-    position,
-    elementRef: bellRef,
-    isDragging: bellDragging,
-    wasDragged: wasBellDragged,
-    handlers: bellHandlers,
-  } = useDraggable({
-    storageKey: 'selfsync-bell-position',
-    elementWidth: BELL_SIZE,
-    elementHeight: BELL_SIZE,
-    viewportPadding: VIEWPORT_GAP,
-  })  
-
-  const buttonRef = useRef<HTMLButtonElement>(null)
-
-  const handleBellClick = useCallback(() => {
-    if (wasBellDragged()) return
-    setOpen((value) => !value)
-  }, [wasBellDragged])
-
-  const modalPosition = useMemo(() => {
-    const width = viewport.width || 360
-    const height = viewport.height || 640
-    const modalWidth = Math.min(BELL_MODAL_WIDTH, Math.max(0, width - VIEWPORT_GAP * 2))
-    const maxLeft = Math.max(VIEWPORT_GAP, width - modalWidth - VIEWPORT_GAP)
-    const bellCenterX = position.x + BELL_SIZE / 2
-    const preferredLeft = bellCenterX > width / 2
-      ? position.x - modalWidth - VIEWPORT_GAP
-      : position.x + BELL_SIZE + VIEWPORT_GAP
-    const left = clamp(preferredLeft, VIEWPORT_GAP, maxLeft)
-    const belowTop = position.y + BELL_SIZE + VIEWPORT_GAP
-    const aboveTop = position.y - MODAL_ESTIMATED_HEIGHT - VIEWPORT_GAP
-    const availableBelow = height - VIEWPORT_GAP - belowTop
-    const availableAbove = position.y - VIEWPORT_GAP * 2
-    const openBelow = availableBelow >= Math.min(MODAL_ESTIMATED_HEIGHT, availableAbove)
-    const top = clamp(
-      openBelow ? belowTop : aboveTop,
-      VIEWPORT_GAP,
-      Math.max(VIEWPORT_GAP, height - VIEWPORT_GAP - 160)
-    )
-
-    return {
-      left,
-      top,
-      width: modalWidth,
-      maxHeight: Math.max(220, height - top - VIEWPORT_GAP),
-    }
-  }, [position.x, position.y, viewport.height, viewport.width])
-
-  return (
-    <>
-      <div
-        ref={bellRef}
-        className="fixed z-[10040]"
-        style={{
-          left: position.x,
-          top: position.y,
-          touchAction: 'none',
-          userSelect: 'none',
-          WebkitUserSelect: 'none',
-          WebkitTouchCallout: 'none',
-          cursor: bellDragging ? 'grabbing' : 'grab',
-        }}
-        {...bellHandlers}
-      >
-        <button
-          ref={buttonRef}
-          type="button"
-          onClick={handleBellClick}
-          className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[rgba(var(--border),0.65)] bg-[rgb(var(--bg))]/95 text-[rgb(var(--fg))] shadow-lg shadow-black/10 backdrop-blur-xl transition hover:border-indigo-400/50 hover:text-indigo-400"
-          style={{ pointerEvents: 'auto', padding: 0 }}
-          aria-label="Open notifications"
-        >
-          {alerts.length ? <BellRing className="h-5 w-5" /> : <Bell className="h-5 w-5" />}
-          {alerts.length > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
-              {alerts.length}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {open && (
-        <div
-          className="fixed z-[10030] w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[rgba(var(--border),0.7)] bg-[rgb(var(--bg))]/98 shadow-2xl shadow-black/20 backdrop-blur-2xl"
-          style={{
-            left: modalPosition.left,
-            top: modalPosition.top,
-            width: modalPosition.width,
-            maxHeight: modalPosition.maxHeight,
-            transformOrigin: 'top left',
-          }}
-        >
-          <div className="flex items-start justify-between border-b border-[rgba(var(--border),0.55)] p-4">
-            <div>
-              <p className="text-sm font-bold text-[rgb(var(--fg))]">Notification Center</p>
-              <p className="mt-0.5 text-xs text-[rgb(var(--muted))]">
-                Tasks, bills, loans, goals and budget signals.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="rounded-lg p-1.5 text-[rgb(var(--muted))] hover:bg-[rgba(var(--border),0.25)] hover:text-[rgb(var(--fg))]"
-              aria-label="Close notifications"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div
-            className="space-y-3 overflow-y-auto p-4"
-            style={{ maxHeight: Math.max(120, modalPosition.maxHeight - 92) }}
-          >
-            {permission === 'default' && (
-              <button
-                type="button"
-                onClick={requestPermission}
-                className="flex w-full items-center justify-between rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-3 py-3 text-left text-sm font-semibold text-indigo-300"
-              >
-                  Enable notifications
-                <Bell className="h-4 w-4" />
-              </button>
-            )}
-
-            {!notificationsEnabled && (
-              <button
-                type="button"
-                onClick={requestPermission}
-                className="flex w-full items-center justify-between rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-3 text-left text-sm font-semibold text-amber-300"
-              >
-                App notifications are off
-                <AlertTriangle className="h-4 w-4" />
-              </button>
-            )}
-
-            {alerts.length === 0 ? (
-              <div className="flex items-center gap-3 rounded-xl border border-[rgba(var(--border),0.55)] bg-[rgba(var(--border),0.14)] p-3">
-                <CheckCircle2 className="h-5 w-5 text-emerald-400" />
-                <div>
-                  <p className="text-sm font-semibold text-[rgb(var(--fg))]">All clear</p>
-                  <p className="text-xs text-[rgb(var(--muted))]">No urgent reminders right now.</p>
-                </div>
-              </div>
-            ) : (
-              alerts.map((alert) => (
-                <div
-                  key={alert.id}
-                  className="rounded-xl border border-[rgba(var(--border),0.55)] bg-[rgba(var(--border),0.12)] p-3"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold leading-snug text-[rgb(var(--fg))]">{alert.title}</p>
-                      <p className="mt-1 text-xs leading-relaxed text-[rgb(var(--muted))]">{alert.body}</p>
-                    </div>
-                    <span className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-bold uppercase ${severityClass(alert.severity)}`}>
-                      {alert.kind}
-                    </span>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-    </>
-  )
+  const enabled = permission === 'granted' && notificationsEnabled
+  return <dialog ref={dialog} aria-labelledby="selfsync-alerts-title" onClose={() => setOpen(false)}
+    className="m-auto max-h-[82dvh] w-[min(26rem,94vw)] overflow-auto rounded-2xl border border-[rgba(var(--border),0.7)] bg-[rgb(var(--bg))] p-4 text-[rgb(var(--fg))] shadow-xl backdrop:bg-black/50">
+    <header className="flex items-center justify-between gap-3"><h2 id="selfsync-alerts-title" className="text-lg font-bold">Notification center</h2>
+      <button type="button" data-back-dismiss aria-label="Close notifications" className={button} onClick={() => dialog.current?.close()}>Close</button></header>
+    <section className="my-4 space-y-2 rounded-xl border border-[rgba(var(--border),0.6)] p-3">
+      <h3 className="font-semibold">Device alerts: {permission === null ? 'checking' : enabled ? 'enabled' : 'off'}</h3>
+      <p className="text-sm">{native ? 'Future task reminders can be scheduled on this device. Delivery depends on device settings.' : 'Browser alerts require permission and an open app. There are no background web alarms.'} Task alerts are {taskDevices ? 'on' : 'off'}; money alerts are {moneyDevices ? 'on' : 'off'}.</p>
+      {permission === 'denied' && <p className="text-sm">Device permission is blocked or not supported. In-app reminders still work.</p>}
+      {!enabled && permission !== 'denied' && <button type="button" className={button} onClick={async () => {
+        try {
+          const p = await requestAppNotificationPermission(); setPermission(p)
+          if (p === 'granted') useSettingsStore.getState().update({ notificationsEnabled: true })
+        } catch { setDeviceError('Permission could not be requested. In-app reminders still work.') }
+      }}>Enable device alerts</button>}
+      {quiet && <p className="text-sm">Quiet hours: {start} to {end}.</p>}
+      {deviceError && <p role="status" className="text-sm">{deviceError} <button type="button" className={button} onClick={wake}>Retry</button></p>}
+    </section>
+    <h3 className="font-semibold">In-app reminders</h3><p className="mb-2 text-sm text-[rgb(var(--muted))]">Shown here even when device alerts are off.</p>
+    {!due.length && !money.length && <p className="py-3 text-sm">Nothing is due right now.</p>}
+    {[...due, ...money].map((n) => <article key={n.tag} className="space-y-1 border-t border-[rgba(var(--border),0.6)] py-3">
+      <p className="font-semibold">{n.title}</p><p className="text-sm">{n.body}</p>
+      {n.category === 'tasks' && <div className="flex flex-wrap gap-2 pt-1">
+        <button type="button" className={button} onClick={() => changeReminder(n, true)}>Snooze 10 min</button>
+        <button type="button" className={button} onClick={() => changeReminder(n, false)}>Dismiss in app</button>
+      </div>}
+    </article>)}
+  </dialog>
 }

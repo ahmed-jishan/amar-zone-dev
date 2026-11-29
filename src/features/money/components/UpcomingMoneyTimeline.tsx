@@ -6,6 +6,7 @@ import type { Subscription, Transaction, Wallet } from '@/lib/types'
 import { CATEGORY_META } from '../constants'
 import { formatCurrency, getRelativeDate } from '../utils'
 import { getNextSubscriptionDate, getUpcomingSchedule, type ScheduleItem } from '../recurring'
+import type { MoneyResult } from '../ledger'
 
 interface Props {
   transactions: Transaction[]
@@ -13,7 +14,7 @@ interface Props {
   wallets: Wallet[]
   selectedWalletId: string | null
   currencySymbol: string
-  onPostTransaction: (transaction: Omit<Transaction, 'id' | 'createdAt' | 'status'>) => void
+  onPostTransaction: (transaction: Omit<Transaction, 'id' | 'createdAt' | 'status'>) => MoneyResult
   onUpdateSubscription: (id: string, updates: Partial<Subscription>) => void
 }
 
@@ -51,6 +52,7 @@ export default function UpcomingMoneyTimeline({
   onUpdateSubscription,
 }: Props) {
   const [skipped, setSkipped] = useState<Record<string, true>>({})
+  const [error, setError] = useState('')
 
   useEffect(() => {
     setSkipped(readSkipped())
@@ -85,9 +87,10 @@ export default function UpcomingMoneyTimeline({
 
   const postItem = (item: ScheduleItem) => {
     if (isPosted(item, transactions)) return
+    setError('')
 
     if (item.kind === 'subscription') {
-      onPostTransaction({
+      const reason = onPostTransaction({
         type: 'expense',
         amount: item.amount,
         category: item.source.category,
@@ -96,11 +99,12 @@ export default function UpcomingMoneyTimeline({
         isRecurring: false,
         walletId,
       })
+      if (reason) return setError(reason)
       onUpdateSubscription(item.source.id, { nextBillingDate: getNextSubscriptionDate(item.source) })
       return
     }
 
-    onPostTransaction({
+    const reason = onPostTransaction({
       type: item.source.type,
       amount: item.source.amount,
       category: item.source.category,
@@ -110,6 +114,7 @@ export default function UpcomingMoneyTimeline({
       walletId: item.source.walletId || walletId,
       tags: item.source.tags,
     })
+    if (reason) setError(reason)
   }
 
   return (
@@ -139,6 +144,7 @@ export default function UpcomingMoneyTimeline({
         <Metric label="Outgoing" value={formatCurrency(totals.expense, currencySymbol)} color="var(--mon-expense)" />
       </div>
 
+      {error && <p role="alert" className="mb-2 text-sm text-[var(--mon-expense)]">{error}</p>}
       {schedule.length === 0 ? (
         <div className="rounded-[var(--mon-radius-lg)] px-3 py-6 text-center" style={{ background: 'var(--mon-surface-2)', color: 'var(--mon-text-3)' }}>
           <p className="text-[14px] font-semibold">No upcoming money events</p>

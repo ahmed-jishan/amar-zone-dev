@@ -79,7 +79,7 @@ export default function BottomSheet({
       });
       setCurrentSnap(nearest);
     },
-    [currentSnap, getSnapPixels, onClose, haptics]
+    [currentSnap, getSnapPixels, onClose, haptics, snapPoints.length]
   );
 
   const handleDrag = useCallback(

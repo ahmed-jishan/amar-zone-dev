@@ -21,13 +21,8 @@ if (fs.existsSync(envPath)) {
   })
 }
 
-const googleAndroidClientId = process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID
-  || process.env.GOOGLE_ANDROID_CLIENT_ID
-  || '';
-const googleWebClientId = process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID
-  || process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID
-  || process.env.GOOGLE_CLIENT_ID
-  || '';
+const googleAndroidClientId = process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '';
+const googleWebClientId = process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
 
 const config: CapacitorConfig = {
   appId: 'com.selfsync.app',
@@ -38,12 +33,8 @@ const config: CapacitorConfig = {
     allowNavigation: [],
   },
   android: {
-    // Hardware acceleration & WebView optimizations for native-like performance
-    // Capture back button for smoother navigation
-    captureInput: true,
-    // Enable hardware accelerated rendering
+    loggingBehavior: 'none',
     webContentsDebuggingEnabled: false,
-    // Disable zoom gestures for app-like feel
     initialFocus: true,
   },
   ios: {
@@ -55,15 +46,16 @@ const config: CapacitorConfig = {
       clientId: googleWebClientId,
       androidClientId: googleAndroidClientId,
       serverClientId: googleWebClientId,
-      scopes: ['profile', 'email', 'https://www.googleapis.com/auth/drive.appdata', 'https://www.googleapis.com/auth/gmail.modify'],
+      scopes: ['profile', 'email', 'https://www.googleapis.com/auth/drive.appdata'],
       forceCodeForRefreshToken: true,
     },
     LocalNotifications: {
-      smallIcon: 'ic_stat_icon_config_sample',
+      smallIcon: 'ic_stat_selfsync',
       iconColor: '#63f18b',
     },
     SplashScreen: {
-      launchShowDuration: 0,
+      launchShowDuration: 650,
+      launchFadeOutDuration: 100,
       launchAutoHide: true,
       backgroundColor: '#0f0f13',
       androidSplashResourceName: 'splash',
@@ -71,11 +63,6 @@ const config: CapacitorConfig = {
       showSpinner: false,
       splashFullScreen: true,
       splashImmersive: true,
-    },
-    Keyboard: {
-      resize: 'body',
-      style: 'dark',
-      resizeOnFullScreen: true,
     },
   },
 };

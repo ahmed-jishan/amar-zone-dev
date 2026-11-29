@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { TaskPriority, TaskCategory, CreateTaskInput } from '../../types';
 import { useTaskStore } from '@/lib/store/taskStore';
+import { DurableStorageError } from '@/lib/store/durablePersist';
 import { PRIORITIES } from '../../constants/priorities';
 import { CATEGORIES } from '../../constants/categories';
 import { useHaptics } from '@/hooks/useHaptics';
@@ -76,6 +77,7 @@ export default function QuickAdd() {
   const [tags, setTags] = useState('');
   const [isExpanded, setIsExpanded] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const addTask = useTaskStore((s) => s.addTask);
   const haptics = useHaptics();
   const parsedPreview = useMemo(() => title.trim() ? parseNaturalTaskInput(title.trim()) : null, [title]);
@@ -101,13 +103,13 @@ export default function QuickAdd() {
         e.preventDefault();
         setIsOpen(true);
       }
-      if (e.key === 'Escape') {
-        closeModal();
+      if (e.key === 'Escape' && isOpen && !document.querySelector('dialog[open]')) {
+        setIsOpen(false);
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, []);
+  }, [isOpen]);
 
   // Prevent body scroll when modal is open
   useEffect(() => {
@@ -122,11 +124,11 @@ export default function QuickAdd() {
   // Auto-focus input when modal opens
   useEffect(() => {
     if (isOpen && inputRef.current) {
-      setTimeout(() => inputRef.current?.focus(), 100);
+      inputRef.current.focus();
     }
   }, [isOpen]);
 
-  const handleSubmit = useCallback((e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
 
@@ -151,24 +153,26 @@ export default function QuickAdd() {
       tags: finalTags,
     };
 
+    try {
+      addTask(input);
+    } catch (error) {
+      setSaveError(error instanceof DurableStorageError ? error.message : 'Not saved: task storage is unavailable. Your draft is still here.');
+      return;
+    }
+    setSaveError('');
     haptics.success();
-    addTask(input);
     resetAndClose();
-  }, [title, priority, category, dueDate, timeEstimate, tags, addTask, haptics]);
+  };
 
   const applyToken = useCallback((token: string) => {
     haptics.tap();
     setTitle((current) => `${current.trim()} ${token}`.trim());
   }, [haptics]);
 
-  const openModal = useCallback(() => {
-    haptics.impact();
-    setIsOpen(true);
-  }, [haptics]);
-
   const closeModal = useCallback(() => {
     haptics.tap();
     setIsOpen(false);
+    setSaveError('');
     setTitle('');
     setIsExpanded(false);
   }, [haptics]);
@@ -201,9 +205,9 @@ export default function QuickAdd() {
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.92, y: 20 }}
         transition={springs.bouncy}
-        className="relative w-full max-w-[440px] p-5 rounded-[var(--az-radius-2xl)] bg-[var(--az-surface-1)] border border-[var(--az-accent-border)] shadow-[var(--az-shadow-lg)]"
+        className="relative max-h-[90dvh] w-full max-w-[440px] overflow-y-auto p-5 rounded-[var(--az-radius-2xl)] bg-[var(--az-surface-1)] border border-[var(--az-accent-border)] shadow-[var(--az-shadow-lg)]"
         onClick={(e) => e.stopPropagation()}
-        role="dialog"
+        data-task-sheet role="dialog"
         aria-modal="true"
         aria-label="Create new task"
       >
@@ -216,7 +220,7 @@ export default function QuickAdd() {
             whileTap={{ scale: 0.9 }}
             onClick={closeModal}
             className="p-1.5 rounded-lg text-[var(--az-text-3)] hover:text-[var(--az-text-1)] hover:bg-[var(--az-surface-hover)] transition-all"
-            aria-label="Close"
+            data-back-dismiss aria-label="Close"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path d="M6 18L18 6M6 6l12 12" />
@@ -225,8 +229,10 @@ export default function QuickAdd() {
         </div>
 
         <form onSubmit={handleSubmit}>
+          {saveError && <p role="alert" className="mb-2 text-sm text-[var(--az-danger)]">{saveError}</p>}
           <input
             ref={inputRef}
+            aria-label="Task title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Add task, e.g. Pay bill tomorrow 15m #urgent"

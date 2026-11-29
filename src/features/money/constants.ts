@@ -26,11 +26,11 @@ export const CATEGORY_META: Record<string, {
 
 export const EXPENSE_CATEGORIES = [
   'food', 'transport', 'utilities', 'health',
-  'education', 'entertainment', 'shopping', 'rent', 'transfer', 'adjustment', 'loan-repayment', 'other',
+  'education', 'entertainment', 'shopping', 'rent', 'other',
 ] as const
 
 export const INCOME_CATEGORIES = [
-  'salary', 'freelance', 'investment', 'gift', 'transfer', 'adjustment', 'other-income',
+  'salary', 'freelance', 'investment', 'gift', 'other-income',
 ] as const
 
 export const WALLET_TYPES = [
@@ -72,6 +72,9 @@ const en = {
   active: 'Active',
   add: 'Add',
   repay: 'Repay',
+  collect: 'Collect repayment',
+  lendMore: 'Lend more',
+  borrowMore: 'Borrow more',
   currentBalance: 'Current Balance',
   maxRepayHint: 'Max repay',
   financialHealth: 'Financial Health',
@@ -129,6 +132,10 @@ export const TRANSLATIONS = {
     transactions: 'লেনদেন',
     bills: 'বিল',
     loans: 'ঋণ',
+    repay: 'ফেরত দিন',
+    collect: 'ফেরত নিন',
+    lendMore: 'আরও ধার দিন',
+    borrowMore: 'আরও ধার নিন',
     analytics: 'বিশ্লেষণ',
     budget: 'বাজেট',
     goals: 'লক্ষ্য',

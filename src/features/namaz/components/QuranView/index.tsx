@@ -23,8 +23,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { SURAHS, type SurahMeta } from '../../data/surahs';
 import { usePrefsStore } from '../../store/prefsStore';
 import { useQuranStore, type ReadingTheme } from '../../store/quranStore';
-import { fetchSurahAyahs, getAyahAudioUrl, type QuranAyah } from '../../utils/quranApi';
-import { addQuranMediaActionListener, hideQuranMediaNotification, updateQuranMediaNotification } from '@/lib/native/quranMedia';
+import { useQuranPlayer } from '../../hooks/useQuranPlayer';
 import { useHaptics } from '@/hooks/useHaptics';
 
 // ─── Premium Animation Variants ───
@@ -65,17 +64,11 @@ export default function QuranView() {
 
   // ─── State ───
   const [query, setQuery] = useState('');
-  const [selectedSurah, setSelectedSurah] = useState<SurahMeta | null>(null);
-  const [ayahs, setAyahs] = useState<QuranAyah[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [activeSurah, setActiveSurah] = useState<number | null>(null);
-  const [activeAyah, setActiveAyah] = useState<number | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [showPlayer, setShowPlayer] = useState(false);
+  const { reader, state } = useQuranPlayer();
+  const { surah: selectedSurah, ayahs, loading: isLoading, error, audioError, ayah: activeAyah, playing: isPlaying } = state;
+  const activeSurah = selectedSurah?.number ?? null;
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const ayahRefs = useRef<Map<number, HTMLElement>>(new Map());
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
@@ -111,31 +104,16 @@ export default function QuranView() {
     [savedSurahs]
   );
 
-  // ─── Fetch ayahs ───
   useEffect(() => {
-    if (!selectedSurah) return;
-    let cancelled = false;
-    setIsLoading(true);
-    setError(null);
-    fetchSurahAyahs(selectedSurah.number)
-      .then((items) => {
-        if (!cancelled) setAyahs(items);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load Quran text');
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [selectedSurah]);
+    if (activeSurah && activeAyah && ayahs.length) setLastRead({ surah: activeSurah, ayah: activeAyah });
+  }, [activeSurah, activeAyah, ayahs.length, setLastRead]);
 
   // ─── Scroll to active ayah ───
   useEffect(() => {
     if (!activeAyah || activeSurah !== selectedSurah?.number) return;
     const el = ayahRefs.current.get(activeAyah);
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [activeAyah, activeSurah, selectedSurah?.number]);
+  }, [activeAyah, activeSurah, selectedSurah?.number, ayahs.length]);
 
   // ─── Track scroll progress ───
   useEffect(() => {
@@ -163,135 +141,24 @@ export default function QuranView() {
     return () => document.removeEventListener('mousedown', handleClick);
   }, [themeMenuOpen]);
 
-  // ─── Cleanup audio ───
-  useEffect(() => {
-    return () => {
-      audioRef.current?.pause();
-      void hideQuranMediaNotification().catch(() => undefined);
-      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-        navigator.mediaSession.playbackState = 'none';
-      }
-    };
-  }, []);
-
   // ─── Actions ───
   const openSurah = useCallback((surah: SurahMeta, ayah = 1) => {
     haptics.tap();
-    setSelectedSurah(surah);
-    setActiveAyah(ayah);
-  }, [haptics]);
+    setScrollProgress(0);
+    void reader.select(surah, ayah);
+  }, [haptics, reader]);
 
   const goBack = useCallback(() => {
     haptics.tap();
-    setSelectedSurah(null);
-    setActiveSurah(null);
-    setActiveAyah(null);
-    setIsPlaying(false);
-    setShowPlayer(false);
+    reader.close();
     setScrollProgress(0);
-    audioRef.current?.pause();
-  }, [haptics]);
-
-  const updateMediaSession = useCallback((surah: SurahMeta, ayahNumber: number, playing: boolean) => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: `Surah ${surah.transliteration}`,
-      artist: 'Quran Recitation',
-      album: `Ayah ${ayahNumber}`,
-      artwork: [
-        { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-        { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-      ],
-    });
-    navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
-    navigator.mediaSession.setActionHandler('play', async () => {
-      try { await audioRef.current?.play(); navigator.mediaSession.playbackState = 'playing'; setIsPlaying(true); }
-      catch { navigator.mediaSession.playbackState = 'paused'; setIsPlaying(false); }
-    });
-    navigator.mediaSession.setActionHandler('pause', () => {
-      audioRef.current?.pause(); navigator.mediaSession.playbackState = 'paused'; setIsPlaying(false);
-    });
-    navigator.mediaSession.setActionHandler('nexttrack', () => { void playAdjacentAyah(surah.number, ayahNumber, 1); });
-    navigator.mediaSession.setActionHandler('previoustrack', () => { void playAdjacentAyah(surah.number, ayahNumber, -1); });
-    navigator.mediaSession.setActionHandler('stop', () => { audioRef.current?.pause(); setIsPlaying(false); navigator.mediaSession.playbackState = 'none'; });
-  }, []);
-
-  const updateNativeMediaNotification = useCallback(async (surah: SurahMeta, ayahNumber: number, playing: boolean) => {
-    const ayah = ayahs.find((item) => item.numberInSurah === ayahNumber);
-    await updateQuranMediaNotification({
-      title: `Surah ${surah.transliteration}`,
-      subtitle: `Ayah ${ayahNumber}`,
-      ayahLine: ayah?.bangla || surah.banglaMeaning,
-      playing,
-    }).catch(() => undefined);
-  }, [ayahs]);
-
-  const playAdjacentAyah = useCallback(async (currentSurahNumber: number, currentAyahNumber: number, offset: 1 | -1) => {
-    const currentSurah = SURAHS.find((item) => item.number === currentSurahNumber);
-    if (!currentSurah) return;
-    const nextAyah = currentAyahNumber + offset;
-    if (nextAyah >= 1 && nextAyah <= currentSurah.verses) {
-      await playPosition(currentSurah, nextAyah);
-      return;
-    }
-    const nextSurah = SURAHS.find((item) => item.number === currentSurahNumber + offset);
-    if (!nextSurah) return;
-    await playPosition(nextSurah, offset === 1 ? 1 : nextSurah.verses);
-  }, []);
+  }, [haptics, reader]);
 
   const playPosition = useCallback(async (surah: SurahMeta, ayahNumber: number) => {
     haptics.impact();
-    const audio = audioRef.current ?? new Audio();
-    audioRef.current = audio;
-    audio.preload = 'auto';
-
-    if (activeSurah === surah.number && activeAyah === ayahNumber) {
-      if (isPlaying) {
-        audio.pause();
-        if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
-        setIsPlaying(false);
-        await updateNativeMediaNotification(surah, ayahNumber, false);
-        return;
-      }
-      try {
-        await audio.play();
-        setIsPlaying(true);
-        setShowPlayer(true);
-        updateMediaSession(surah, ayahNumber, true);
-        await updateNativeMediaNotification(surah, ayahNumber, true);
-      } catch { setIsPlaying(false); }
-      return;
-    }
-
-    setActiveSurah(surah.number);
-    setActiveAyah(ayahNumber);
-    setShowPlayer(true);
-    if (!selectedSurah) setSelectedSurah(surah);
-    setLastRead({ surah: surah.number, ayah: ayahNumber });
-    audio.src = getAyahAudioUrl(surah.number, ayahNumber, quranReciter);
-    audio.onended = () => {
-      const nextAyah = ayahNumber + 1;
-      if (nextAyah <= surah.verses) {
-        void playPosition(surah, nextAyah);
-      } else {
-        setIsPlaying(false);
-        setActiveSurah(null);
-        setActiveAyah(null);
-        void hideQuranMediaNotification().catch(() => undefined);
-        if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
-      }
-    };
-    try {
-      await audio.play();
-      setIsPlaying(true);
-      updateMediaSession(surah, ayahNumber, true);
-      await updateNativeMediaNotification(surah, ayahNumber, true);
-    } catch {
-      setIsPlaying(false);
-      updateMediaSession(surah, ayahNumber, false);
-      await updateNativeMediaNotification(surah, ayahNumber, false);
-    }
-  }, [activeAyah, activeSurah, isPlaying, selectedSurah, quranReciter, setLastRead, haptics, updateMediaSession, updateNativeMediaNotification]);
+    if (reader.snapshot().surah?.number === surah.number) await reader.play(ayahNumber);
+    else await reader.select(surah, ayahNumber, true);
+  }, [reader, haptics]);
 
   const resumeLastRead = useCallback(() => {
     if (!lastRead) return;
@@ -320,39 +187,6 @@ export default function QuranView() {
     toggleBookmark({ surah: surahNum, ayah: ayahNum });
   }, [haptics, toggleBookmark]);
 
-  // ─── Native media action listener ───
-  useEffect(() => {
-    let disposed = false;
-    let nativeHandle: { remove: () => Promise<void> } | undefined;
-    const handleNativeMediaAction = (detail: { action?: string; playing?: boolean }) => {
-      const action = detail?.action;
-      const currentSurah = activeSurah ? SURAHS.find((item) => item.number === activeSurah) : selectedSurah;
-      if (!currentSurah) return;
-      if (action === 'playPause' && detail.playing) {
-        void audioRef.current?.play().then(() => {
-          setIsPlaying(true);
-          if (activeAyah) void updateNativeMediaNotification(currentSurah, activeAyah, true);
-        });
-      } else if (action === 'playPause' && !detail.playing) {
-        audioRef.current?.pause();
-        setIsPlaying(false);
-        if (activeAyah) void updateNativeMediaNotification(currentSurah, activeAyah, false);
-      } else if (action === 'next') {
-        if (activeAyah) void playAdjacentAyah(currentSurah.number, activeAyah, 1);
-      } else if (action === 'previous') {
-        if (activeAyah) void playAdjacentAyah(currentSurah.number, activeAyah, -1);
-      }
-    };
-    void addQuranMediaActionListener(handleNativeMediaAction).then((handle) => {
-      if (disposed) void handle?.remove();
-      else nativeHandle = handle;
-    });
-    return () => {
-      disposed = true;
-      void nativeHandle?.remove();
-    };
-  }, [activeAyah, activeSurah, selectedSurah, ayahs, playAdjacentAyah, updateNativeMediaNotification]);
-
   const renderPlayIcon = (surahNumber: number, ayahNumber: number) =>
     activeSurah === surahNumber && activeAyah === ayahNumber && isPlaying ? <Pause size={16} /> : <Play size={16} />;
 
@@ -364,7 +198,7 @@ export default function QuranView() {
     const containerClass = readingMode ? 'qz-calm-mode' : '';
 
     return (
-      <div className={`space-y-4 qz-bg ${themeClass}`}>
+      <div key={selectedSurah.number} className={`space-y-4 qz-bg ${themeClass}`}>
         {/* ─── Surah Header ─── */}
         <div className="sticky top-0 z-20 qz-glass rounded-2xl p-4">
           <div className="flex items-center justify-between gap-3">
@@ -466,10 +300,11 @@ export default function QuranView() {
             </motion.div>
           </div>
         )}
-        {error && <div className="rounded-2xl p-5 text-sm nz-soft nz-gold">{error}</div>}
+        {error && <div className="rounded-2xl p-5 text-sm nz-soft nz-gold" role="status">{error} <button type="button" className="underline" onClick={() => void reader.select(selectedSurah, activeAyah ?? 1)}>Retry</button></div>}
+        {audioError && <p className="rounded-2xl p-4 text-sm nz-soft nz-gold" role="status">{audioError}</p>}
 
         {/* ─── Bismillah ─── */}
-        {!isLoading && !error && (
+        {ayahs.length > 0 && selectedSurah.number !== 9 && selectedSurah.number !== 1 && (
           <div className="qz-bismillah">
             ﷽
           </div>
@@ -501,7 +336,8 @@ export default function QuranView() {
                 <motion.article
                   key={ayah.number}
                   ref={(node) => {
-                    if (node) ayahRefs.current.set(ayah.numberInSurah, node);
+                     if (node) ayahRefs.current.set(ayah.numberInSurah, node);
+                     else ayahRefs.current.delete(ayah.numberInSurah);
                   }}
                   layout
                   initial={{ opacity: 0, y: 20 }}
@@ -601,7 +437,7 @@ export default function QuranView() {
               </p>
               <h1 className="mt-3 text-2xl font-bold nz-text">Read, listen, and reflect</h1>
               <p className="mt-2 text-sm leading-6 nz-muted max-w-md">
-                A premium Quran space with Bangla meaning, ayah audio, bookmarks, reading themes, and last-read memory.
+                Previously verified text can be read from this device. New surahs and streamed recitation require a connection.
               </p>
             </div>
             <div className="hidden rounded-2xl p-4 text-right sm:block nz-soft">

@@ -22,7 +22,7 @@ interface WealthHubProps {
   onSelectWallet: (id: string) => void
   onOpenWalletTools: () => void
   onAddTransaction: (type: 'income' | 'expense') => void
-  netWorth: number
+  netWorth: number | null
 }
 
 type HubView = 'balance' | 'net-worth' | 'wallets'
@@ -197,8 +197,8 @@ export default function WealthHub({
             <div className="hub-section">
               <div className="hub-nw-card">
                 <p className="hub-nw-label">Total Net Worth</p>
-                <p className="hub-nw-value">{formatCurrency(netWorth, currencySymbol)}</p>
-                <div className="hub-nw-breakdown">
+                <p className="hub-nw-value">{netWorth === null ? 'Multiple currencies' : formatCurrency(netWorth, currencySymbol)}</p>
+                {netWorth !== null && <div className="hub-nw-breakdown">
                   <div className="hub-nw-item">
                     <span className="hub-nw-dot savings" />
                     <span>Savings</span>
@@ -214,7 +214,7 @@ export default function WealthHub({
                     <span>Assets</span>
                     <span className="hub-nw-amount">{formatCurrency(assets.reduce((a, as) => a + as.value, 0), currencySymbol)}</span>
                   </div>
-                </div>
+                </div>}
               </div>
             </div>
           )}
@@ -239,7 +239,7 @@ export default function WealthHub({
                       </div>
                     </div>
                     <div className="hub-wallet-right">
-                      <p className="hub-wallet-balance">{formatCurrency(w.balance, currencySymbol)}</p>
+                       <p className="hub-wallet-balance">{formatCurrency(w.balance, `${w.currency} `)}</p>
                       {w.id === selectedWalletId && <Check size={12} className="hub-wallet-check" />}
                     </div>
                   </button>

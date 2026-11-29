@@ -1,16 +1,18 @@
 // app/(tabs)/namaz/components/LogsView/index.tsx
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import DayLogCard from './DayLogCard';
 import DatePicker from './DatePicker';
 import { useLogs } from '@/features/namaz/hooks/useLogs';
-import { formatLocalDateKey } from '@/features/namaz/utils/dateHelpers';
+import { formatLocalDateKey, parseLocalDateKey } from '@/features/namaz/utils/dateHelpers';
+import { getCompletedPrayerCount, getPrayerStatusFromLog, TRACKED_PRAYERS } from '../../store/logsStore';
 import type { PrayerName, PrayerStatus } from '@/features/namaz/types/prayer.types';
 
-export default function LogsView() {
-  const [selectedDate, setSelectedDate] = useState(new Date());
+export default function LogsView({ today }: { today: string }) {
+  const [dateOverride, setSelectedDate] = useState<Date | null>(null);
+  const selectedDate = dateOverride ?? parseLocalDateKey(today);
   const { logs, updatePrayer, getPrayerStatus } = useLogs();
   
   const dateKey = formatLocalDateKey(selectedDate);
@@ -26,11 +28,11 @@ export default function LogsView() {
   };
 
   if (todayLog) {
-    const prayers = Object.values(todayLog);
-    summary.completed = prayers.filter(p => p && p.status !== 'pending').length;
-    summary.onTime = prayers.filter(p => p?.status === 'onTime').length;
-    summary.late = prayers.filter(p => p?.status === 'late').length;
-    summary.missed = prayers.filter(p => p?.status === 'missed').length;
+    const statuses = TRACKED_PRAYERS.map(p => getPrayerStatusFromLog(todayLog, p));
+    summary.completed = getCompletedPrayerCount(todayLog);
+    summary.onTime = statuses.filter(s => s === 'onTime').length;
+    summary.late = statuses.filter(s => s === 'late').length;
+    summary.missed = statuses.filter(s => s === 'missed').length;
   }
 
   // Handle prayer status change from DayLogCard
@@ -57,7 +59,7 @@ export default function LogsView() {
             <p className="nz-muted text-sm">প্রতিদিনের নামাজের অবস্থা দেখুন ও এডিট করুন</p>
           </div>
         </div>
-        <DatePicker selectedDate={selectedDate} onDateChange={setSelectedDate} />
+        <DatePicker today={today} selectedDate={selectedDate} onDateChange={setSelectedDate} />
       </div>
 
       {/* Date Navigation Buttons */}

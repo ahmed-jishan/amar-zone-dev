@@ -22,8 +22,8 @@
 
   --az-text-1: #f0f0f2;
   --az-text-2: #9a9ba6;
-  --az-text-3: #5c5e6b;
-  --az-text-4: #3a3c47;
+  --az-text-3: #a0a2ad;
+  --az-text-4: #8b8d99;
 
   --az-accent: #6366f1;
   --az-accent-2: #818cf8;
@@ -84,7 +84,7 @@
 }
 
 .az-root::before {
-  content: '';
+  content: none;
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -94,7 +94,7 @@
   z-index: 0;
 }
 
-.az-root > * {
+.az-root > :not(.fixed) {
   position: relative;
   z-index: 1;
 }
@@ -125,8 +125,8 @@ html:not(.dark) {
 
   --az-text-1: #0f1014;
   --az-text-2: #5a5c6b;
-  --az-text-3: #9ea0b0;
-  --az-text-4: #c5c7d2;
+  --az-text-3: #585c6e;
+  --az-text-4: #666a78;
 
   --az-accent: #4f46e5;
   --az-accent-2: #6366f1;
@@ -1290,4 +1290,22 @@ html:not(.dark) {
 /* ── Modal Open State ── */
 body.modal-open {
   overflow: hidden !important;
+}
+.az-control {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--az-border);
+  border-radius: var(--az-radius-md);
+  color: var(--az-text-1);
+  background: var(--az-surface-2);
+  font-size: 0.875rem;
+}
+:is(.az-root, [data-task-sheet]) :is(button, select, summary) {
+  min-height: 44px;
+  min-width: 44px;
+}
+:is(.az-root, [data-task-sheet]) :is(button, input, select, summary):focus-visible {
+  outline: 2px solid var(--az-accent);
+  outline-offset: 2px;
 }

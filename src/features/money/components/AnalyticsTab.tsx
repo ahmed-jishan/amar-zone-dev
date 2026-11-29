@@ -18,16 +18,16 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import jsPDF from 'jspdf'
-import autoTable from 'jspdf-autotable'
 import { CATEGORY_META } from '../constants'
-import { formatCurrency, getCurrentMonth, normalizeMoneyDateKey, parseLocalDate, toLocalDateISO } from '../utils'
+import { formatCurrency, parseLocalDate, toLocalDateISO } from '../utils'
+import { selectMoneyReport } from '../selectors'
 import { saveBlobFile } from '@/lib/native/fileSave'
 import type { Transaction } from '@/lib/types'
 
 type Props = {
   transactions: Transaction[]
   currency_symbol: string
+  currency: string
   language: 'bn' | 'en'
   t: Record<string, string>
 }
@@ -36,33 +36,22 @@ type Range = 'week' | 'month'
 
 const COLORS = ['#c9a84c', '#22c55e', '#6366f1', '#ef4444', '#0ea5e9', '#f59e0b', '#8b5cf6', '#14b8a6']
 
-export default function AnalyticsTab({ transactions, currency_symbol, language, t }: Props) {
+export default function AnalyticsTab({ transactions, currency, currency_symbol, language, t }: Props) {
   const [range, setRange] = useState<Range>('month')
   const [exporting, setExporting] = useState(false)
   const [exportMessage, setExportMessage] = useState('')
-  const month = getCurrentMonth()
+  const today = toLocalDateISO()
 
   const analytics = useMemo(() => {
-    const now = new Date()
+    const now = parseLocalDate(today)
     const start = range === 'week'
       ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6)
       : new Date(now.getFullYear(), now.getMonth(), 1)
 
-    const current = transactions.filter((txn) => {
-      const date = parseLocalDate(txn.date)
-      return txn.status === 'completed' && date >= start && date <= now
-    })
-
-    const monthly = transactions.filter((txn) => txn.status === 'completed' && normalizeMoneyDateKey(txn.date).startsWith(month))
-    const income = current.filter((txn) => txn.type === 'income').reduce((sum, txn) => sum + txn.amount, 0)
-    const expense = current.filter((txn) => txn.type === 'expense').reduce((sum, txn) => sum + txn.amount, 0)
-    const net = income - expense
-
-    const categoryMap = new Map<string, number>()
-    current.filter((txn) => txn.type === 'expense').forEach((txn) => {
-      categoryMap.set(txn.category, (categoryMap.get(txn.category) ?? 0) + txn.amount)
-    })
-    const categoryData = Array.from(categoryMap.entries())
+    const end = range === 'week' ? now : new Date(now.getFullYear(), now.getMonth() + 1, 0)
+    const report = selectMoneyReport(transactions, toLocalDateISO(start), toLocalDateISO(end))
+    const { income, expense, balance: net } = report.summary
+    const categoryData = Object.entries(report.categories.expense)
       .map(([category, value], index) => ({
         category,
         name: labelForCategory(category, language),
@@ -78,80 +67,79 @@ export default function AnalyticsTab({ transactions, currency_symbol, language, 
         ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - index - 1))
         : new Date(now.getFullYear(), now.getMonth(), index + 1)
       const iso = toLocalDateISO(date)
-      const dayTxns = transactions.filter((txn) => txn.status === 'completed' && normalizeMoneyDateKey(txn.date) === iso)
       return {
         day: range === 'week' ? date.toLocaleDateString('en-US', { weekday: 'short' }) : String(date.getDate()),
-        income: dayTxns.filter((txn) => txn.type === 'income').reduce((sum, txn) => sum + txn.amount, 0),
-        expense: dayTxns.filter((txn) => txn.type === 'expense').reduce((sum, txn) => sum + txn.amount, 0),
+        ...(report.byDay[iso] ?? { income: 0, expense: 0 }),
       }
     })
 
     const previousStart = new Date(start)
-    previousStart.setDate(previousStart.getDate() - days)
-    const previous = transactions.filter((txn) => {
-      const date = parseLocalDate(txn.date)
-      return txn.status === 'completed' && date >= previousStart && date < start
-    })
-    const previousExpense = previous.filter((txn) => txn.type === 'expense').reduce((sum, txn) => sum + txn.amount, 0)
-    const growth = previousExpense > 0 ? ((expense - previousExpense) / previousExpense) * 100 : expense > 0 ? 100 : 0
+    if (range === 'week') previousStart.setDate(previousStart.getDate() - 7)
+    else previousStart.setMonth(previousStart.getMonth() - 1)
+    const previousEnd = new Date(start)
+    previousEnd.setDate(previousEnd.getDate() - 1)
+    const previousExpense = selectMoneyReport(transactions, toLocalDateISO(previousStart), toLocalDateISO(previousEnd)).summary.expense
+    const growth = previousExpense > 0 ? ((expense - previousExpense) / previousExpense) * 100 : null
 
     return {
+      period: `${toLocalDateISO(start)} to ${toLocalDateISO(end)}`,
       income,
       expense,
       net,
-      monthly,
-      avgDaily: expense / Math.max(days, 1),
-      savingsRate: income > 0 ? ((income - expense) / income) * 100 : 0,
+      savingsRate: income > 0 ? ((income - expense) / income) * 100 : null,
       growth,
       categoryData,
       dailyData,
       topCategory: categoryData[0],
     }
-  }, [transactions, month, range, language])
+  }, [transactions, today, range, language])
 
   const exportPdf = async () => {
     if (exporting) return
     setExporting(true)
     setExportMessage('Generating analytics PDF...')
     const filename = `selfsync-money-${range}-${toLocalDateISO()}.pdf`
+    // The built-in PDF font supports ASCII, not Bengali glyphs. Use ISO currency and English labels.
+    const reportAmount = (amount: number) => formatCurrency(amount, `${currency} `)
     try {
-    const doc = new jsPDF()
-    doc.setFillColor(11, 12, 14)
-    doc.rect(0, 0, 210, 34, 'F')
-    doc.setTextColor(255, 255, 255)
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(18)
-    doc.text('SelfSync Money Report', 14, 16)
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(10)
-    doc.text(`${range === 'week' ? 'Weekly' : 'Monthly'} analytics • ${new Date().toLocaleDateString()}`, 14, 25)
+      const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
+      const doc = new jsPDF()
+      doc.setFillColor(11, 12, 14)
+      doc.rect(0, 0, 210, 34, 'F')
+      doc.setTextColor(255, 255, 255)
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(18)
+      doc.text('SelfSync Money Report', 14, 16)
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(10)
+      doc.text(`${range === 'week' ? 'Weekly' : 'Monthly'} analytics | ${analytics.period} | ${currency}`, 14, 25)
 
-    doc.setTextColor(20, 20, 24)
-    doc.setFontSize(11)
-    doc.text(`Income: ${formatCurrency(analytics.income, currency_symbol)}`, 14, 46)
-    doc.text(`Expense: ${formatCurrency(analytics.expense, currency_symbol)}`, 14, 54)
-    doc.text(`Net balance: ${formatCurrency(analytics.net, currency_symbol)}`, 14, 62)
-    doc.text(`Top category: ${analytics.topCategory?.name ?? 'No expenses'}`, 14, 70)
+      doc.setTextColor(20, 20, 24)
+      doc.setFontSize(11)
+      doc.text(`Income: ${reportAmount(analytics.income)}`, 14, 46)
+      doc.text(`Expense: ${reportAmount(analytics.expense)}`, 14, 54)
+      doc.text(`Net flow: ${reportAmount(analytics.net)}`, 14, 62)
+      doc.text(`Top category: ${analytics.topCategory ? labelForCategory(analytics.topCategory.category, 'en') : 'No expenses'}`, 14, 70)
 
-    autoTable(doc, {
-      startY: 82,
-      head: [['Category', 'Amount', 'Share']],
-      body: analytics.categoryData.map((item) => [item.name, formatCurrency(item.value, currency_symbol), `${item.percentage}%`]),
-      styles: { fontSize: 9 },
-      headStyles: { fillColor: [201, 168, 76], textColor: [8, 12, 20] },
-    })
+      autoTable(doc, {
+        startY: 82,
+        head: [['Category', 'Amount', 'Share']],
+        body: analytics.categoryData.map((item) => [labelForCategory(item.category, 'en'), reportAmount(item.value), `${item.percentage}%`]),
+        styles: { fontSize: 9 },
+        headStyles: { fillColor: [201, 168, 76], textColor: [8, 12, 20] },
+      })
 
-    const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 110
-    autoTable(doc, {
-      startY: finalY + 10,
-      head: [['Day', 'Income', 'Expense']],
-      body: analytics.dailyData.map((item) => [item.day, formatCurrency(item.income, currency_symbol), formatCurrency(item.expense, currency_symbol)]),
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: [99, 102, 241] },
-    })
+      const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 110
+      autoTable(doc, {
+        startY: finalY + 10,
+        head: [['Day', 'Income', 'Expense']],
+        body: analytics.dailyData.map((item) => [item.day, reportAmount(item.income), reportAmount(item.expense)]),
+        styles: { fontSize: 8 },
+        headStyles: { fillColor: [99, 102, 241] },
+      })
 
-    const result = await saveBlobFile(filename, doc.output('blob'), 'application/pdf')
-    setExportMessage(`Analytics PDF exported successfully: ${result.filename}. Saved to Downloads/SelfSync${result.uri ? ` (${result.uri})` : '.'}`)
+      const result = await saveBlobFile(filename, doc.output('blob'), 'application/pdf')
+      setExportMessage(result.uri ? `Saved ${result.filename}: ${result.uri}` : `Download requested: ${result.filename}`)
     } catch (error) {
       setExportMessage(error instanceof Error ? error.message : 'PDF export failed. Please try again.')
     } finally {
@@ -179,6 +167,7 @@ export default function AnalyticsTab({ transactions, currency_symbol, language, 
         </button>
       </div>
 
+      <p className="text-xs text-[var(--mon-text-3)]">{analytics.period}. Completed income and spending only. Transfers, adjustments, loan principal and savings allocations are excluded.</p>
       {exportMessage && (
         <div className="rounded-[var(--mon-radius-lg)] border border-[var(--mon-border)] bg-[var(--mon-surface-1)] px-3 py-2 text-[12px] font-semibold text-[var(--mon-text-2)]">
           {exportMessage}
@@ -188,14 +177,14 @@ export default function AnalyticsTab({ transactions, currency_symbol, language, 
       <div className="grid grid-cols-2 gap-3">
         <StatCard label={t.income || 'Income'} value={formatCurrency(analytics.income, currency_symbol)} color="var(--mon-income)" />
         <StatCard label={t.expense || 'Expense'} value={formatCurrency(analytics.expense, currency_symbol)} color="var(--mon-expense)" />
-        <StatCard label="Net balance" value={formatCurrency(analytics.net, currency_symbol)} color={analytics.net >= 0 ? 'var(--mon-income)' : 'var(--mon-expense)'} />
-        <StatCard label="Savings rate" value={`${Math.round(analytics.savingsRate)}%`} color={analytics.savingsRate >= 20 ? 'var(--mon-income)' : 'var(--mon-gold)'} />
+        <StatCard label="Net flow" value={formatCurrency(analytics.net, currency_symbol)} color={analytics.net >= 0 ? 'var(--mon-income)' : 'var(--mon-expense)'} />
+        <StatCard label="Savings rate" value={analytics.savingsRate === null ? 'No income' : `${Math.round(analytics.savingsRate)}%`} color={(analytics.savingsRate ?? 0) >= 20 ? 'var(--mon-income)' : 'var(--mon-gold)'} />
       </div>
 
       <div className="rounded-[var(--mon-radius-xl)] bg-[var(--mon-surface-1)] p-4 border border-[var(--mon-border)]">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px] text-[var(--mon-text-3)]">{range === 'week' ? 'Income vs Expense (7 days)' : 'Income vs Expense (Monthly)'}</h3>
-          <TrendBadge growth={analytics.growth} />
+          {analytics.growth !== null && <TrendBadge growth={analytics.growth} />}
         </div>
         <div className="h-56">
           <ResponsiveContainer width="100%" height="100%">

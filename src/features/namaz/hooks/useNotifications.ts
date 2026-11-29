@@ -1,52 +1,23 @@
 import { useEffect, useState } from 'react';
-import {
-  cancelAllPrayerReminders,
-  requestNotificationPermission,
-  schedulePrayerReminder,
-  type ScheduledPrayerNotification,
-} from '../utils/notificationManager';
-import { getNotificationPermission } from '@/lib/native/notifications';
+import { getNotificationPermission, requestAppNotificationPermission } from '@/lib/native/notifications';
 import { usePrefsStore } from '../store/prefsStore';
-import type { PrayerTimesResponse } from '../types/prayer.types';
 
-export function useNotifications(prayerTimes?: PrayerTimesResponse | null) {
-  const remindersEnabled = usePrefsStore((state) => state.remindersEnabled);
-  const reminderMinutesBefore = usePrefsStore((state) => state.reminderMinutesBefore);
-  const setReminderPrefs = usePrefsStore((state) => state.setReminderPrefs);
-  const [scheduled, setScheduled] = useState<ScheduledPrayerNotification[]>([]);
+// Permission UI only. Opening or closing preferences must not touch any alarm.
+export function useNotifications() {
+  const setReminderPrefs = usePrefsStore(s => s.setReminderPrefs);
   const [permission, setPermission] = useState<NotificationPermission>('default');
-
   useEffect(() => {
-    void getNotificationPermission().then(setPermission);
+    let active = true;
+    const check = () => { void getNotificationPermission().then(value => { if (active) setPermission(value); }); };
+    check();
+    window.addEventListener('focus', check);
+    return () => { active = false; window.removeEventListener('focus', check); };
   }, []);
-
-  useEffect(() => {
-    if (!remindersEnabled || !prayerTimes) {
-      cancelAllPrayerReminders();
-      setScheduled([]);
-      return;
-    }
-
-    let cancelled = false;
-    cancelAllPrayerReminders();
-    Promise.all(
-      Object.values(prayerTimes.timings).map((time) => schedulePrayerReminder(time, reminderMinutesBefore))
-    ).then((items) => {
-      if (!cancelled) setScheduled(items.filter(Boolean) as ScheduledPrayerNotification[]);
-    });
-
-    return () => {
-      cancelled = true;
-      cancelAllPrayerReminders();
-    };
-  }, [prayerTimes, reminderMinutesBefore, remindersEnabled]);
-
   const enable = async () => {
-    const next = await requestNotificationPermission();
-    setPermission(next);
-    setReminderPrefs(next === 'granted');
-    return next;
+    const result = await requestAppNotificationPermission();
+    setPermission(result);
+    setReminderPrefs(result === 'granted');
+    return result;
   };
-
-  return { scheduled, permission, enable, disable: () => setReminderPrefs(false) };
+  return { permission, enable, disable: () => setReminderPrefs(false) };
 }

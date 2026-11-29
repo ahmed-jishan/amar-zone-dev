@@ -1,178 +1,44 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, MapPin } from 'lucide-react';
+import { useState } from 'react';
 import { usePrefsStore } from '../../store/prefsStore';
-import type { PrayerLocation } from '../../types/prayer.types';
-import {
-  formatPrayerLocation,
-  getCurrentPrayerLocation,
-  LocationPermissionError,
-  reverseGeocodeLocation,
-} from '@/lib/native/location';
-
-type DetectState = 'idle' | 'loading' | 'success' | 'error';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { hasPrayerLocation, validCoordinates, validTimezone } from '../../utils/prayerTimesApi';
+import { formatLocation } from '../../hooks/useLocationSync';
 
 export default function LocationPicker() {
-  const location = usePrefsStore((state) => state.location);
-  const autoDetectLocation = usePrefsStore((state) => state.autoDetectLocation);
-  const setLocation = usePrefsStore((state) => state.setLocation);
-  const setAutoDetectLocation = usePrefsStore((state) => state.setAutoDetectLocation);
+  const location = usePrefsStore(s => s.location);
+  const auto = usePrefsStore(s => s.autoDetectLocation);
+  const bn = useSettingsStore(s => s.language === 'bn');
+  const configured = hasPrayerLocation(location);
+  const [lat, setLat] = useState(configured ? String(location.latitude) : '');
+  const [lon, setLon] = useState(configured ? String(location.longitude) : '');
+  const [zone, setZone] = useState(location.timezone || '');
+  const [message, setMessage] = useState('');
 
-  const [address, setAddress] = useState(formatPrayerLocation(location));
-  const [detectedLocation, setDetectedLocation] = useState<PrayerLocation | null>(null);
-  const [detectState, setDetectState] = useState<DetectState>('idle');
-  const [error, setError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    setAddress(formatPrayerLocation(location));
-  }, [location]);
-
-  const detectLocation = useCallback(async () => {
-    setError(null);
-    setSuccessMsg(null);
-    setDetectState('loading');
-
-    try {
-      const detected = await getCurrentPrayerLocation();
-      let nextLocation: PrayerLocation = { ...detected, displayName: 'Current location' };
-
-      try {
-        const place = await reverseGeocodeLocation(detected);
-        nextLocation = {
-          ...detected,
-          ...place,
-          displayName: place.displayName ?? formatPrayerLocation({ ...detected, ...place }),
-          source: 'device',
-          updatedAt: Date.now(),
-        };
-      } catch (err) {
-        console.error('Reverse geocode failed:', err);
-      }
-
-      setLocation(nextLocation);
-      setAutoDetectLocation(true);
-      setDetectedLocation(nextLocation);
-      setAddress(formatPrayerLocation(nextLocation));
-      setSuccessMsg(`Location saved: ${formatPrayerLocation(nextLocation)}`);
-      setDetectState('success');
-      window.setTimeout(() => setSuccessMsg(null), 3000);
-    } catch (err) {
-      const message =
-        err instanceof LocationPermissionError
-          ? 'Location permission denied. Enable location for SelfSync from phone settings, then try again.'
-          : err instanceof Error
-            ? err.message
-            : 'Unable to detect location. Please try again.';
-      setError(message);
-      setDetectState('error');
-      console.error('Geolocation error:', err);
-    }
-  }, [setLocation, setAutoDetectLocation]);
-
-  const saveLocation = useCallback(() => {
-    const nextAddress = address.trim();
-    if (!nextAddress) {
-      setError('Please enter a location');
+  const save = (event: React.FormEvent) => {
+    event.preventDefault();
+    const latitude = Number(lat), longitude = Number(lon), timezone = zone.trim();
+    if (!lat.trim() || !lon.trim() || !validCoordinates(latitude, longitude) || !validTimezone(timezone)) {
+      setMessage(bn ? 'সঠিক স্থানাঙ্ক ও সময় অঞ্চল দিন।' : 'Enter valid coordinates and an IANA time zone.');
       return;
     }
+    usePrefsStore.setState({ autoDetectLocation: false, location: { latitude, longitude, timezone, source: 'manual', updatedAt: Date.now() } });
+    setMessage(bn ? 'লোকেশন সেভ হয়েছে।' : 'Manual location saved. GPS is off.');
+  };
 
-    const base = detectedLocation ?? location;
-    setError(null);
-    setLocation({
-      ...base,
-      displayName: nextAddress,
-      addressLines: nextAddress.split(',').map((part) => part.trim()).filter(Boolean),
-      updatedAt: Date.now(),
-    });
-    setAutoDetectLocation(Boolean(detectedLocation || autoDetectLocation));
-    setSuccessMsg('Location saved');
-    window.setTimeout(() => setSuccessMsg(null), 2500);
-  }, [address, autoDetectLocation, detectedLocation, location, setLocation, setAutoDetectLocation]);
-
-  return (
-    <section className="space-y-4 rounded-2xl p-5 nz-card">
-      <div>
-        <h3 className="text-lg font-semibold nz-text">Location</h3>
-        <p className="text-sm nz-muted">Prayer times use your saved exact GPS coordinates and address.</p>
-      </div>
-
-      <div className="rounded-lg bg-opacity-50 p-3 text-xs nz-muted nz-soft">
-        <div className="mb-1 flex items-center gap-2">
-          {autoDetectLocation && <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />}
-          <span className="font-medium">
-            {autoDetectLocation ? 'Auto-detection enabled' : 'Saved location'}
-          </span>
-        </div>
-        <div className="font-mono text-xs">
-          {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}
-        </div>
-        {location.accuracy && (
-          <div className="text-[10px] opacity-70">
-            Accuracy: +/-{Math.round(location.accuracy)}m
-          </div>
-        )}
-        <div className="mt-2 text-sm font-semibold nz-text">
-          {formatPrayerLocation(location)}
-        </div>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-        <textarea
-          value={address}
-          onChange={(event) => {
-            setAddress(event.target.value);
-            setDetectedLocation(null);
-            setError(null);
-          }}
-          placeholder="House/Road, Area, City, Country"
-          disabled={detectState === 'loading'}
-          rows={3}
-          className="resize-none rounded-xl px-3 py-2 outline-none disabled:opacity-50 nz-control"
-        />
-        <button
-          type="button"
-          onClick={saveLocation}
-          disabled={detectState === 'loading'}
-          className="rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50 nz-primary"
-        >
-          Save
-        </button>
-      </div>
-
-      <button
-        type="button"
-        onClick={detectLocation}
-        disabled={detectState === 'loading'}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50 nz-control hover:nz-soft"
-      >
-        {detectState === 'loading' ? (
-          <>
-            <Loader2 size={16} className="animate-spin" />
-            Detecting exact location...
-          </>
-        ) : (
-          <>
-            <MapPin size={16} />
-            Auto-detect exact location
-          </>
-        )}
-      </button>
-
-      {successMsg && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-700">
-          <CheckCircle2 size={14} className="flex-shrink-0" />
-          <span>{successMsg}</span>
-        </div>
-      )}
-
-      {error && (
-        <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
-          <AlertCircle size={14} className="mt-0.5 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-    </section>
-  );
+  return <section className="np-group-section p-4 space-y-3">
+    <h3 className="np-group-row-label">{bn ? 'নামাজের লোকেশন' : 'Prayer location'}</h3>
+    <p className="text-sm nz-muted">{configured ? `${formatLocation(location)} (${location.timezone || (bn ? 'সময় অঞ্চল প্রয়োজন' : 'time zone needed')})` : (bn ? 'লোকেশন সেট করা নেই।' : 'No prayer location set.')}</p>
+    <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={auto} onChange={e => { usePrefsStore.getState().setAutoDetectLocation(e.target.checked); setMessage(''); }} />
+      {bn ? 'নামাজ খুললে ডিভাইসের লোকেশন ও সময় অঞ্চল ব্যবহার করুন' : 'Use device location and device time zone when Namaz opens'}
+    </label>
+    <form onSubmit={save} className="grid gap-2 text-sm">
+      <label>{bn ? 'অক্ষাংশ' : 'Latitude'}<input className="np-input w-full" inputMode="decimal" value={lat} onChange={e => setLat(e.target.value)} placeholder="-90 … 90" required /></label>
+      <label>{bn ? 'দ্রাঘিমাংশ' : 'Longitude'}<input className="np-input w-full" inputMode="decimal" value={lon} onChange={e => setLon(e.target.value)} placeholder="-180 … 180" required /></label>
+      <label>{bn ? 'লোকেশনের সময় অঞ্চল' : 'Time zone at these coordinates'}<input className="np-input w-full" value={zone} onChange={e => setZone(e.target.value)} placeholder="Asia/Dhaka" required /></label>
+      <button className="np-chip np-chip--active" type="submit">{bn ? 'ম্যানুয়াল লোকেশন সেভ করুন' : 'Save manual location'}</button>
+    </form>
+    {message && <p className="text-sm" role="status">{message}</p>}
+  </section>;
 }

@@ -54,7 +54,7 @@ export const BMI_CATEGORIES: Record<BMICategory, BMICategoryInfo> = {
   normal: {
     category: 'normal',
     label: 'Normal Weight',
-    range: '18.5 – 24.9',
+    range: '18.5 to <25',
     color: '#10b981',
     gradient: 'linear-gradient(135deg, #10b981, #34d399)',
     icon: '✅',
@@ -77,7 +77,7 @@ export const BMI_CATEGORIES: Record<BMICategory, BMICategoryInfo> = {
   overweight: {
     category: 'overweight',
     label: 'Overweight',
-    range: '25 – 29.9',
+    range: '25 to <30',
     color: '#f59e0b',
     gradient: 'linear-gradient(135deg, #f59e0b, #fbbf24)',
     icon: '⚡',
@@ -122,10 +122,37 @@ export const BMI_CATEGORIES: Record<BMICategory, BMICategoryInfo> = {
   },
 }
 
-export function calculateBMI(weightKg: number, heightCm: number): number {
-  if (heightCm <= 0 || weightKg <= 0) return 0
+export type BMIUnit = 'metric' | 'imperial'
+export const BMI_FIELDS = {
+  weight: { min: 20, max: 350, metric: 'kg', imperial: 'lb', factor: 0.45359237 },
+  height: { min: 50, max: 280, metric: 'cm', imperial: 'in', factor: 2.54 },
+} as const
+export type BMIField = keyof typeof BMI_FIELDS
+
+export function fromMetric(value: number, field: BMIField, unit: BMIUnit) {
+  return unit === 'metric' ? value : value / BMI_FIELDS[field].factor
+}
+
+export function metricMeasurement(text: string, field: BMIField, unit: BMIUnit): number | null {
+  const digits = text.trim().replace(/[\u09e6-\u09ef]/g, d => String(d.charCodeAt(0) - 0x9e6))
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(digits)) return null
+  const { factor, min, max } = BMI_FIELDS[field]
+  const value = Number(digits) * (unit === 'imperial' ? factor : 1)
+  // Computing an exact imperial endpoint and converting it back can differ by one ULP.
+  if (!Number.isFinite(value) || value < min - min * Number.EPSILON || value > max + max * Number.EPSILON) return null
+  return Math.min(max, Math.max(min, value))
+}
+
+export function assessBMI(weightKg: number, heightCm: number): Pick<BMIRecord, 'bmi' | 'category'> | null {
+  if (!Number.isFinite(weightKg) || !Number.isFinite(heightCm) || weightKg < BMI_FIELDS.weight.min
+    || weightKg > BMI_FIELDS.weight.max || heightCm < BMI_FIELDS.height.min || heightCm > BMI_FIELDS.height.max) return null
   const heightM = heightCm / 100
-  return Math.round((weightKg / (heightM * heightM)) * 10) / 10
+  const raw = weightKg / (heightM * heightM)
+  return { bmi: Math.round(raw * 10) / 10, category: getBMICategory(raw) }
+}
+
+export function calculateBMI(weightKg: number, heightCm: number): number {
+  return assessBMI(weightKg, heightCm)?.bmi ?? 0
 }
 
 export function getBMICategory(bmi: number): BMICategory {

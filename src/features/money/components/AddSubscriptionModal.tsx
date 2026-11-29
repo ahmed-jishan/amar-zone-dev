@@ -13,7 +13,7 @@ export default function AddSubscriptionModal({
   anchorRect,
 }: {
   onClose: () => void
-  onAdd: (subscription: Omit<Subscription, 'id'>) => void
+  onAdd: (subscription: Omit<Subscription, 'id'>) => string | null
   currencySymbol: string
   anchorRect?: DOMRect | null
 }) {
@@ -23,6 +23,7 @@ export default function AddSubscriptionModal({
   const [billingCycle, setBillingCycle] = useState<Subscription['billingCycle']>('monthly')
   const [nextBillingDate, setNextBillingDate] = useState(todayISO())
   const [note, setNote] = useState('')
+  const [error, setError] = useState('')
   const panelRef = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ top: number; left: number; width: number } | null>(null)
 
@@ -60,7 +61,7 @@ export default function AddSubscriptionModal({
     event.preventDefault()
     const numericAmount = Number(amount)
     if (!name.trim() || numericAmount <= 0) return
-    onAdd({
+    const reason = onAdd({
       name: name.trim(),
       amount: numericAmount,
       category,
@@ -69,6 +70,7 @@ export default function AddSubscriptionModal({
       status: 'active',
       note: note.trim() || undefined,
     })
+    if (reason) { setError(reason); return }
     onClose()
   }
 
@@ -103,6 +105,7 @@ export default function AddSubscriptionModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
+          {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
           <Field label="Name">
             <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Internet, Netflix, Rent"
               className="w-full rounded-[var(--mon-radius-lg)] px-3 py-2 text-[14px] outline-none"

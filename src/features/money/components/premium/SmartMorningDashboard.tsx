@@ -6,7 +6,7 @@ import { Sun, Moon, Bell, Target, ArrowRight, Check, TrendingUp, TrendingDown, C
 import type { Loan, MonthlyBudget, Subscription, Transaction, Wallet } from '@/lib/types'
 import type { Task } from '@/app/(tabs)/tasks/types'
 import { formatCurrency, todayISO } from '../../utils'
-import { selectDailySpending, selectMonthlyExpense } from '../../selectors'
+import { selectBudgetUsage, selectCategoryBreakdown, selectDailySpending } from '../../selectors'
 import { useMoneyHaptics } from '../../hooks/useMoneyHaptics'
 
 interface Props {
@@ -55,10 +55,10 @@ export default function SmartMorningDashboard({
     y.setDate(y.getDate() - 1)
     return selectDailySpending(transactions, toLocalDateISO(y))
   }, [transactions])
-  const monthSpend = useMemo(() => selectMonthlyExpense(transactions, month), [transactions, month])
-  const hasBudget = !!budget
-  const budgetRemaining = budget ? budget.salary - monthSpend : null
-  const budgetPct = budget && budget.salary > 0 ? (monthSpend / budget.salary) * 100 : 0
+  const usage = useMemo(() => selectBudgetUsage(budget, selectCategoryBreakdown(transactions, month)), [budget, transactions, month])
+  const hasBudget = usage.limit > 0
+  const budgetRemaining = hasBudget ? usage.remaining : null
+  const budgetPct = hasBudget ? (usage.spent / usage.limit) * 100 : 0
 
   const upcomingBill = useMemo(() => 
     subscriptions
@@ -77,7 +77,7 @@ export default function SmartMorningDashboard({
   const needsAttention = useMemo(() => {
     const items: { label: string; color: string; action?: () => void }[] = []
     if (upcomingBill) items.push({ label: `${upcomingBill.name} due ${upcomingBill.nextBillingDate}`, color: 'var(--mon-amber)' })
-    if (dueLoan) items.push({ label: `Loan from ${dueLoan.personName} due`, color: 'var(--mon-rose)' })
+    if (dueLoan) items.push({ label: `${dueLoan.direction === 'given' ? 'Collect from' : 'Pay'} ${dueLoan.personName} by ${dueLoan.dueDate}`, color: 'var(--mon-rose)' })
     if (budgetPct > 80) items.push({ label: `${Math.round(budgetPct)}% of budget used`, color: budgetPct > 100 ? 'var(--mon-expense)' : 'var(--mon-gold)' })
     return items
   }, [upcomingBill, dueLoan, budgetPct])
@@ -210,22 +210,22 @@ export default function SmartMorningDashboard({
             <div className="sd-pulse-details">
               <p className="sd-pulse-title">
                 {hasBudget
-                  ? budgetPct >= 100 ? 'Budget Exceeded' : budgetPct >= 80 ? 'Watch Closely' : 'On Track'
+                   ? budgetPct > 100 ? 'Budget Exceeded' : budgetPct >= 80 ? 'Watch Closely' : 'On Track'
                   : 'No Budget Set'
                 }
               </p>
               <div className="sd-pulse-stats">
                 <div className="sd-pulse-stat">
-                  <span className="sd-pulse-stat-label">Spent</span>
-                  <span className="sd-pulse-stat-value" style={{ color: 'var(--mon-expense)' }}>{formatCurrency(monthSpend, currencySymbol)}</span>
+                  <span className="sd-pulse-stat-label">Spent in capped categories</span>
+                  <span className="sd-pulse-stat-value" style={{ color: 'var(--mon-expense)' }}>{formatCurrency(usage.spent, currencySymbol)}</span>
                 </div>
                 <div className="sd-pulse-stat">
                   <span className="sd-pulse-stat-label">Budget</span>
-                  <span className="sd-pulse-stat-value" style={{ color: 'var(--mon-text-1)' }}>{hasBudget ? formatCurrency(budget.salary, currencySymbol) : 'Not set'}</span>
+                  <span className="sd-pulse-stat-value" style={{ color: 'var(--mon-text-1)' }}>{hasBudget ? formatCurrency(usage.limit, currencySymbol) : 'Not set'}</span>
                 </div>
                 {budgetRemaining !== null && (
                   <div className="sd-pulse-stat">
-                    <span className="sd-pulse-stat-label">Left</span>
+                    <span className="sd-pulse-stat-label">{budgetRemaining < 0 ? 'Over limit' : 'Left'}</span>
                     <span className="sd-pulse-stat-value" style={{ color: budgetRemaining >= 0 ? 'var(--mon-income)' : 'var(--mon-expense)' }}>
                       {formatCurrency(Math.abs(budgetRemaining), currencySymbol)}
                     </span>

@@ -1,68 +1,49 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fetchPrayerTimes, getCachedPrayerTimes } from '../utils/prayerTimesApi';
 import { usePrefsStore } from '../store/prefsStore';
-import type { PrayerTimesResponse } from '../types/prayer.types';
+import { formatLocalDateKey, zonedDateKey } from '../utils/dateHelpers';
+import { prayerScheduleFor, validTimezone } from '../utils/prayerTimesApi';
 
-export function usePrayerTimes(inputDate?: Date) {
-  const [currentDate, setCurrentDate] = useState(() => inputDate ?? new Date());
-  const date = inputDate ?? currentDate;
-  const location = usePrefsStore((state) => state.location);
-  const calculationMethod = usePrefsStore((state) => state.calculationMethod);
-  const madhab = usePrefsStore((state) => state.madhab);
-  const [data, setData] = useState<PrayerTimesResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-
+// Only the leaf that displays a countdown subscribes. Align to the next minute/second.
+export function usePrayerClock(interval = 60_000) {
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    if (inputDate) return;
-
-    const interval = window.setInterval(() => {
-      setCurrentDate((previous) => {
-        const next = new Date();
-        return previous.toDateString() === next.toDateString() ? previous : next;
-      });
-    }, 60_000);
-
-    return () => window.clearInterval(interval);
-  }, [inputDate]);
-
-  const request = useMemo(
-    () => ({
-      latitude: location.latitude,
-      longitude: location.longitude,
-      date,
-      method: calculationMethod,
-      madhab,
-    }),
-    [calculationMethod, date, location.latitude, location.longitude, madhab]
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    const controller = new AbortController();
-    const cached = getCachedPrayerTimes(request);
-    if (cached) setData(cached);
-
-    setIsLoading(!cached);
-    setError(null);
-
-    fetchPrayerTimes(request, controller.signal)
-      .then((value) => {
-        if (!cancelled) setData(value);
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load prayer times');
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-      controller.abort();
+    let timer: number;
+    const tick = () => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      const time = new Date();
+      setNow(time);
+      timer = window.setTimeout(tick, interval - +time % interval);
     };
-  }, [request]);
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [interval]);
+  return now;
+}
 
-  return { data, error, isLoading, refetch: () => fetchPrayerTimes(request).then(setData) };
+export function usePrayerTimes(dayCount = 2) {
+  const location = usePrefsStore(s => s.location);
+  const method = usePrefsStore(s => s.calculationMethod);
+  const madhab = usePrefsStore(s => s.madhab);
+  const timezone = location.timezone;
+  const dateAt = useMemo(() => validTimezone(timezone) ? (now: Date) => zonedDateKey(now, timezone) : formatLocalDateKey, [timezone]);
+  const date = dateAt(new Date());
+  const [, setDay] = useState(date);
+  useEffect(() => {
+    let timer: number;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      const next = new Date();
+      setDay(dateAt(next));
+      timer = window.setTimeout(refresh, 60_000 - +next % 60_000);
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { window.clearTimeout(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
+  }, [dateAt]);
+
+  return useMemo(() => prayerScheduleFor(location, method, madhab, date, dayCount), [location, date, method, madhab, dayCount]);
 }

@@ -9,6 +9,7 @@ export type PrayerTimeConfigMode = 'offset' | 'fixed';
 export type ConfigurablePrayerName = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
 
 export interface PrayerTimePreference {
+  alertsEnabled?: boolean;
   azanMode: PrayerTimeConfigMode;
   azanOffsetMinutes: number;
   azanFixedTime: string;
@@ -70,11 +71,11 @@ export const usePrefsStore = create<PrefsState>()(
       madhab: 'shafi',
       remindersEnabled: false,
       reminderMinutesBefore: 10,
-      autoDetectLocation: true,
+      autoDetectLocation: false,
       ramadanMode: false,
       travelMode: false,
       lifeMode: 'normal',
-      azanEnabled: true,
+      azanEnabled: false,
       quranReciter: 'alafasy',
       prayerTimePreferences: DEFAULT_PRAYER_TIME_PREFERENCES,
       setLocation: (location) => set({ location }),
@@ -109,7 +110,7 @@ export const usePrefsStore = create<PrefsState>()(
         return {
           ...current,
           ...persistedState,
-          location: { ...current.location, ...persistedState?.location },
+          location: persistedState?.location ?? current.location,
           prayerTimePreferences: mergePrayerTimePreferences(persistedState?.prayerTimePreferences),
         };
       },

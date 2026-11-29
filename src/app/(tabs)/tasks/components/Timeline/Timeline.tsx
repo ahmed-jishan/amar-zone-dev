@@ -1,5 +1,6 @@
 'use client';
-import { todayISO } from '@/lib/utils/helpers'
+import { localDayKey } from '@/lib/utils/helpers'
+import { useLocalDay } from '../../hooks/useLocalDay';
 
 import { useMemo } from 'react';
 import { Task } from '../../types';
@@ -13,21 +14,15 @@ interface Props {
 }
 
 export default function Timeline({ tasks, onToggle, onOpenDetails }: Props) {
+  const today = useLocalDay();
   const timelineItems = useMemo(() => {
     // Respect the filtered tasks as received (no re-filtering)
-    const withDate = tasks.filter((t) => t.dueDate);
-    const withoutDate = tasks.filter((t) => !t.dueDate);
-
-    const sorted = [...withDate].sort((a, b) => {
-      return new Date(a.dueDate!).getTime() - new Date(b.dueDate!).getTime();
-    });
-
-    // Group by date
+    const withoutDate: Task[] = [];
     const groups: Record<string, Task[]> = {};
-    sorted.forEach((t) => {
-      const d = t.dueDate!;
-      if (!groups[d]) groups[d] = [];
-      groups[d].push(t);
+    tasks.forEach((t) => {
+      const d = localDayKey(t.dueDate);
+      if (d) (groups[d] ??= []).push(t);
+      else withoutDate.push(t);
     });
 
     return { groups, noDate: withoutDate };
@@ -51,9 +46,9 @@ export default function Timeline({ tasks, onToggle, onOpenDetails }: Props) {
       <div className="space-y-6">
         {dates.map((date) => {
           const dateTasks = timelineItems.groups[date];
-          const isOverdue = isDateOverdue(date);
-          const d = new Date(date);
-          const isToday = date === todayISO();
+          const isOverdue = isDateOverdue(date, today) && dateTasks.some((task) => !task.completed);
+          const d = new Date(`${date}T12:00:00`);
+          const isToday = date === today;
 
           return (
             <div key={date} className="relative">
@@ -70,7 +65,7 @@ export default function Timeline({ tasks, onToggle, onOpenDetails }: Props) {
                 `}
               >
                 {isToday && (
-                  <div className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                  <div className="w-2 h-2 rounded-full bg-white" />
                 )}
               </div>
 
@@ -82,7 +77,7 @@ export default function Timeline({ tasks, onToggle, onOpenDetails }: Props) {
                     ${isToday ? 'text-[var(--az-accent)]' : isOverdue ? 'text-[var(--az-danger)]' : 'text-[var(--az-text-2)]'}
                   `}
                 >
-                  {isToday ? 'Today' : formatTaskDate(date)}
+                  {date < today && !isOverdue ? 'Past due date' : formatTaskDate(date, today)}
                 </span>
                 <span className="ml-2 text-[11px] text-[var(--az-text-3)]">
                   {d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
@@ -148,12 +143,14 @@ function TimelineTaskCard({
       className="group flex items-start gap-3 p-3 rounded-[var(--az-radius-lg)] bg-[var(--az-surface-1)] border border-[var(--az-border)] hover:border-[var(--az-border-hover)] hover:shadow-[var(--az-shadow-sm)] transition-all duration-200 cursor-pointer"
     >
       <button
+        aria-label={`${task.completed ? 'Reopen' : 'Complete'} ${task.title}`}
+        aria-pressed={task.completed}
         onClick={(e) => {
           e.stopPropagation();
           onToggle(task.id);
         }}
         className={`
-          flex-shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center mt-0.5 transition-all
+          flex-shrink-0 w-11 h-11 rounded-full border-2 flex items-center justify-center mt-0.5 transition-all
           ${task.completed
             ? 'bg-[var(--az-success)] border-[var(--az-success)]'
             : 'border-[var(--az-border-strong)] hover:border-[var(--az-accent)]'
@@ -169,7 +166,7 @@ function TimelineTaskCard({
 
       <div className="flex-1 min-w-0">
         <h4 className={`text-[14px] font-semibold ${task.completed ? 'text-[var(--az-text-3)] line-through' : 'text-[var(--az-text-1)]'}`}>
-          {task.title}
+          <button type="button" className="min-h-11 text-left" onClick={(e) => { e.stopPropagation(); onOpenDetails?.(task); }}>{task.title}</button>
         </h4>
         {task.description && (
           <p className="mt-0.5 text-[12px] text-[var(--az-text-2)] line-clamp-1">{task.description}</p>

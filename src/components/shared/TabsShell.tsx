@@ -1,152 +1,143 @@
 'use client'
 
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter } from 'next/navigation'
-import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
-import { CheckSquare, Moon, Home, Wallet, Settings } from 'lucide-react'
-import { useTheme } from '@/lib/hooks/useTheme'
-import { useEffect, useState, memo } from 'react'
+import { Bell, CalendarDays, CheckSquare, Moon, Search, Settings, Wallet } from 'lucide-react'
 import AppLockGate from '@/components/security/AppLockGate'
+import DurableStorageNotice from '@/lib/store/DurableStorageNotice'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
-import SafeRender from '@/components/shared/SafeRender'
+import { useTheme } from '@/lib/hooks/useTheme'
+import SafeRender from './SafeRender'
 import './TabsShell.css'
 
-const CalculatorModal = dynamic(() => import('@/components/ui/CalculatorModal'), {
+const SearchPanel = dynamic(() => import('./TabsShellSearch'), { ssr: false })
+const CaptureInbox = dynamic(() => import('@/features/capture/CaptureInbox'), { ssr: false })
+const CalculatorModal = dynamic(() => import('@/components/ui/CalculatorModal'), { ssr: false })
+const PrayerReminderSync = dynamic(() => import('@/features/namaz/components/PrayerReminderSync'), { ssr: false })
+const Notifications = dynamic(() => import('./TabsShellNotifications'), {
   ssr: false,
-  loading: () => null,
-})
-const NotificationCenter = dynamic(() => import('@/components/ui/NotificationCenter'), {
-  ssr: false,
-  loading: () => null,
-})
-const PermissionOnboarding = dynamic(() => import('@/components/shared/PermissionOnboarding'), {
-  ssr: false,
-  loading: () => null,
+  loading: () => <span className="shell-tool" aria-hidden="true"><Bell size={20} /></span>,
 })
 
-const TABS = [
-  { href: '/tasks', icon: CheckSquare, label: 'Tasks' },
-  { href: '/namaz', icon: Moon, label: 'Namaz' },
-  { href: '/home', icon: Home, label: 'Home' },
-  { href: '/money', icon: Wallet, label: 'Money' },
-  { href: '/settings', icon: Settings, label: 'Settings' },
+const destinations = [
+  { path: '/tasks', icon: CheckSquare, en: 'Tasks', bn: 'কাজ' },
+  { path: '/namaz', icon: Moon, en: 'Prayer', bn: 'নামাজ' },
+  { path: '/home', icon: CalendarDays, en: 'Today', bn: 'আজ' },
+  { path: '/money', icon: Wallet, en: 'Money', bn: 'টাকা' },
+  { path: '/settings', icon: Settings, en: 'Settings', bn: 'সেটিংস' },
 ]
 
-export default function TabsShell({
-  children,
-  activePathname,
-}: {
-  children: React.ReactNode
-  activePathname?: string
-}) {
-  useTheme()
-  const { calculatorEnabled } = useSettingsStore()
-  const routePathname = usePathname()
-  const pathname = activePathname ?? routePathname
+function StartupSkeleton() {
+  return (
+    <main className="shell-startup" aria-busy="true" aria-label="SelfSync">
+      <strong lang="en">SelfSync</strong>
+      <div className="shell-skeleton-lines" aria-hidden="true"><i /><i /><i /></div>
+    </main>
+  )
+}
+
+function dismissTopDialog() {
+  const dialogs = Array.from(document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"], [aria-modal="true"], [data-modal-open="true"]'))
+    .filter((el) => el.getClientRects().length > 0)
+  const modal = dialogs.filter((el) => el.tagName === 'DIALOG').at(-1) ?? dialogs.at(-1)
+  if (!modal) return false
+  const dismiss = modal.querySelector<HTMLElement>('[data-back-dismiss], button[aria-label="Close" i], button[aria-label^="Close " i]')
+  if (dismiss) dismiss.click()
+  else if (modal instanceof HTMLDialogElement) {
+    if (modal.dispatchEvent(new Event('cancel', { cancelable: true }))) modal.close()
+  }
+  else modal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  return true
+}
+
+function PrivateShell({ children }: { children: React.ReactNode }) {
+  const route = usePathname()?.replace(/\/$/, '') || '/home'
   const router = useRouter()
-  const [mounted, setMounted] = useState(false)
+  const bn = useSettingsStore((s) => s.language === 'bn')
+  const calculatorEnabled = useSettingsStore((s) => s.calculatorEnabled)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const main = useRef<HTMLElement>(null)
+  const positions = useRef(new Map<string, number>())
+  const searchButton = useRef<HTMLButtonElement>(null)
+
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = positions.current.get(route) ?? 0
+  }, [route])
 
   useEffect(() => {
-    setMounted(true)
-  }, [])
+    const sync = () => setSearchOpen(location.hash === '#app-search' && history.state?.selfsyncSearch === true)
+    sync()
+    window.addEventListener('popstate', sync)
+    return () => window.removeEventListener('popstate', sync)
+  }, [route])
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return
+    let disposed = false
+    let remove: (() => Promise<void>) | undefined
+    void import('@capacitor/app').then(async ({ App }) => {
+      if (disposed) return
+      const listener = await App.addListener('backButton', ({ canGoBack }) => {
+        if (disposed || dismissTopDialog()) return
+        if (!window.dispatchEvent(new Event('selfsync:back', { cancelable: true }))) return
+        if (canGoBack) router.back()
+        else if (route !== '/home' || location.search) router.replace('/home/')
+        else void App.exitApp()
+      })
+      if (disposed) void listener.remove()
+      else remove = () => listener.remove()
+    }).catch(() => { /* The browser retains its normal history behavior. */ })
+    return () => { disposed = true; void remove?.() }
+  }, [route, router])
 
-    let handle: Awaited<ReturnType<typeof App.addListener>> | undefined
-    void App.addListener('backButton', () => {
-      const openModal = document.querySelector('[role="dialog"], [data-modal-open="true"]')
-      if (openModal) {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-        return
-      }
+  const closeSearch = () => {
+    setSearchOpen(false)
+    if (history.state?.selfsyncSearch === true && location.hash === '#app-search') history.back()
+    searchButton.current?.focus({ preventScroll: true })
+  }
 
-      if (pathname !== '/home' && pathname !== '/home/') {
-        router.push('/home/')
-        return
-      }
-
-      void App.exitApp()
-    }).then((listener) => {
-      handle = listener
-    })
-
-    return () => {
-      void handle?.remove()
-    }
-  }, [pathname, router])
-
-  if (!mounted) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-        <main
-          aria-hidden="true"
-          suppressHydrationWarning
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            paddingBottom: 'calc(80px + env(safe-area-inset-bottom))',
-            background: 'transparent',
-          }}
-        />
-      </div>
-    )
+  const openSearch = () => {
+    if (location.hash !== '#app-search' || !history.state?.selfsyncSearch) history.pushState({ selfsyncSearch: true }, '', '#app-search')
+    setSearchOpen(true)
   }
 
   return (
-    <>
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-        <main style={{ flex: 1, overflowY: 'auto', paddingBottom: 'calc(80px + env(safe-area-inset-bottom))' }}>
-          {children}
-        </main>
-
-        <nav className="bottom-nav">
-          <div className="bottom-nav-container">
-            {TABS.map(({ href, icon: Icon, label }) => {
-              const active = pathname === href || pathname === `${href}/`
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  aria-current={active ? 'page' : undefined}
-                  className={`bottom-nav-item ${active ? 'active' : ''}`}
-                  data-active={active}
-                >
-                  <div className="bottom-nav-icon-wrapper">
-                    <div className="bottom-nav-icon-bg">
-                      <Icon
-                        size={18}
-                        strokeWidth={active ? 2.4 : 1.8}
-                        className="bottom-nav-icon"
-                      />
-                    </div>
-                  </div>
-                  <span className="bottom-nav-label">
-                    {label}
-                  </span>
-                </Link>
-              )
-            })}
-          </div>
-        </nav>
-      </div>
-
-      {calculatorEnabled && (
-        <SafeRender name="CalculatorModal">
-          <CalculatorModal />
-        </SafeRender>
-      )}
-      <SafeRender name="NotificationCenter">
-        <NotificationCenter />
-      </SafeRender>
-      <SafeRender name="AppLockGate">
-        <AppLockGate />
-      </SafeRender>
-      <SafeRender name="PermissionOnboarding">
-        <PermissionOnboarding />
-      </SafeRender>
-    </>
+    <div className="app-shell">
+      <header className="shell-bar">
+        <Link className="shell-brand" href="/home/" prefetch={false} lang="en">SelfSync</Link>
+        <div className="shell-tools">
+          <button ref={searchButton} className="shell-tool" type="button" aria-haspopup="dialog" aria-label={bn ? 'অ্যাপে খুঁজুন' : 'Search the app'} onClick={openSearch}>
+            <Search size={20} aria-hidden="true" />
+          </button>
+          <SafeRender name="Notifications"><Notifications bn={bn} /></SafeRender>
+        </div>
+      </header>
+      <main className="shell-content" ref={main} onScroll={(e) => positions.current.set(route, e.currentTarget.scrollTop)}>
+        <DurableStorageNotice />
+        {children}
+      </main>
+      <nav className="shell-nav" aria-label={bn ? 'প্রধান নেভিগেশন' : 'Main navigation'}>
+        <div className="bottom-nav">
+          {destinations.map(({ path, icon: Icon, en, bn: label }) => (
+            <Link key={path} href={`${path}/`} prefetch={false} scroll={false} className="shell-destination" aria-current={route === path ? 'page' : undefined}
+              onFocus={() => { if (route !== path) router.prefetch(`${path}/`) }} onPointerDown={() => { if (route !== path) router.prefetch(`${path}/`) }}>
+              <Icon size={20} aria-hidden="true" /><span>{bn ? label : en}</span>
+            </Link>
+          ))}
+        </div>
+      </nav>
+      {searchOpen && <SearchPanel bn={bn} onClose={closeSearch} onNavigate={() => setSearchOpen(false)} />}
+      {route === '/money' && calculatorEnabled && <SafeRender name="Calculator"><CalculatorModal /></SafeRender>}
+      {Capacitor.getPlatform() === 'android' && <SafeRender name="Quick capture"><CaptureInbox /></SafeRender>}
+      <SafeRender name="Prayer reminders"><PrayerReminderSync /></SafeRender>
+    </div>
   )
+}
+
+export default function TabsShell({ children }: { children: React.ReactNode }) {
+  useTheme()
+  return <AppLockGate fallback={<StartupSkeleton />}><PrivateShell>{children}</PrivateShell></AppLockGate>
 }

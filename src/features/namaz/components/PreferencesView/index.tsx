@@ -14,13 +14,8 @@ import { requestAppNotificationPermission } from '@/lib/native/notifications';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import methods from '../../data/calculationMethods.json';
 import type { Madhab } from '../../types/prayer.types';
-import type { PrayerLocation } from '../../types/prayer.types';
-import {
-  formatPrayerLocation,
-  getCurrentPrayerLocation,
-  LocationPermissionError,
-  reverseGeocodeLocation,
-} from '@/lib/native/location';
+import LocationPicker from './LocationPicker';
+import PrayerReminderStatus from '../PrayerReminderStatus';
 import ModePreferences from '../../modes/components/ModePreferences';
 import { useModeEngine } from '../../modes/hooks/useModeEngine';
 import '@/features/namaz/namaz-premium.css';
@@ -85,137 +80,6 @@ function GroupRow({
         )}
       </div>
     </button>
-  );
-}
-
-// ─── Location Picker (Premium) ───
-
-function PremiumLocationPicker() {
-  const location = usePrefsStore((s) => s.location);
-  const autoDetectLocation = usePrefsStore((s) => s.autoDetectLocation);
-  const setLocation = usePrefsStore((s) => s.setLocation);
-  const setAutoDetectLocation = usePrefsStore((s) => s.setAutoDetectLocation);
-  const { language } = useSettingsStore();
-
-  const [address, setAddress] = useState(formatPrayerLocation(location));
-  const [detectedLocation, setDetectedLocation] = useState<PrayerLocation | null>(null);
-  const [detectState, setDetectState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [error, setError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
-  const detectLocation = useCallback(async () => {
-    setError(null);
-    setSuccessMsg(null);
-    setDetectState('loading');
-    try {
-      const detected = await getCurrentPrayerLocation();
-      let nextLocation: PrayerLocation = { ...detected, displayName: 'Current location' };
-      try {
-        const place = await reverseGeocodeLocation(detected);
-        nextLocation = { ...detected, ...place, displayName: place.displayName ?? formatPrayerLocation({ ...detected, ...place }), source: 'device', updatedAt: Date.now() };
-      } catch { /* ignore */ }
-      setLocation(nextLocation);
-      setAutoDetectLocation(true);
-      setDetectedLocation(nextLocation);
-      setAddress(formatPrayerLocation(nextLocation));
-      setSuccessMsg(language === 'bn' ? 'লোকেশন সেভ হয়েছে' : 'Location saved');
-      setDetectState('success');
-      setTimeout(() => setSuccessMsg(null), 3000);
-    } catch (err) {
-      const msg = err instanceof LocationPermissionError
-        ? (language === 'bn' ? 'লোকেশন অনুমতি প্রয়োজন' : 'Location permission denied')
-        : err instanceof Error ? err.message : (language === 'bn' ? 'লোকেশন পাওয়া যায়নি' : 'Unable to detect location');
-      setError(msg);
-      setDetectState('error');
-    }
-  }, [setLocation, setAutoDetectLocation, language]);
-
-  const saveLocation = useCallback(() => {
-    const nextAddress = address.trim();
-    if (!nextAddress) { setError(language === 'bn' ? 'লোকেশন লিখুন' : 'Enter a location'); return; }
-    const base = detectedLocation ?? location;
-    setError(null);
-    setLocation({ ...base, displayName: nextAddress, addressLines: nextAddress.split(',').map(p => p.trim()).filter(Boolean), updatedAt: Date.now() });
-    setAutoDetectLocation(Boolean(detectedLocation || autoDetectLocation));
-    setSuccessMsg(language === 'bn' ? 'লোকেশন সেভ হয়েছে' : 'Location saved');
-    setTimeout(() => setSuccessMsg(null), 2500);
-  }, [address, autoDetectLocation, detectedLocation, location, setLocation, setAutoDetectLocation, language]);
-
-  return (
-    <div className="np-group-section">
-      <div className="np-group-header">
-        {language === 'bn' ? 'লোকেশন' : 'Location'}
-      </div>
-      <div className="np-group-row" style={{ cursor: 'default', borderBottom: '1px solid var(--st-border, rgba(255,255,255,0.05))' }}>
-        <div className="np-group-row-left">
-          <div className="np-group-row-icon np-group-row-icon--success">
-            <MapPin size={14} />
-          </div>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div className="np-group-row-label">
-              {language === 'bn' ? 'বর্তমান অবস্থান' : 'Current Location'}
-            </div>
-            <div className="np-group-row-sub" style={{ fontFamily: 'monospace', fontSize: 10 }}>
-              {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--st-text-3, #5c5e72)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {formatPrayerLocation(location)}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <textarea
-          readOnly
-          value={address}
-          disabled={detectState === 'loading'}
-          rows={2}
-          className="np-input"
-          style={{ resize: 'none', fontSize: 13 }}
-        />
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            type="button"
-            onClick={saveLocation}
-            disabled={detectState === 'loading'}
-            className="np-chip np-chip--active"
-            style={{ flex: 1, justifyContent: 'center' }}
-          >
-            <CheckCircle2 size={14} />
-            {language === 'bn' ? 'সেভ' : 'Save'}
-          </button>
-          <button
-            type="button"
-            onClick={detectLocation}
-            disabled={detectState === 'loading'}
-            className="np-chip"
-            style={{ flex: 1, justifyContent: 'center' }}
-          >
-            {detectState === 'loading' ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : (
-              <Navigation size={14} />
-            )}
-            {detectState === 'loading'
-              ? (language === 'bn' ? 'খোঁজা হচ্ছে...' : 'Detecting...')
-              : (language === 'bn' ? 'অটো-ডিটেক্ট' : 'Auto-detect')}
-          </button>
-        </div>
-        {successMsg && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--st-success, #34d399)' }}>
-            <CheckCircle2 size={14} />
-            {successMsg}
-          </div>
-        )}
-        {error && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--st-danger, #f87171)' }}>
-            <AlertCircle size={14} />
-            {error}
-          </div>
-        )}
-      </div>
-    </div>
   );
 }
 
@@ -390,12 +254,14 @@ function PremiumAzanSettings() {
   const quranReciter = usePrefsStore((s) => s.quranReciter);
   const setQuranReciter = usePrefsStore((s) => s.setQuranReciter);
   const { language } = useSettingsStore();
+  const [blocked, setBlocked] = useState(false);
 
   const toggleAzan = async () => {
+    setBlocked(false);
     const next = !azanEnabled;
     if (next) {
       const perm = await requestAppNotificationPermission();
-      if (perm !== 'granted') { setAzanEnabled(false); return; }
+      if (perm !== 'granted') { setAzanEnabled(false); setBlocked(true); return; }
     }
     setAzanEnabled(next);
   };
@@ -410,10 +276,11 @@ function PremiumAzanSettings() {
         iconType={azanEnabled ? 'success' : 'neutral'}
         label={language === 'bn' ? 'আজান' : 'Azan'}
         sub={azanEnabled
-          ? (language === 'bn' ? 'চালু · নন-ব্লকিং অডিও' : 'On · Non-blocking audio')
+          ? (language === 'bn' ? 'চালুর অনুরোধ আছে; নিচে অবস্থা দেখুন' : 'Requested; see delivery status below')
           : (language === 'bn' ? 'বন্ধ' : 'Off')}
         right={<Toggle value={azanEnabled} onChange={toggleAzan} />}
       />
+      {blocked && <p role="status" className="px-4 text-sm nz-muted">{language === 'bn' ? 'নোটিফিকেশনের অনুমতি দিয়ে আবার চালু করুন।' : 'Allow notifications in device settings, then enable Azan again.'}</p>}
       <div style={{ padding: '12px 16px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--st-text-2, #9a9bad)' }}>
           {language === 'bn' ? 'ক্বারী নির্বাচন' : 'Quran Reciter'}
@@ -508,13 +375,14 @@ export default function PreferencesView() {
   return (
     <div className="np-root" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <div className="np-group">
-        <PremiumLocationPicker />
+        <LocationPicker />
         <PremiumCalculationMethod />
       </div>
 
       <div className="np-group">
         <PremiumReminderSettings />
         <PremiumAzanSettings />
+        <PrayerReminderStatus language={language} />
       </div>
 
       {/* Enhanced Mode Preferences — replaces old PremiumSpecialModes */}

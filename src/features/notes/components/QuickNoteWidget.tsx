@@ -3,7 +3,7 @@
 import { useState, useCallback, useRef, useEffect, memo } from 'react'
 import { Plus, StickyNote, X } from 'lucide-react'
 import { useNotesStore } from '../store/notesStore'
-import { NOTE_CATEGORY_COLORS } from '../types'
+import { NOTE_CATEGORY_COLORS, noteStatus } from '../types'
 
 export default function QuickNoteWidget() {
   const [expanded, setExpanded] = useState(false)
@@ -11,11 +11,11 @@ export default function QuickNoteWidget() {
   const inputRef = useRef<HTMLInputElement>(null)
   const addNote = useNotesStore((s) => s.addNote)
   const notes = useNotesStore((s) => s.notes)
-  const analytics = useNotesStore((s) => s.analytics)
+  const storageError = useNotesStore(s => s.storageError)
 
   // Recent 3 active notes (non-trashed, non-archived)
   const recentNotes = notes
-    .filter((n) => !n.trashedAt && !n.archivedAt)
+    .filter((n) => noteStatus(n) === 'active' && n.type !== 'password')
     .slice(0, 3)
 
   useEffect(() => {
@@ -27,11 +27,11 @@ export default function QuickNoteWidget() {
   const handleSubmit = useCallback(() => {
     const trimmed = text.trim()
     if (!trimmed) return
-    addNote('text', {
+    if (!addNote('text', {
       title: trimmed.length > 60 ? trimmed.slice(0, 60) + '...' : trimmed,
       body: trimmed,
       category: 'personal',
-    })
+    })) return
     setText('')
     setExpanded(false)
   }, [text, addNote])
@@ -49,6 +49,7 @@ export default function QuickNoteWidget() {
 
   return (
     <div className="hm-quick-widget">
+      {storageError && <p role="alert">{storageError}</p>}
       {/* Quick Capture */}
       <div className={`hm-quick-capture ${expanded ? 'expanded' : ''}`}>
         {expanded ? (

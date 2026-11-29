@@ -1,5 +1,8 @@
 'use client';
-import { toLocalDateISO } from '@/lib/utils/helpers'
+import { localDayKey, offsetDay } from '@/lib/utils/helpers'
+import { useLocalDay } from '../../hooks/useLocalDay';
+import { periodActivity } from '../../utils/taskActivity';
+import { isOverdue } from '../../utils/taskFilters';
 
 import { useMemo } from 'react';
 import { Task } from '../../types';
@@ -10,41 +13,29 @@ interface Props {
   onArchive: (task: Task) => void;
 }
 
-const dayMs = 24 * 60 * 60 * 1000;
-
-function toISO(date: Date) {
-  return toLocalDateISO(date);
-}
-
 export default function WeeklyReview({ tasks, onCarryForward, onArchive }: Props) {
+  const today = useLocalDay();
   const review = useMemo(() => {
-    const today = new Date();
-    const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const weekStart = new Date(todayStart.getTime() - 6 * dayMs);
-    const weekDates = Array.from({ length: 7 }, (_, index) => toISO(new Date(weekStart.getTime() + index * dayMs)));
-
     const active = tasks.filter((task) => task.status !== 'archived');
-    const completedThisWeek = active.filter((task) => task.completedDates.some((date) => weekDates.includes(date)));
+    const { completions: completedThisWeek, focusMinutes } = periodActivity(tasks, offsetDay(today, -6), today);
     const staleInbox = active
       .filter((task) => !task.completed && task.status === 'inbox')
-      .filter((task) => new Date(task.createdAt).getTime() < todayStart.getTime() - 7 * dayMs)
+      .filter((task) => localDayKey(task.createdAt) < offsetDay(today, -7))
       .slice(0, 3);
     const missed = active
-      .filter((task) => !task.completed && task.dueDate && task.dueDate < toISO(todayStart))
+      .filter((task) => isOverdue(task, today))
       .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''))
       .slice(0, 4);
-    const focusMinutes = active.reduce((sum, task) => sum + (task.actualTime || 0), 0);
 
     return {
       completedThisWeek,
       missed,
       staleInbox,
       focusMinutes,
-      weekDates,
     };
-  }, [tasks]);
+  }, [tasks, today]);
 
-  if (!review.completedThisWeek.length && !review.missed.length && !review.staleInbox.length && !review.focusMinutes) {
+  if (!review.completedThisWeek && !review.missed.length && !review.staleInbox.length && !review.focusMinutes) {
     return null;
   }
 
@@ -61,7 +52,7 @@ export default function WeeklyReview({ tasks, onCarryForward, onArchive }: Props
       </div>
 
       <div className="mb-4 grid grid-cols-3 gap-2">
-        <Metric label="Completed" value={review.completedThisWeek.length} color="var(--az-success)" />
+        <Metric label="Completed" value={review.completedThisWeek} color="var(--az-success)" />
         <Metric label="Missed" value={review.missed.length} color={review.missed.length ? 'var(--az-danger)' : 'var(--az-text-2)'} />
         <Metric label="Tracked" value={`${review.focusMinutes}m`} color="var(--az-warn)" />
       </div>

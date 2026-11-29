@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_widget_name">SelfSync শর্টকাট</string>
+    <string name="capture_widget_description">নতুন কাজ বা খরচ লেখার পাতা খুলুন। এখানে ব্যক্তিগত তথ্য দেখানো হয় না।</string>
+    <string name="capture_add_task">কাজ যোগ</string>
+    <string name="capture_add_expense">খরচ যোগ</string>
+</resources>

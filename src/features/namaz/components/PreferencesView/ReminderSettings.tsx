@@ -119,8 +119,8 @@ export default function ReminderSettings() {
       {/* Success Indicator */}
       {remindersEnabled && permission === 'granted' && (
         <div className="rounded-lg p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
-          <p className="font-semibold">✓ Ready</p>
-          <p>You will receive notifications {reminderMinutesBefore} minutes before each prayer time.</p>
+          <p className="font-semibold">Notifications allowed</p>
+          <p>Requested lead time: {reminderMinutesBefore} minutes. Availability depends on the schedule and device settings.</p>
         </div>
       )}
     </section>

@@ -1,22 +1,19 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { durablePersist, DurableStorageError } from '@/lib/store/durablePersist'
 import type {
   Transaction, Loan, MonthlyBudget, SavingsGoal, Wallet, Subscription, LoanEntry, FinancialInsight,
   CategoryLimit, RecurringTemplate, Asset, NetWorthSnapshot, SpendingPulse, ExpenseCategory
 } from '@/lib/types'
 import { generateId } from '@/lib/utils/helpers'
-import { toLocalDateISO, todayISO } from '@/features/money/utils'
+import { parseLocalDate, toLocalDateISO, todayISO } from '@/features/money/utils'
+import { addInterval } from '../recurring'
+import { cents, loanPosting, makePosting, managedPosting, postWalletChanges, validDate, type MoneyResult, type NewTransaction } from '../ledger'
+import { selectBudgetUsage, selectCategoryBreakdown, selectCurrencyTransactions, selectIncomeBreakdown, selectMoneyReport, selectMonthSummary, selectNetWorth } from '../selectors'
 
 // ─── Undo Action Types ───
-type MoneyUndoAction =
-  | { type: 'deleteTxn'; transaction: Transaction }
-  | { type: 'deleteLoan'; loan: Loan; transactions: Transaction[]; wallets: Wallet[] }
-  | { type: 'updateLoan'; id: string; previous: Partial<Loan> }
-  | { type: 'bulkDeleteTxn'; transactions: Transaction[] }
-
-const asArray = <T,>(value: T[] | unknown): T[] => Array.isArray(value) ? value : []
-const safeNumber = (value: unknown, fallback = 0) =>
-  typeof value === 'number' && Number.isFinite(value) ? value : fallback
+type MoneyUndoAction = { rows: { txn: Transaction; fromEnd: number }[]; loan?: Loan; loanIndex?: number; floors: Map<string, number> }
+type NewLoan = Pick<Loan, 'personName' | 'amount' | 'direction' | 'date' | 'dueDate' | 'note' | 'walletId'>
+type LoanDetails = Pick<Loan, 'personName' | 'dueDate' | 'note'>
 
 interface MoneyState {
   transactions: Transaction[]
@@ -43,43 +40,42 @@ interface MoneyState {
   filterType: 'all' | 'income' | 'expense'
 
   // ── Actions: Transactions ──
-  addTransaction: (t: Omit<Transaction, 'id' | 'createdAt' | 'status'>) => void
-  updateTransaction: (id: string, updates: Partial<Transaction>) => void
-  deleteTransaction: (id: string) => void
-  bulkDeleteTransactions: (ids: string[]) => void
+  addTransaction: (t: NewTransaction) => MoneyResult
+  updateTransaction: (id: string, updates: Partial<Transaction>) => MoneyResult
+  deleteTransaction: (id: string) => MoneyResult
+  bulkDeleteTransactions: (ids: string[]) => MoneyResult
   getMonthSummary: (month: string) => { income: number; expense: number; balance: number }
   getCategoryBreakdown: (month: string) => Record<string, number>
   getIncomeBreakdown: (month: string) => Record<string, number>
 
   // ── Actions: Loans ──
-  addLoan: (l: Omit<Loan, 'id' | 'entries' | 'currentBalance' | 'status' | 'reminderEnabled'>) => void
-  updateLoan: (id: string, updates: Partial<Loan>) => void
-  deleteLoan: (id: string) => void
-  settleLoan: (id: string) => void
-  reactivateLoan: (id: string) => void
-  addLoanEntry: (loanId: string, amount: number, note: string, date: string) => void
+  addLoan: (l: NewLoan) => MoneyResult
+  updateLoan: (id: string, updates: Partial<LoanDetails>) => MoneyResult
+  deleteLoan: (id: string) => MoneyResult
+  settleLoan: (id: string) => MoneyResult
+  addLoanEntry: (loanId: string, kind: LoanEntry['type'], amount: number, note: string, date: string) => MoneyResult
   getLoanStatus: (loan: Loan) => 'active' | 'settled' | 'overdue'
 
   // ── Actions: Budgets ──
-  setBudget: (budget: MonthlyBudget) => void
+  setBudget: (budget: MonthlyBudget) => MoneyResult
   getBudgetForMonth: (month: string) => MonthlyBudget | undefined
 
   // ── Actions: Savings Goals ──
-  addSavingsGoal: (g: Omit<SavingsGoal, 'id' | 'createdAt'>) => void
+  addSavingsGoal: (g: Omit<SavingsGoal, 'id' | 'createdAt'>) => MoneyResult
   updateSavingsGoal: (id: string, updates: Partial<SavingsGoal>) => void
   deleteSavingsGoal: (id: string) => void
-  contributeToGoal: (id: string, amount: number, walletId?: string) => void
+  contributeToGoal: (id: string, amount: number, walletId?: string) => MoneyResult
 
   // ── Actions: Wallets ──
-  addWallet: (w: Omit<Wallet, 'id'>) => void
-  updateWallet: (id: string, updates: Partial<Wallet>) => void
-  deleteWallet: (id: string) => void
+  addWallet: (w: Omit<Wallet, 'id'>) => MoneyResult
+  updateWallet: (id: string, updates: Partial<Wallet>) => MoneyResult
+  deleteWallet: (id: string) => MoneyResult
   setDefaultWallet: (id: string) => void
-  transferWalletBalance: (fromWalletId: string, toWalletId: string, amount: number) => void
-  reconcileWalletBalance: (walletId: string, balance: number, note?: string) => void
+  transferWalletBalance: (fromWalletId: string, toWalletId: string, amount: number) => MoneyResult
+  reconcileWalletBalance: (walletId: string, balance: number, note?: string) => MoneyResult
 
   // ── Actions: Subscriptions ──
-  addSubscription: (s: Omit<Subscription, 'id'>) => void
+  addSubscription: (s: Omit<Subscription, 'id'>) => MoneyResult
   updateSubscription: (id: string, updates: Partial<Subscription>) => void
   deleteSubscription: (id: string) => void
   pauseSubscription: (id: string) => void
@@ -96,12 +92,12 @@ interface MoneyState {
   getSpendingPulse: () => SpendingPulse
 
   // Recurring Templates
-  addRecurringTemplate: (t: Omit<RecurringTemplate, 'id'>) => void
+  addRecurringTemplate: (t: Omit<RecurringTemplate, 'id'>) => MoneyResult
   updateRecurringTemplate: (id: string, updates: Partial<RecurringTemplate>) => void
   deleteRecurringTemplate: (id: string) => void
   pauseRecurringTemplate: (id: string) => void
   resumeRecurringTemplate: (id: string) => void
-  processRecurringTemplates: () => void
+  processRecurringTemplates: () => MoneyResult
 
   // Assets & Net Worth
   addAsset: (a: Omit<Asset, 'id'>) => void
@@ -112,7 +108,7 @@ interface MoneyState {
   // ── Undo ──
   undoStack: MoneyUndoAction[]
   canUndo: boolean
-  undo: () => void
+  undo: () => MoneyResult
 
   // ── UI Setters ──
   setSelectedWallet: (id: string | null) => void
@@ -132,14 +128,45 @@ interface MoneyState {
  * R3: Transfer MUST create TWO paired transactions (expense from source, income to target).
  * R4: Reconcile MUST create an adjustment transaction for the difference.
  * R5: All wallet operations MUST check sufficient balance before expense.
- * R6: Loan operations MUST also create wallet transactions (loan taken → income, repayment → expense).
+ * R6: Lending and repaying borrowed principal debit cash; borrowing and collecting credit it.
  * R7: Savings contributions MUST deduct from wallet + create expense transaction.
  * R8: Net Worth calculation MUST avoid double-counting wallet + savings goal overlap.
  */
 
+function defaultWalletId(s: MoneyState) {
+  return s.wallets.find(w => w.id === s.selectedWalletId)?.id ?? s.wallets.find(w => w.isDefault)?.id ?? s.wallets[0]?.id
+}
+
+function reportRows(s: MoneyState) {
+  const id = defaultWalletId(s)
+  return selectCurrencyTransactions(s.transactions, s.wallets, s.wallets.find(w => w.id === id)?.currency)
+}
+
+function removePostings(s: MoneyState, ids: Set<string>, loan?: Loan): Partial<MoneyState> | string {
+  const rows = s.transactions.flatMap((txn, i) => ids.has(txn.id) ? [{ txn, fromEnd: s.transactions.length - i - 1 }] : [])
+  if (rows.length !== ids.size) return 'The selection changed. Nothing was deleted.'
+  const wallets = postWalletChanges(s.wallets, [], rows.map(r => r.txn))
+  if (typeof wallets === 'string') return wallets
+  // Undo may restore a known legacy overdraft, but must never deepen it.
+  const floors = new Map(s.wallets.filter((w, i) => w.balance < 0 && wallets[i] !== w).map(w => [w.id, cents(w.balance)]))
+  return { wallets, transactions: s.transactions.filter(t => !ids.has(t.id)),
+    ...(loan ? { loans: s.loans.filter(l => l.id !== loan.id) } : {}),
+    undoStack: [{ rows, loan, loanIndex: loan ? s.loans.indexOf(loan) : undefined, floors }, ...s.undoStack].slice(0, 50), canUndo: true }
+}
+
 export const useMoneyStore = create<MoneyState>()(
-  persist(
-    (set, get) => ({
+  durablePersist(
+    (set, get) => {
+      function commit(change: (s: MoneyState) => Partial<MoneyState> | string): MoneyResult {
+        const next = change(get())
+        if (typeof next === 'string') return next
+        try { set(next) } catch (error) {
+          if (error instanceof DurableStorageError) return error.message
+          throw error
+        }
+        return null
+      }
+      return {
       transactions: [],
       loans: [],
       budgets: [],
@@ -164,344 +191,118 @@ export const useMoneyStore = create<MoneyState>()(
       canUndo: false,
 
       // ──────────────────────────────────────────
-      // ── HELPERS ──
-      // ──────────────────────────────────────────
-
-      /**
-       * Resolves the effective wallet ID for any transaction.
-       */
-      _resolveWalletId: (walletId?: string): string => {
-        const s = get()
-        return walletId || s.selectedWalletId || 'default'
-      },
-
-      /**
-       * Checks if a wallet has sufficient balance for an expense/withdrawal.
-       * Returns { ok: true } or { ok: false, currentBalance, needed }.
-       */
-      _checkSufficientBalance: (walletId: string, amount: number): { ok: boolean; currentBalance: number; needed: number } => {
-        const wallet = get().wallets.find(w => w.id === walletId)
-        if (!wallet) return { ok: false, currentBalance: 0, needed: amount }
-        if (wallet.balance < amount) {
-          return { ok: false, currentBalance: wallet.balance, needed: amount }
-        }
-        return { ok: true, currentBalance: wallet.balance, needed: 0 }
-      },
-
-      // ──────────────────────────────────────────
       // ── Transactions ──
       // ──────────────────────────────────────────
 
-      addTransaction: (t) =>
-        set((s) => {
-          const walletId = t.walletId || s.selectedWalletId || 'default'
+      addTransaction: (t) => commit(s => {
+        if (!validDate(t.date)) return 'Choose a valid transaction date.'
+        if (managedPosting(t)) return 'Use Wallet Tools, Loans or Goals to record this movement.'
+        const txn = makePosting({ ...t, walletId: t.walletId ?? defaultWalletId(s) })
+        const wallets = postWalletChanges(s.wallets, [txn])
+        return typeof wallets === 'string' ? wallets : { wallets, transactions: [txn, ...s.transactions] }
+      }),
 
-          // R5: Guard against insufficient balance for expenses
-          if (t.type === 'expense' && t.category !== 'transfer' && t.category !== 'adjustment') {
-            const wallet = s.wallets.find(w => w.id === walletId)
-            if (wallet && wallet.balance < t.amount) {
-              // Instead of silently failing, we let it proceed but the user
-              // has been warned (UI-level). For strict mode, return s and log.
-              // We keep the existing behavior but the guard is here for future strict mode.
-            }
-          }
+      updateTransaction: (id, updates) => commit(s => {
+        const previous = s.transactions.find(t => t.id === id)
+        if (!previous) return 'Transaction not found.'
+        const next = { ...previous, ...updates, id, createdAt: previous.createdAt }
+        if (managedPosting(previous) || managedPosting(next)) return 'Linked postings cannot be edited as standalone transactions.'
+        if (!validDate(next.date) || !(cents(next.amount) > 0) || !s.wallets.some(w => w.id === next.walletId)) return 'Choose a valid wallet, amount and date.'
+        const wallets = postWalletChanges(s.wallets, [next], [previous])
+        return typeof wallets === 'string' ? wallets : { wallets, transactions: s.transactions.map(t => t.id === id ? next : t) }
+      }),
 
-          const txn: Transaction = {
-            ...t,
-            id: generateId(),
-            createdAt: new Date().toISOString(),
-            status: 'completed',
-          }
-          const wallets = s.wallets.map((w) =>
-            w.id === walletId
-              ? { ...w, balance: w.balance + (t.type === 'income' ? t.amount : -t.amount) }
-              : w
-          )
-          return { transactions: [txn, ...s.transactions], wallets }
-        }),
+      deleteTransaction: id => get().bulkDeleteTransactions([id]),
+      bulkDeleteTransactions: (ids) => commit(s => {
+        const selected = new Set(ids)
+        if (!selected.size) return 'No transactions selected.'
+        const transferGroups = new Map<string, Transaction[]>()
+        for (const row of s.transactions) {
+          if (row.category !== 'transfer' || row.tags?.[0] !== 'transfer' || !row.tags[1]) continue
+          const group = transferGroups.get(row.tags[1]) ?? []
+          group.push(row)
+          transferGroups.set(row.tags[1], group)
+        }
+        for (const row of s.transactions) {
+          if (!selected.has(row.id)) continue
+          if (row.tags != null && !Array.isArray(row.tags)) return 'Posting links are invalid. Nothing was deleted.'
+          if (row.tags?.includes('loan') || row.tags?.includes('savings-goal')) return 'Loan and savings postings cannot be deleted separately from their records.'
+          if (row.category !== 'transfer') continue
+          const pair = row.tags?.[0] === 'transfer' ? transferGroups.get(row.tags[1]) : undefined
+          if (!pair || pair.length !== 2 || pair[0].walletId === pair[1].walletId || pair[0].type === pair[1].type ||
+            pair[0].amount !== pair[1].amount || pair[0].status !== pair[1].status) return 'Transfer pair is missing or inconsistent. Nothing was deleted.'
+          pair.forEach(t => selected.add(t.id))
+        }
+        return removePostings(s, selected)
+      }),
 
-      updateTransaction: (id, updates) =>
-        set((s) => {
-          const previous = s.transactions.find((t) => t.id === id)
-          if (!previous) return s
-          const next = { ...previous, ...updates }
-          const previousWalletId = previous.walletId || s.selectedWalletId || 'default'
-          const nextWalletId = next.walletId || s.selectedWalletId || 'default'
-          const reversePrevious = previous.type === 'income' ? -previous.amount : previous.amount
-          const applyNext = next.type === 'income' ? next.amount : -next.amount
-          const wallets = s.wallets.map((w) => {
-            let balance = w.balance
-            if (w.id === previousWalletId) balance += reversePrevious
-            if (w.id === nextWalletId) balance += applyNext
-            return balance === w.balance ? w : { ...w, balance }
-          })
-          return {
-            transactions: s.transactions.map((t) => (t.id === id ? next : t)),
-            wallets,
-          }
-        }),
-
-      deleteTransaction: (id) =>
-        set((s) => {
-          const txn = s.transactions.find((t) => t.id === id)
-          if (!txn) return s
-          const wallets = s.wallets.map((w) =>
-            w.id === (txn.walletId || s.selectedWalletId || 'default')
-              ? { ...w, balance: w.balance + (txn.type === 'income' ? -txn.amount : txn.amount) }
-              : w
-          )
-          return {
-            transactions: s.transactions.filter((t) => t.id !== id),
-            wallets,
-            undoStack: [{ type: 'deleteTxn' as const, transaction: txn }, ...s.undoStack].slice(0, 50),
-            canUndo: true,
-          }
-        }),
-
-      bulkDeleteTransactions: (ids) =>
-        set((s) => {
-          const toDelete = s.transactions.filter((t) => ids.includes(t.id))
-          return {
-            transactions: s.transactions.filter((t) => !ids.includes(t.id)),
-            undoStack: [{ type: 'bulkDeleteTxn' as const, transactions: toDelete }, ...s.undoStack].slice(0, 50),
-            canUndo: true,
-          }
-        }),
-
-      getMonthSummary: (month) => {
-        const INTERNAL_CATEGORIES = new Set(['transfer', 'adjustment'])
-        const txns = asArray<Transaction>(get().transactions).filter(
-          (t) => typeof t.date === 'string' && t.date.startsWith(month) && t.status === 'completed'
-            && !INTERNAL_CATEGORIES.has(t.category)
-        )
-        const income = txns.filter((t) => t.type === 'income').reduce((a, t) => a + safeNumber(t.amount), 0)
-        const expense = txns.filter((t) => t.type === 'expense').reduce((a, t) => a + safeNumber(t.amount), 0)
-        return { income, expense, balance: income - expense }
-      },
-
-      getCategoryBreakdown: (month) => {
-        const INTERNAL_CATEGORIES = new Set(['transfer', 'adjustment'])
-        const txns = asArray<Transaction>(get().transactions).filter(
-          (t) => typeof t.date === 'string' && t.date.startsWith(month) && t.type === 'expense'
-            && !INTERNAL_CATEGORIES.has(t.category)
-        )
-        const breakdown: Record<string, number> = {}
-        txns.forEach((t) => {
-          breakdown[t.category] = (breakdown[t.category] || 0) + safeNumber(t.amount)
-        })
-        return breakdown
-      },
-
-      getIncomeBreakdown: (month) => {
-        const INTERNAL_CATEGORIES = new Set(['transfer', 'adjustment'])
-        const txns = asArray<Transaction>(get().transactions).filter(
-          (t) => typeof t.date === 'string' && t.date.startsWith(month) && t.type === 'income'
-            && !INTERNAL_CATEGORIES.has(t.category)
-            && !(t.tags && t.tags.includes('loan')) // R9: Loan additions are NOT income
-        )
-        const breakdown: Record<string, number> = {}
-        txns.forEach((t) => {
-          breakdown[t.category] = (breakdown[t.category] || 0) + safeNumber(t.amount)
-        })
-        return breakdown
-      },
+      getMonthSummary: month => selectMonthSummary(reportRows(get()), month),
+      getCategoryBreakdown: month => selectCategoryBreakdown(reportRows(get()), month),
+      getIncomeBreakdown: month => selectIncomeBreakdown(reportRows(get()), month),
 
       // ──────────────────────────────────────────
       // ── Loans (Wallet-Integrated) ──
       // ──────────────────────────────────────────
 
-      addLoan: (l) =>
-        set((s) => {
-          const walletId = l.walletId || s.selectedWalletId || 'default'
-          const loanId = generateId()
-          const now = new Date().toISOString()
-          const today = todayISO()
+      addLoan: l => commit(s => {
+        if (!l.personName?.trim() || !['given', 'taken'].includes(l.direction)) return 'Enter a person and choose whether you lent or borrowed.'
+        if (!(cents(l.amount) > 0)) return 'Enter a positive loan amount with at most two decimal places.'
+        if (!validDate(l.date) || (l.dueDate && !validDate(l.dueDate))) return 'Choose a valid loan date.'
+        const loan: Loan = { ...l, personName: l.personName.trim(), id: generateId(), walletId: l.walletId ?? defaultWalletId(s),
+          initialAmount: l.amount, currentBalance: l.amount, entries: [], settled: false, status: 'active', reminderEnabled: true }
+        loan.status = s.getLoanStatus(loan)
+        const txn = loanPosting(loan, 'added', l.amount, l.date)
+        const wallets = postWalletChanges(s.wallets, [txn])
+        return typeof wallets === 'string' ? wallets : { wallets, loans: [...s.loans, loan], transactions: [txn, ...s.transactions] }
+      }),
 
-          // R6: Loan taken → money comes from the lender (income to wallet)
-          // Loan given → money goes to the borrower (expense from wallet)
-          const direction = l.direction
-          const txnType = direction === 'taken' ? 'income' : 'expense'
-          const txnNote = direction === 'taken'
-            ? `Loan taken from ${l.personName}`
-            : `Loan given to ${l.personName}`
+      updateLoan: (id, updates) => commit(s => {
+        const loan = s.loans.find(l => l.id === id)
+        if (!loan) return 'Loan not found.'
+        if (Object.keys(updates).some(key => !['personName', 'dueDate', 'note'].includes(key))) return 'Use a loan entry to change principal.'
+        const next = { ...loan, ...updates }
+        if (!next.personName?.trim() || (next.dueDate && !validDate(next.dueDate))) return 'Enter a name and a valid due date.'
+        return { loans: s.loans.map(l => l.id === id ? { ...next, status: s.getLoanStatus(next) } : l) }
+      }),
 
-          const loanTxn: Transaction = {
-            id: generateId(),
-            type: txnType,
-            amount: l.amount,
-            category: 'other-income' as any,
-            note: txnNote,
-            date: today,
-            createdAt: now,
-            isRecurring: false,
-            status: 'completed',
-            walletId,
-            tags: ['loan', loanId],
-          }
+      deleteLoan: id => commit(s => {
+        const loan = s.loans.find(l => l.id === id)
+        if (!loan) return 'Loan not found.'
+        const ids = s.transactions.filter(t => t.tags?.[0] === 'loan' && t.tags[1] === id).map(t => t.id)
+        return removePostings(s, new Set(ids), loan)
+      }),
 
-          const wallets = s.wallets.map((w) =>
-            w.id === walletId
-              ? { ...w, balance: w.balance + (txnType === 'income' ? l.amount : -l.amount) }
-              : w
-          )
+      settleLoan: id => {
+        const loan = get().loans.find(l => l.id === id)
+        return loan ? get().addLoanEntry(id, 'repaid', loan.currentBalance, '', todayISO()) : 'Loan not found.'
+      },
 
-          return {
-            loans: [
-              ...s.loans,
-              {
-                ...l,
-                id: loanId,
-                walletId,
-                initialAmount: l.amount,
-                currentBalance: l.amount,
-                entries: [],
-                status: 'active',
-                reminderEnabled: true,
-                settled: false,
-              },
-            ],
-            transactions: [loanTxn, ...s.transactions],
-            wallets,
-          }
-        }),
-
-      updateLoan: (id, updates) =>
-        set((s) => {
-          const previous = s.loans.find((l) => l.id === id)
-          if (!previous) return s
-          return {
-            loans: s.loans.map((l) => (l.id === id ? { ...l, ...updates } : l)),
-            undoStack: [
-              { type: 'updateLoan' as const, id, previous: { settled: previous.settled, currentBalance: previous.currentBalance } },
-              ...s.undoStack,
-            ].slice(0, 50),
-            canUndo: true,
-          }
-        }),
-
-      deleteLoan: (id) =>
-        set((s) => {
-          const loan = s.loans.find((l) => l.id === id)
-          if (!loan) return s
-
-          // Find all transactions associated with this loan (via loanId tag)
-          const loanTxns = s.transactions.filter(
-            (t) => t.tags && t.tags.includes(id)
-          )
-
-          // Snapshot wallets before we modify them (for undo)
-          const walletsBefore = s.wallets.map(w => ({ ...w }))
-
-          // R6: Reverse wallet balance changes from the loan transactions
-          // When loan was created: taken → income (+balance), given → expense (-balance)
-          // When deleting: we must reverse those effects
-          const wallets = s.wallets.map((w) => {
-            let balance = w.balance
-            for (const txn of loanTxns) {
-              if ((txn.walletId || s.selectedWalletId || 'default') === w.id) {
-                // Reverse: income added money → subtract it back; expense removed money → add it back
-                balance += txn.type === 'income' ? -txn.amount : txn.amount
-              }
-            }
-            return balance === w.balance ? w : { ...w, balance }
-          })
-
-          // Remove loan and all its associated transactions
-          const remainingTxns = s.transactions.filter(
-            (t) => !(t.tags && t.tags.includes(id))
-          )
-
-          return {
-            loans: s.loans.filter((l) => l.id !== id),
-            transactions: remainingTxns,
-            wallets,
-            undoStack: [{ type: 'deleteLoan' as const, loan, transactions: loanTxns, wallets: walletsBefore }, ...s.undoStack].slice(0, 50),
-            canUndo: true,
-          }
-        }),
-
-      settleLoan: (id) =>
-        set((s) => ({
-          loans: s.loans.map((l) =>
-            l.id === id ? { ...l, settled: true, status: 'settled' as const, currentBalance: 0 } : l
-          ),
-        })),
-
-      reactivateLoan: (id) =>
-        set((s) => ({
-          loans: s.loans.map((l) =>
-            l.id === id
-              ? { ...l, settled: false, status: get().getLoanStatus({ ...l, settled: false }) }
-              : l
-          ),
-        })),
-
-      addLoanEntry: (loanId, amount, note, date) =>
-        set((s) => {
-          const loan = s.loans.find((l) => l.id === loanId)
-          if (!loan) return s
-
-          const entry: LoanEntry = {
-            id: generateId(),
-            type: amount > 0 ? 'added' : 'repaid',
-            amount: Math.abs(amount),
-            note,
-            date,
-            balanceAfter: loan.currentBalance + amount,
-          }
-          const newBalance = loan.currentBalance + amount
-
-          // R6: Repayment → expense from wallet, Addition → income to wallet
-          const walletId = loan.walletId || s.selectedWalletId || 'default'
-          const now = new Date().toISOString()
-
-          const entryTxn: Transaction = {
-            id: generateId(),
-            type: amount < 0 ? 'expense' : 'income', // repayment (negative) = expense, addition (positive) = income
-            amount: Math.abs(amount),
-            category: (amount < 0 ? 'loan-repayment' : 'other-income') as any,
-            note: note || (amount < 0
-              ? `Loan repayment → ${loan.personName}`
-              : `Loan addition ← ${loan.personName}`),
-            date,
-            createdAt: now,
-            isRecurring: false,
-            status: 'completed',
-            walletId,
-            tags: ['loan', loanId],
-          }
-
-          const wallets = s.wallets.map((w) =>
-            w.id === walletId
-              ? { ...w, balance: w.balance + (amount < 0 ? -Math.abs(amount) : Math.abs(amount)) }
-              : w
-          )
-
-          return {
-            loans: s.loans.map((l) => {
-              if (l.id !== loanId) return l
-              return {
-                ...l,
-                currentBalance: newBalance,
-                entries: [...l.entries, entry],
-                settled: newBalance <= 0,
-                status: newBalance <= 0 ? 'settled' : l.dueDate && new Date(l.dueDate) < new Date() ? 'overdue' : 'active',
-              }
-            }),
-            transactions: [entryTxn, ...s.transactions],
-            wallets,
-          }
-        }),
+      addLoanEntry: (loanId, kind, amount, note, date) => commit(s => {
+        const loan = s.loans.find(l => l.id === loanId)
+        if (!loan) return 'Loan not found.'
+        const balance = cents(loan.currentBalance), units = cents(amount)
+        if (!['given', 'taken'].includes(loan.direction) || !(balance >= 0) || !Array.isArray(loan.entries)) return 'This loan has an invalid recorded balance or history.'
+        if ((kind !== 'added' && kind !== 'repaid') || !(units > 0) || !validDate(date)) return 'Choose a valid date and enter a positive amount with at most two decimal places.'
+        if (kind === 'repaid' && (loan.settled || units > balance)) return 'Repayment cannot exceed the outstanding loan.'
+        const after = balance + (kind === 'added' ? units : -units)
+        if (!Number.isSafeInteger(after) || cents(after / 100) !== after) return 'Loan amount is too large.'
+        const txn = loanPosting(loan, kind, amount, date, note)
+        const wallets = postWalletChanges(s.wallets, [txn])
+        if (typeof wallets === 'string') return wallets
+        const entry: LoanEntry = { id: generateId(), type: kind, amount, date, note, balanceAfter: after / 100 }
+        const next = { ...loan, entries: [...loan.entries, entry], currentBalance: entry.balanceAfter, settled: after === 0 }
+        return { wallets, transactions: [txn, ...s.transactions], loans: s.loans.map(l => l.id === loanId ? { ...next, status: s.getLoanStatus(next) } : l) }
+      }),
 
       getLoanStatus: (loan) => {
         if (loan.settled || loan.currentBalance <= 0) return 'settled'
-        if (loan.dueDate && new Date(loan.dueDate) < new Date()) return 'overdue'
+        if (loan.dueDate && loan.dueDate < todayISO()) return 'overdue'
         return 'active'
       },
 
       // ── Budgets ──
       setBudget: (budget) =>
-        set((s) => {
+        commit((s) => {
           const exists = s.budgets.find((b) => b.month === budget.month)
           return {
             budgets: exists
@@ -516,7 +317,7 @@ export const useMoneyStore = create<MoneyState>()(
 
       // ── Savings Goals ──
       addSavingsGoal: (g) =>
-        set((s) => ({
+        commit((s) => ({
           savingsGoals: [
             ...s.savingsGoals,
             { ...g, id: generateId(), createdAt: new Date().toISOString() },
@@ -534,8 +335,10 @@ export const useMoneyStore = create<MoneyState>()(
         })),
 
       contributeToGoal: (id, amount, walletId) =>
-        set((s) => {
-          const resolvedWalletId = walletId || s.selectedWalletId || 'default'
+        commit((s) => {
+          const goal = s.savingsGoals.find(g => g.id === id)
+          if (!goal || !(cents(amount) > 0) || !(cents(amount) <= cents(goal.targetAmount) - cents(goal.currentAmount))) return 'Enter an amount within the remaining savings target.'
+          const resolvedWalletId = walletId ?? defaultWalletId(s)
           const now = new Date().toISOString()
           const today = todayISO()
 
@@ -544,8 +347,8 @@ export const useMoneyStore = create<MoneyState>()(
             id: generateId(),
             type: 'expense',
             amount,
-            category: 'other' as any,
-            note: `Savings contribution → ${s.savingsGoals.find(g => g.id === id)?.title || 'goal'}`,
+            category: 'other',
+            note: `Savings contribution: ${goal.title}`,
             date: today,
             createdAt: now,
             isRecurring: false,
@@ -554,18 +357,15 @@ export const useMoneyStore = create<MoneyState>()(
             tags: ['savings-goal', id],
           }
 
-          const wallets = s.wallets.map((w) =>
-            w.id === resolvedWalletId
-              ? { ...w, balance: w.balance - amount }
-              : w
-          )
+          const wallets = postWalletChanges(s.wallets, [contributionTxn])
+          if (typeof wallets === 'string') return wallets
 
           return {
             savingsGoals: s.savingsGoals.map((g) =>
               g.id === id
                 ? {
                     ...g,
-                    currentAmount: Math.min(g.targetAmount, g.currentAmount + amount),
+                    currentAmount: (cents(g.currentAmount) + cents(amount)) / 100,
                     walletId: resolvedWalletId,
                   }
                 : g
@@ -579,21 +379,34 @@ export const useMoneyStore = create<MoneyState>()(
       // ── Wallets (Financial Integrity Core) ──
       // ──────────────────────────────────────────
 
-      addWallet: (w) =>
-        set((s) => ({
-          wallets: [...s.wallets, { ...w, id: generateId() }],
-        })),
+      addWallet: w => commit(s => {
+        if (!w.name?.trim() || !(cents(w.balance) >= 0) || !/^[A-Z]{3}$/.test(w.currency)) return 'Enter a wallet name, currency and a nonnegative opening balance (up to two decimals).'
+        const wallet = { ...w, id: generateId(), name: w.name.trim(), isDefault: s.wallets.length === 0 || w.isDefault }
+        const wallets = [...s.wallets.map(item => wallet.isDefault ? { ...item, isDefault: false } : item), wallet]
+        if (w.balance === 0) return { wallets }
+        const opening = makePosting({ type: 'income', amount: w.balance, category: 'adjustment',
+          note: `Opening balance: ${wallet.name}`, walletId: wallet.id, date: todayISO(), isRecurring: false, tags: ['opening-balance'] })
+        return { wallets, transactions: [opening, ...s.transactions] }
+      }),
 
-      updateWallet: (id, updates) =>
-        set((s) => ({
-          wallets: s.wallets.map((w) => (w.id === id ? { ...w, ...updates } : w)),
-        })),
+      updateWallet: (id, updates) => {
+        if ('balance' in updates && Object.keys(updates).length === 1) return get().reconcileWalletBalance(id, updates.balance!)
+        return commit(s => {
+          if (!s.wallets.some(w => w.id === id)) return 'Wallet not found.'
+          if (Object.keys(updates).some(k => !['name', 'icon', 'color'].includes(k)) || ('name' in updates && !updates.name?.trim())) return 'Only wallet name and appearance can be edited here.'
+          return { wallets: s.wallets.map(w => w.id === id ? { ...w, ...updates } : w) }
+        })
+      },
 
-      deleteWallet: (id) =>
-        set((s) => ({
-          wallets: s.wallets.filter((w) => w.id !== id),
-          selectedWalletId: s.selectedWalletId === id ? s.wallets.find((w) => w.id !== id)?.id || null : s.selectedWalletId,
-        })),
+      deleteWallet: id => commit(s => {
+        const wallet = s.wallets.find(w => w.id === id)
+        if (!wallet || s.wallets.length <= 1) return 'Keep at least one wallet.'
+        if (wallet.balance !== 0 || [s.transactions, s.loans, s.savingsGoals, s.recurringTemplates].some(rows => rows.some(row => row.walletId === id)) ||
+          s.undoStack.some(action => action.loan?.walletId === id || action.rows.some(r => r.txn.walletId === id))) return 'Only empty wallets without linked records or pending Undo can be deleted.'
+        const wallets = s.wallets.filter(w => w.id !== id)
+        if (wallet.isDefault) wallets[0] = { ...wallets[0], isDefault: true }
+        return { wallets, selectedWalletId: s.selectedWalletId === id ? wallets.find(w => w.isDefault)?.id ?? wallets[0].id : s.selectedWalletId }
+      }),
 
       setDefaultWallet: (id) =>
         set((s) => ({
@@ -607,18 +420,13 @@ export const useMoneyStore = create<MoneyState>()(
        * Both transactions are linked via shared tags for audit trail.
        */
       transferWalletBalance: (fromWalletId, toWalletId, amount) =>
-        set((s) => {
-          if (fromWalletId === toWalletId || amount <= 0) return s
+        commit((s) => {
+          if (fromWalletId === toWalletId || !(cents(amount) > 0)) return 'Choose two different wallets and a positive amount (up to two decimals).'
 
           const fromWallet = s.wallets.find(w => w.id === fromWalletId)
           const toWallet = s.wallets.find(w => w.id === toWalletId)
-          if (!fromWallet || !toWallet) return s
-
-          // R5: Check sufficient balance
-          if (fromWallet.balance < amount) {
-            // Insufficient balance — could throw or return
-            return s
-          }
+          if (!fromWallet || !toWallet) return 'Choose two existing wallets.'
+          if (!fromWallet.currency || fromWallet.currency !== toWallet.currency) return 'Transfers require wallets in the same currency; no exchange rate is assumed.'
 
           const now = new Date().toISOString()
           const today = todayISO()
@@ -654,14 +462,8 @@ export const useMoneyStore = create<MoneyState>()(
             tags: ['transfer', transferGroupId],
           }
 
-          return {
-            wallets: s.wallets.map((w) => {
-              if (w.id === fromWalletId) return { ...w, balance: w.balance - amount }
-              if (w.id === toWalletId) return { ...w, balance: w.balance + amount }
-              return w
-            }),
-            transactions: [txnIn, txnOut, ...s.transactions],
-          }
+          const wallets = postWalletChanges(s.wallets, [txnOut, txnIn])
+          return typeof wallets === 'string' ? wallets : { wallets, transactions: [txnIn, txnOut, ...s.transactions] }
         }),
 
       /**
@@ -673,14 +475,11 @@ export const useMoneyStore = create<MoneyState>()(
        * @param note - Optional note explaining the discrepancy
        */
       reconcileWalletBalance: (walletId, actualBalance, note) =>
-        set((s) => {
+        commit((s) => {
           const wallet = s.wallets.find(w => w.id === walletId)
-          if (!wallet) return s
-
-          const difference = actualBalance - wallet.balance
-
-          // No difference — nothing to adjust
-          if (Math.abs(difference) < 0.01) return s
+          if (!wallet || !(cents(actualBalance) >= 0)) return 'Enter the actual nonnegative wallet balance (up to two decimals).'
+          const difference = (cents(actualBalance) - cents(wallet.balance)) / 100
+          if (difference === 0) return 'The balance already matches. No adjustment was posted.'
 
           const now = new Date().toISOString()
           const today = todayISO()
@@ -702,17 +501,13 @@ export const useMoneyStore = create<MoneyState>()(
             tags: ['reconciliation', `wallet:${walletId}`],
           }
 
-          return {
-            wallets: s.wallets.map((w) =>
-              w.id === walletId ? { ...w, balance: actualBalance } : w
-            ),
-            transactions: [adjustmentTxn, ...s.transactions],
-          }
+          const wallets = postWalletChanges(s.wallets, [adjustmentTxn])
+          return typeof wallets === 'string' ? wallets : { wallets, transactions: [adjustmentTxn, ...s.transactions] }
         }),
 
       // ── Subscriptions ──
       addSubscription: (sub) =>
-        set((s) => ({
+        commit((s) => ({
           subscriptions: [...s.subscriptions, { ...sub, id: generateId() }],
         })),
 
@@ -749,12 +544,13 @@ export const useMoneyStore = create<MoneyState>()(
         const summary = s.getMonthSummary(month)
 
         const budget = s.getBudgetForMonth(month)
-        if (budget && summary.expense > budget.salary * 0.9) {
+        const usage = selectBudgetUsage(budget, s.getCategoryBreakdown(month))
+        if (usage.limit > 0 && usage.spent > usage.limit * 0.9) {
           insights.push({
             id: generateId(),
             type: 'warning',
             title: 'Near budget limit',
-            description: `You've spent ${Math.round((summary.expense / budget.salary) * 100)}% of your monthly budget.`,
+            description: `You've spent ${Math.round((usage.spent / usage.limit) * 100)}% of your monthly category limits.`,
             severity: 'high',
             date: now.toISOString(),
             read: false,
@@ -817,7 +613,7 @@ export const useMoneyStore = create<MoneyState>()(
           }
         })
 
-        set({ insights: [...insights, ...s.insights].slice(0, 20) })
+        if (insights.length) set({ insights: [...insights, ...s.insights].slice(0, 20) })
       },
 
       dismissInsight: (id) =>
@@ -849,25 +645,25 @@ export const useMoneyStore = create<MoneyState>()(
       getSpendingPulse: () => {
         const s = get()
         const today = todayISO()
-        const INTERNAL_CATEGORIES = new Set(['transfer', 'adjustment'])
-        const todaySpent = asArray<Transaction>(s.transactions)
-          .filter((t) => t.type === 'expense' && t.date === today && t.status === 'completed' && !INTERNAL_CATEGORIES.has(t.category))
-          .reduce((sum, t) => sum + safeNumber(t.amount), 0)
+        const daily = selectMoneyReport(reportRows(s), today, today)
+        const todaySpent = daily.summary.expense
         const month = today.slice(0, 7)
         const budget = s.getBudgetForMonth(month)
         const daysInMonth = new Date(parseInt(month.slice(0, 4)), parseInt(month.slice(5, 7)), 0).getDate()
         const daysInMonthSafe = Math.max(1, daysInMonth)
-        const dailyBudget = budget ? safeNumber(budget.salary) / daysInMonthSafe : 0
-        const percentUsed = dailyBudget > 0.01 ? (todaySpent / dailyBudget) * 100 : 0
+        const usage = selectBudgetUsage(new Set(s.wallets.map(w => w.currency)).size === 1 ? budget : undefined, daily.categories.expense)
+        const dailyBudget = usage.limit / daysInMonthSafe
+        const percentUsed = dailyBudget > 0 ? (usage.spent / dailyBudget) * 100 : 0
         const status: 'green' | 'amber' | 'red' = percentUsed < 70 ? 'green' : percentUsed < 100 ? 'amber' : 'red'
         return { todaySpent, dailyBudget, percentUsed, status }
       },
 
       // ── Phase 1+2: Recurring Templates ──
-      addRecurringTemplate: (t) =>
-        set((s) => ({
-          recurringTemplates: [...s.recurringTemplates, { ...t, id: generateId() }],
-        })),
+      addRecurringTemplate: t => commit(s => {
+        const walletId = t.walletId ?? defaultWalletId(s)
+        if (!(cents(t.amount) > 0) || managedPosting(t) || !validDate(t.nextDate) || !s.wallets.some(w => w.id === walletId)) return 'Choose a wallet, valid date and positive recurring amount.'
+        return { recurringTemplates: [...s.recurringTemplates, { ...t, walletId, id: generateId() }] }
+      }),
 
       updateRecurringTemplate: (id, updates) =>
         set((s) => ({
@@ -899,13 +695,15 @@ export const useMoneyStore = create<MoneyState>()(
         const s = get()
         const today = todayISO()
         const newTransactions: Transaction[] = []
+        let wallets = s.wallets
+        let failure: MoneyResult = null
         const updatedTemplates = s.recurringTemplates.map((rt) => {
           if (rt.status !== 'active' || rt.nextDate > today) return rt
           const txn: Transaction = {
             id: generateId(),
             type: rt.type,
             amount: rt.amount,
-            category: rt.category as any,
+            category: rt.category,
             note: rt.note || `Recurring: ${rt.type}`,
             date: today,
             createdAt: new Date().toISOString(),
@@ -913,37 +711,29 @@ export const useMoneyStore = create<MoneyState>()(
             recurringInterval: rt.interval,
             tags: rt.tags,
             status: 'completed',
-            walletId: rt.walletId,
+            walletId: rt.walletId ?? (s.wallets.length === 1 ? s.wallets[0].id : undefined),
           }
+          const posted = !validDate(rt.nextDate) || managedPosting(rt) || !['daily', 'weekly', 'monthly', 'yearly'].includes(rt.interval)
+            ? 'Invalid schedule or linked posting.' : postWalletChanges(wallets, [txn])
+          if (typeof posted === 'string') {
+            failure = `Recurring item not posted: ${rt.note || rt.category}. ${posted}`
+            return rt
+          }
+          wallets = posted
           newTransactions.push(txn)
-          let nextDate = new Date(today)
-          switch (rt.interval) {
-            case 'daily': nextDate.setDate(nextDate.getDate() + 1); break
-            case 'weekly': nextDate.setDate(nextDate.getDate() + 7); break
-            case 'monthly': nextDate.setMonth(nextDate.getMonth() + 1); break
-            case 'yearly': nextDate.setFullYear(nextDate.getFullYear() + 1); break
-          }
-          return { ...rt, nextDate: toLocalDateISO(nextDate) }
+          const nextDate = addInterval(parseLocalDate(today), rt.interval)
+          return { ...rt, walletId: txn.walletId, nextDate: toLocalDateISO(nextDate) }
         })
 
         if (newTransactions.length > 0) {
-          set((state) => ({
+          const reason = commit((state) => ({
             transactions: [...newTransactions, ...state.transactions],
             recurringTemplates: updatedTemplates,
-            wallets: (() => {
-              let updatedWallets = [...state.wallets]
-              newTransactions.forEach((txn) => {
-                const walletId = txn.walletId || state.selectedWalletId || 'default'
-                updatedWallets = updatedWallets.map((w) =>
-                  w.id === walletId
-                    ? { ...w, balance: w.balance + (txn.type === 'income' ? txn.amount : -txn.amount) }
-                    : w
-                )
-              })
-              return updatedWallets
-            })(),
+            wallets,
           }))
+          if (reason) return reason
         }
+        return failure
       },
 
       // ──────────────────────────────────────────
@@ -966,47 +756,14 @@ export const useMoneyStore = create<MoneyState>()(
         })),
 
       /**
-       * R8: Net Worth calculation prevents double-counting.
-       *
-       * Problem: Savings goals may hold money that is ALSO in a wallet.
-       * Solution: If a savings goal has a walletId, the goal currentAmount
-       * represents money already counted in that wallet's balance.
-       * We only count savings goals WITHOUT a walletId as additional assets.
-       *
-       * We also exclude 'transfer' and 'adjustment' categories from
-       * the net worth calculation since they are internal movements.
+       * Snapshot the same assets and liabilities as the current balance sheet.
        */
       calculateNetWorth: () => {
         const s = get()
 
-        // Total wallet balance (real money)
-        const totalWalletBalance = s.wallets.reduce((sum, w) => sum + w.balance, 0)
-
-        // Assets (property, vehicle, investments etc.)
-        const totalAssetValue = s.assets.reduce((sum, a) => sum + a.value, 0)
-
-        // Savings goals: only count those NOT linked to a wallet (to avoid double-count)
-        const goalAssets = s.savingsGoals
-          .filter((g) => !g.walletId) // Only if no wallet link
-          .reduce((sum, g) => sum + g.currentAmount, 0)
-
-        // Goals WITH walletId: the money is already in the wallet balance
-        // so we don't add it again here.
-
-        const totalAssets = totalWalletBalance + totalAssetValue + goalAssets
-
-        // Liabilities: loans taken (money we owe others)
-        const totalLiabilities = s.loans
-          .filter((l) => l.direction === 'taken' && !l.settled)
-          .reduce((sum, l) => sum + l.currentBalance, 0)
-
-        const netWorth = totalAssets - totalLiabilities
-
         const snapshot: NetWorthSnapshot = {
           date: todayISO(),
-          totalAssets,
-          totalLiabilities,
-          netWorth,
+          ...selectNetWorth(s.wallets, s.savingsGoals, s.loans, s.assets),
         }
 
         set((state) => ({
@@ -1018,28 +775,18 @@ export const useMoneyStore = create<MoneyState>()(
 
       // ── Undo ──
       undo: () =>
-        set((s) => {
+        commit((s) => {
           const [action, ...rest] = s.undoStack
-          if (!action) return { canUndo: false }
-          let newState: Partial<MoneyState> = {}
-          if (action.type === 'deleteTxn') {
-            newState = { transactions: [action.transaction, ...s.transactions] }
-          } else if (action.type === 'deleteLoan') {
-            newState = {
-              loans: [...s.loans, action.loan],
-              transactions: [...action.transactions, ...s.transactions],
-              wallets: action.wallets.map(w => ({ ...w })),
-            }
-          } else if (action.type === 'updateLoan') {
-            newState = {
-              loans: s.loans.map((l) =>
-                l.id === action.id ? { ...l, ...action.previous } : l
-              ),
-            }
-          } else if (action.type === 'bulkDeleteTxn') {
-            newState = { transactions: [...s.transactions, ...action.transactions] }
-          }
-          return { ...newState, undoStack: rest, canUndo: rest.length > 0 }
+          if (!action) return 'Nothing to undo.'
+          const ids = new Set(s.transactions.map(t => t.id))
+          if (action.rows.some(r => ids.has(r.txn.id)) || (action.loan && s.loans.some(l => l.id === action.loan!.id))) return 'A record already exists. Undo would duplicate it.'
+          const wallets = postWalletChanges(s.wallets, action.rows.map(r => r.txn), [], action.floors)
+          if (typeof wallets === 'string') return wallets
+          const transactions = [...s.transactions]
+          for (const row of [...action.rows].reverse()) transactions.splice(Math.max(0, transactions.length - row.fromEnd), 0, row.txn)
+          const loans = [...s.loans]
+          if (action.loan) loans.splice(action.loanIndex ?? loans.length, 0, action.loan)
+          return { wallets, transactions, ...(action.loan ? { loans } : {}), undoStack: rest, canUndo: rest.length > 0 }
         }),
 
       // ── UI Setters ──
@@ -1050,7 +797,8 @@ export const useMoneyStore = create<MoneyState>()(
       setSortMode: (mode) => set({ sortMode: mode }),
       setFilterCategory: (cat) => set({ filterCategory: cat }),
       setFilterType: (type) => set({ filterType: type }),
-    }),
+      }
+    },
     {
       name: 'selfsync-money-v2',
       partialize: (state) => ({

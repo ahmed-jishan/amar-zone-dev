@@ -23,7 +23,7 @@ if (!fs.existsSync(pluginPath)) {
   process.exit(0)
 }
 
-let source = fs.readFileSync(pluginPath, 'utf8')
+let source = fs.readFileSync(pluginPath, 'utf8').replace(/\r\n/g, '\n')
 let changed = false
 
 function replaceOnce(search, replacement) {
@@ -96,7 +96,20 @@ if (!source.includes('private String buildAccountManagerScope')) {
   )
 }
 
-if (changed) {
+// This plugin has one mutable sign-in client. Never let an old generated config
+// broaden its native grant, or supply a client ID from stale Android resources.
+const nativeScopes = '    scopeArray = new String[] { "profile", "email", "https://www.googleapis.com/auth/drive.appdata" };'
+if (!source.includes(nativeScopes)) {
+  replaceOnce('    GoogleSignInOptions.Builder googleSignInBuilder =', nativeScopes + '\n    GoogleSignInOptions.Builder googleSignInBuilder =')
+}
+replaceOnce('this.getContext().getString(R.string.server_client_id)))', '""))')
+if (!source.includes(nativeScopes) || !source.includes('getAuthToken(account, accountManagerScope,') || source.includes('getString(R.string.server_client_id)')) {
+  throw new Error('[patch-google-auth-drive-scope] Unknown native GoogleAuth implementation; cannot guarantee isolated Drive sign-in.')
+}
+
+if (process.argv.includes('--dry-run')) {
+  console.log('[patch-google-auth-drive-scope] Verified Drive-only native patch in memory; no files written.')
+} else if (changed) {
   fs.writeFileSync(pluginPath, source)
   console.log('[patch-google-auth-drive-scope] Patched native Google Auth Drive scope/sign-in config.')
 } else {

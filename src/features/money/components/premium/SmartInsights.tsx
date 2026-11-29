@@ -5,6 +5,7 @@ import { Lightbulb, X, ChevronRight } from 'lucide-react'
 import type { Transaction, FinancialInsight } from '@/lib/types'
 import { CATEGORY_META } from '../../constants'
 import { formatCurrency } from '../../utils'
+import { selectCategoryBreakdown, selectMonthSummary } from '../../selectors'
 import type { MoneyTabKey } from './types'
 
 interface SmartInsightsProps {
@@ -38,23 +39,13 @@ export default function SmartInsights({
 
   const tips: SpendingTip[] = useMemo(() => {
     const result: SpendingTip[] = []
-    const monthTxns = transactions.filter(t => t.date.startsWith(month) && t.status === 'completed')
 
     // Compare vs last month
-    const prevMonth = new Date(month + '-01')
+    const prevMonth = new Date(month + '-01T12:00:00')
     prevMonth.setMonth(prevMonth.getMonth() - 1)
     const prevMonthStr = `${prevMonth.getFullYear()}-${String(prevMonth.getMonth() + 1).padStart(2, '0')}`
-    const prevTxns = transactions.filter(t => t.date.startsWith(prevMonthStr) && t.status === 'completed')
-
-    const categorySpend: Record<string, number> = {}
-    monthTxns.filter(t => t.type === 'expense').forEach(t => {
-      categorySpend[t.category] = (categorySpend[t.category] || 0) + t.amount
-    })
-
-    const prevCategorySpend: Record<string, number> = {}
-    prevTxns.filter(t => t.type === 'expense').forEach(t => {
-      prevCategorySpend[t.category] = (prevCategorySpend[t.category] || 0) + t.amount
-    })
+    const categorySpend = selectCategoryBreakdown(transactions, month)
+    const prevCategorySpend = selectCategoryBreakdown(transactions, prevMonthStr)
 
     // Category spike alerts
     Object.entries(categorySpend).forEach(([cat, amount]) => {
@@ -74,8 +65,7 @@ export default function SmartInsights({
     })
 
     // Savings rate
-    const income = monthTxns.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0)
-    const expense = monthTxns.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
+    const { income, expense } = selectMonthSummary(transactions, month)
     if (income > 0) {
       const rate = ((income - expense) / income) * 100
       if (rate < 10 && rate >= 0) {

@@ -2,7 +2,20 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Only the Bengali subset is packaged; Latin uses the device's UI font. */
+@font-face {
+  font-family: 'Noto Sans Bengali Variable';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../../node_modules/@fontsource-variable/noto-sans-bengali/files/noto-sans-bengali-bengali-wght-normal.woff2') format('woff2');
+  unicode-range: U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1;
+}
+
 :root {
+  color-scheme: light;
+  /* Existing feature styles reference this property from the old font loader. */
+  --font-ubuntu: 'Noto Sans Bengali Variable', system-ui;
   --bg: 255 255 255;
   --fg: 15 15 19;
   --card: 248 248 252;
@@ -12,6 +25,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --bg: 15 15 19;
   --fg: 240 240 248;
   --card: 26 26 36;
@@ -25,6 +39,7 @@
 }
 
 body {
+  font-family: 'Noto Sans Bengali Variable', system-ui, -apple-system, 'Nirmala UI', sans-serif;
   background-color: rgb(var(--bg));
   color: rgb(var(--fg));
   -webkit-tap-highlight-color: transparent;
@@ -251,4 +266,18 @@ button, a, [role="button"], input, select, textarea {
 main, [style*="overflow-y: auto"], .overflow-y-auto, .overflow-auto {
   -webkit-overflow-scrolling: touch;
   /* Note: don't use transform here - it breaks position: fixed for descendants */
+}
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid rgb(var(--brand));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

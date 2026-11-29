@@ -10,10 +10,13 @@ export default function RecurringManager({ currencySymbol }: { currencySymbol: s
   const recurringTemplates = useMoneyStore((s) => s.recurringTemplates)
   const addRecurringTemplate = useMoneyStore((s) => s.addRecurringTemplate)
   const updateRecurringTemplate = useMoneyStore((s) => s.updateRecurringTemplate)
+  const wallets = useMoneyStore((s) => s.wallets)
+  const postDue = useMoneyStore((s) => s.processRecurringTemplates)
   const deleteRecurringTemplate = useMoneyStore((s) => s.deleteRecurringTemplate)
   const pauseRecurringTemplate = useMoneyStore((s) => s.pauseRecurringTemplate)
   const resumeRecurringTemplate = useMoneyStore((s) => s.resumeRecurringTemplate)
   const [showForm, setShowForm] = useState(false)
+  const [error, setError] = useState('')
 
   const [formType, setFormType] = useState<TransactionType>('expense')
   const [formAmount, setFormAmount] = useState(0)
@@ -25,8 +28,7 @@ export default function RecurringManager({ currencySymbol }: { currencySymbol: s
   const pausedTemplates = useMemo(() => recurringTemplates.filter((rt) => rt.status === 'paused'), [recurringTemplates])
 
   function handleSubmit() {
-    if (formAmount <= 0) return
-    addRecurringTemplate({
+    const reason = addRecurringTemplate({
       type: formType,
       amount: formAmount,
       category: formCategory as any,
@@ -35,6 +37,8 @@ export default function RecurringManager({ currencySymbol }: { currencySymbol: s
       nextDate: todayISO(),
       status: 'active',
     })
+    if (reason) return setError(reason)
+    setError('')
     setShowForm(false)
     setFormAmount(0)
     setFormNote('')
@@ -73,13 +77,17 @@ export default function RecurringManager({ currencySymbol }: { currencySymbol: s
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-[13px] font-semibold truncate" style={{ color: 'var(--mon-text-1)' }}>{rt.note || rt.category}</p>
-                  <p className="text-[11px]" style={{ color: 'var(--mon-text-3)' }}>
-                    {rt.interval} · Next: {rt.nextDate}
-                  </p>
+                  <p className="text-[11px]" style={{ color: 'var(--mon-text-3)' }}>{rt.interval} · Next: {rt.nextDate}</p>
+                  {!wallets.some(w => w.id === rt.walletId) && <label className="text-xs">Wallet required
+                    <select className="block max-w-full bg-[var(--mon-surface-2)]" value="" onChange={e => updateRecurringTemplate(rt.id, { walletId: e.target.value })}>
+                      <option value="" disabled>Select wallet</option>
+                      {wallets.map(w => <option key={w.id} value={w.id}>{w.name} ({w.currency})</option>)}
+                    </select>
+                  </label>}
                 </div>
                 <div className="text-right">
                   <p className="text-[14px] font-bold" style={{ color: rt.type === 'income' ? 'var(--mon-income)' : 'var(--mon-expense)' }}>
-                    {rt.type === 'income' ? '+' : '-'}{formatCurrency(rt.amount, currencySymbol)}
+                    {rt.type === 'income' ? '+' : '-'}{formatCurrency(rt.amount, `${wallets.find(w => w.id === rt.walletId)?.currency ?? ''} `)}
                   </p>
                 </div>
                 <button
@@ -101,6 +109,9 @@ export default function RecurringManager({ currencySymbol }: { currencySymbol: s
           </div>
         </div>
       )}
+
+      {activeTemplates.some(rt => rt.nextDate <= todayISO()) && <button type="button" className="mon-btn mon-btn-ghost" onClick={() => setError(postDue() || '')}>Post due items</button>}
+      {error && <p role="alert" className="text-sm text-[var(--mon-expense)]">{error}</p>}
 
       {pausedTemplates.length > 0 && (
         <div>
@@ -137,13 +148,13 @@ export default function RecurringManager({ currencySymbol }: { currencySymbol: s
         <div className="mon-card p-4 space-y-3 animate-[mon-slide-down_300ms_ease-out]">
           <div className="flex gap-2">
             <button
-              onClick={() => setFormType('expense')}
+              onClick={() => { setFormType('expense'); setFormCategory('food') }}
               className={`flex-1 py-2 rounded-[var(--mon-radius-md)] text-[12px] font-bold transition ${formType === 'expense' ? 'bg-[var(--mon-expense-bg)] text-[var(--mon-expense)]' : 'bg-[var(--mon-surface-2)] text-[var(--mon-text-3)]'}`}
             >
               Expense
             </button>
             <button
-              onClick={() => setFormType('income')}
+              onClick={() => { setFormType('income'); setFormCategory('salary') }}
               className={`flex-1 py-2 rounded-[var(--mon-radius-md)] text-[12px] font-bold transition ${formType === 'income' ? 'bg-[var(--mon-income-bg)] text-[var(--mon-income)]' : 'bg-[var(--mon-surface-2)] text-[var(--mon-text-3)]'}`}
             >
               Income
@@ -152,7 +163,7 @@ export default function RecurringManager({ currencySymbol }: { currencySymbol: s
 
           <input
             type="number"
-            placeholder="Amount"
+            placeholder={`Amount (${currencySymbol})`}
             value={formAmount || ''}
             onChange={(e) => setFormAmount(Math.max(0, Number(e.target.value)))}
             className="w-full p-2.5 rounded-[var(--mon-radius-md)] text-[14px] font-semibold"

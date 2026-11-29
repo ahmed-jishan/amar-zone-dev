@@ -1,113 +1,112 @@
-import { buildBackupPayload, replaceBackupPayload, type BackupPayload } from '@/lib/utils/encryptedBackup'
-import { encryptData, decryptData } from './crypto'
-import { gdriveAuth, type GDriveBackupFile } from './gdrive-auth'
+import { buildBackupEnvelope, parsePortableBackup } from '@/lib/backup'
+import { decryptData, encryptData } from './crypto'
+import type { GDriveAuth, GDriveBackupFile } from './gdrive-auth'
+import { reviewRestore } from './restore-review'
 
-export type SyncResult = {
-  file: GDriveBackupFile
-  createdAt: string
+const CLOUD_SCHEMA = 'amar-zone.cloud-backup'
+type DriveFiles = Pick<GDriveAuth, 'uploadToAppDataFolder' | 'downloadFile' | 'listBackups' | 'deleteFile'>
+
+function cloudEnvelope(input: unknown) {
+  const value = input as { schema?: unknown; version?: unknown; encrypted?: unknown } | null
+  if (value?.schema !== CLOUD_SCHEMA || (value.version !== 1 && value.version !== 2) || typeof value.encrypted !== 'string' || !value.encrypted) {
+    throw new Error('Not a supported encrypted Drive backup.')
+  }
+  return value.encrypted
 }
 
-type CloudBackupEnvelope = {
-  schema: 'amar-zone.cloud-backup'
-  version: 1
-  encrypted: string
-}
-
-function buildBackupFileName(payload: BackupPayload): string {
-  const now = new Date()
-  const dateStr = `${now.getMonth() + 1}-${now.getDate()}-${now.getFullYear()}`
-  const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
-  const parts: string[] = []
-  if (payload.data.tasks?.state?.tasks?.length) parts.push(`task-${payload.data.tasks.state.tasks.length}`)
-  if (payload.data.money?.state?.transactions?.length) parts.push(`money-${payload.data.money.state.transactions.length}`)
-  if (payload.data.money?.state?.loans?.length) parts.push(`loan-${payload.data.money.state.loans.length}`)
-  if (payload.data.money?.state?.budgets?.length) parts.push(`budget-${payload.data.money.state.budgets.length}`)
-  if (payload.data.money?.state?.savingsGoals?.length) parts.push(`goal-${payload.data.money.state.savingsGoals.length}`)
-  if (payload.data.money?.state?.subscriptions?.length) parts.push(`sub-${payload.data.money.state.subscriptions.length}`)
-  if (payload.data.namaz?.state?.records?.length) parts.push(`namaz-${payload.data.namaz.state.records.length}`)
-  const countStr = parts.join('-')
-  return `selfsync-backup-${dateStr}-${timeStr}${countStr ? `-${countStr}` : ''}.json`
+export async function openCloudBackup(input: unknown, password: string) {
+  const encrypted = cloudEnvelope(input)
+  let decrypted: unknown
+  try {
+    decrypted = await decryptData(encrypted, password)
+  } catch {
+    throw new Error('Cannot unlock this backup. Check the password and the file.')
+  }
+  return parsePortableBackup(decrypted)
 }
 
 export class SyncManager {
-  async createBackup(password: string): Promise<SyncResult> {
-    this.assertOnline()
-    const payload = buildBackupPayload()
-    const backupName = buildBackupFileName(payload)
-    const encrypted = await encryptData(payload, password)
-    const envelope: CloudBackupEnvelope = { schema: 'amar-zone.cloud-backup', version: 1, encrypted }
-    const content = JSON.stringify(envelope)
-    const file = await this.withRetry(() => gdriveAuth.upsertBackupFile(content, backupName))
-    return { file, createdAt: payload.createdAt }
-  }
+  constructor(private readonly client?: DriveFiles) {}
 
-  async restoreBackup(password: string): Promise<string[]> {
-    this.assertOnline()
-    const raw = await this.withRetry(() => gdriveAuth.downloadBackup())
-    const envelope = this.parseEnvelope(raw)
-    if (envelope.schema !== 'amar-zone.cloud-backup' || envelope.version !== 1) {
-      throw new Error('This is not a valid SelfSync cloud backup')
+  // Reading a downloaded file offline does not initialize the OAuth client.
+  private async files() { return this.client ?? (await import('./gdrive-auth')).gdriveAuth }
+
+  async createBackup(password: string, signal?: AbortSignal, checkAccount?: () => void) {
+    if (password.trim().length < 8) throw new Error('Use a backup password of at least 8 characters.')
+    const snapshot = await buildBackupEnvelope()
+    const encrypted = await encryptData(snapshot, password)
+    const raw = JSON.stringify({ schema: CLOUD_SCHEMA, version: 2, encrypted })
+    signal?.throwIfAborted()
+    // A POST is not idempotent. Never retry it automatically or replace an older file.
+    const drive = await this.files()
+    signal?.throwIfAborted()
+    checkAccount?.()
+    const file = await drive.uploadToAppDataFolder(`selfsync-backup-${snapshot.createdAt.replace(/:/g, '-')}.json`, raw)
+    try {
+      if (!file.id) throw new Error('Missing file ID')
+      const downloaded = await drive.downloadFile(file.id)
+      if (downloaded !== raw) throw new Error('Readback did not match')
+      await openCloudBackup(JSON.parse(downloaded), password)
+    } catch {
+      throw new Error('The upload could not be verified. Earlier backups were not replaced. Check Backup History before retrying.')
     }
-    const payload = await decryptData<BackupPayload>(envelope.encrypted, password)
-    this.validatePayload(payload)
-    return replaceBackupPayload(payload)
+    signal?.throwIfAborted()
+    return { file, verifiedAt: new Date().toISOString() }
   }
 
-  async autoSync(password?: string): Promise<SyncResult | null> {
-    if (!password || !gdriveAuth.isConnected() || !navigator.onLine) return null
-    return this.createBackup(password)
-  }
+  async listBackups() { return (await this.files()).listBackups() }
 
-  async listBackups(): Promise<GDriveBackupFile[]> {
-    this.assertOnline()
-    return this.withRetry(() => gdriveAuth.listBackups())
-  }
-
-  async deleteBackup(fileId: string): Promise<void> {
-    this.assertOnline()
-    await this.withRetry(() => gdriveAuth.deleteFile(fileId))
-  }
-
-  async downloadRawBackup(fileId?: string): Promise<string> {
-    this.assertOnline()
-    const raw = await this.withRetry(() => fileId ? gdriveAuth.downloadFile(fileId) : gdriveAuth.downloadBackup())
-    this.parseEnvelope(raw)
+  async downloadRawBackup(fileId: string) {
+    if (!fileId) throw new Error('Select a backup first.')
+    const raw = await (await this.files()).downloadFile(fileId)
+    try { cloudEnvelope(JSON.parse(raw)) } catch { throw new Error('Not a supported encrypted Drive backup.') }
     return raw
   }
 
-  private validatePayload(payload: BackupPayload): void {
-    if (payload.version !== 1 || !payload.createdAt || typeof payload.data !== 'object') {
-      throw new Error('Backup schema validation failed')
-    }
+  async previewBackup(fileId: string, password: string, signal?: AbortSignal) {
+    const raw = await this.downloadRawBackup(fileId)
+    const snapshot = await openCloudBackup(JSON.parse(raw), password)
+    return reviewRestore(snapshot, signal, { checkSource: async () => {
+      if (await this.downloadRawBackup(fileId) !== raw) throw new Error('This Drive file changed. Open a new preview.')
+    } })
   }
 
-  private parseEnvelope(raw: string): CloudBackupEnvelope {
-    try {
-      return JSON.parse(raw) as CloudBackupEnvelope
-    } catch {
-      throw new Error('Backup file is corrupted or unreadable')
+  reviewDeletion(file: GDriveBackupFile, signal?: AbortSignal) {
+    const { id, name, modifiedTime, size } = file
+    let used = false
+    let canceled = false
+    return {
+      cancel() { canceled = true },
+      confirm: async () => {
+        if (!id || used || canceled || signal?.aborted) throw new Error('This deletion request is no longer active.')
+        used = true
+        const drive = await this.files()
+        const current = (await drive.listBackups()).find(item => item.id === id)
+        if (!current || current.name !== name || current.modifiedTime !== modifiedTime || current.size !== size) {
+          throw new Error('The file changed or is no longer available. Refresh Backup History.')
+        }
+        if (canceled || signal?.aborted) throw new Error('Deletion canceled.')
+        await drive.deleteFile(id)
+      },
     }
-  }
-
-  private assertOnline(): void {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      throw new Error('You are offline. Connect to the internet and try again.')
-    }
-  }
-
-  private async withRetry<T>(operation: () => Promise<T>, attempts = 3): Promise<T> {
-    let lastError: unknown
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      try {
-        return await operation()
-      } catch (error) {
-        lastError = error
-        if (attempt === attempts - 1) break
-        await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)))
-      }
-    }
-    throw lastError instanceof Error ? lastError : new Error('Sync failed')
   }
 }
 
 export const syncManager = new SyncManager()
+
+export async function backUpCurrentAccount(password: string, signal: AbortSignal, manager = syncManager) {
+  const { useSettingsStore } = await import('@/features/settings/store/settingsStore')
+  const account = useSettingsStore.getState().gdriveEmail
+  if (!account || !useSettingsStore.getState().gdriveConnected) throw new Error('Connect Google Drive before backing up.')
+  const checkAccount = () => {
+    const current = useSettingsStore.getState()
+    if (current.gdriveEmail !== account || !current.gdriveConnected) throw new Error('The Drive account changed. Check Backup History.')
+  }
+  const result = await manager.createBackup(password, signal, checkAccount)
+  signal.throwIfAborted()
+  checkAccount()
+  try { useSettingsStore.getState().update({ lastVerifiedBackupAt: result.verifiedAt }) } catch {
+    throw new Error('The Drive copy was verified, but its verification time could not be saved on this device.')
+  }
+  return result
+}

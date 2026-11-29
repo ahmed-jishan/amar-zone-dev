@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, CATEGORY_META } from '../constants'
 import { todayISO } from '../utils'
+import { parseMoneyInput } from '../ledger'
 import type { ExpenseCategory, IncomeCategory, Transaction, TransactionType, Wallet } from '@/lib/types'
 
 type TransactionCategory = ExpenseCategory | IncomeCategory
@@ -14,24 +15,27 @@ export default function AddTransactionModal({ onClose, onAdd, translations: t, c
   const initialTransaction = transaction as Transaction | undefined
   const [type, setType] = useState<TransactionType>(initialTransaction?.type || initialType || 'expense')
   const [amount, setAmount] = useState(initialTransaction?.amount ? String(initialTransaction.amount) : '')
-  const [category, setCategory] = useState<TransactionCategory>(initialTransaction?.category || 'food')
+  const [category, setCategory] = useState<TransactionCategory>(initialTransaction?.category || (type === 'income' ? 'salary' : 'food'))
   const [note, setNote] = useState(initialTransaction?.note || '')
   const [date, setDate] = useState(initialTransaction?.date || todayISO())
   const [walletId, setWalletId] = useState(initialTransaction?.walletId || selectedWalletId || wallets[0]?.id || 'default')
+  const [error, setError] = useState('')
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!amount || parseFloat(amount) <= 0) return
-    onAdd({
+    const value = parseMoneyInput(amount)
+    if (!(value > 0)) return setError('Enter a positive amount with at most two decimal places.')
+    const reason = onAdd({
       type,
-      amount: parseFloat(amount),
-      category: category as any,
+      amount: value,
+      category,
       note: note || undefined,
       date,
       isRecurring: false,
       walletId,
     })
-    onClose()
+    if (reason) setError(reason)
+    else onClose()
   }
 
   const cats = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES
@@ -57,12 +61,12 @@ export default function AddTransactionModal({ onClose, onAdd, translations: t, c
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center animate-[mon-fade-in_150ms_ease-out]" onClick={onClose}>
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
-      <div className="relative w-full max-w-[420px] mx-4 rounded-[var(--mon-radius-2xl)] overflow-hidden animate-[mon-scale-in_200ms_ease-out] mon-glass shadow-[var(--mon-shadow-lg)]"
+      <div role="dialog" aria-modal="true" aria-label={editing ? 'Edit transaction' : t.addTransaction} className="relative w-full max-w-[420px] max-h-[90dvh] mx-4 rounded-[var(--mon-radius-2xl)] overflow-y-auto animate-[mon-scale-in_200ms_ease-out] mon-glass shadow-[var(--mon-shadow-lg)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: '1px solid var(--mon-border)' }}>
           <h3 className="text-[16px] font-bold" style={{ color: 'var(--mon-text-1)' }}>{editing ? 'Edit Transaction' : t.addTransaction}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-[var(--mon-text-3)] hover:text-[var(--mon-text-1)] hover:bg-[var(--mon-surface-hover)] transition-all">
+          <button onClick={onClose} data-back-dismiss aria-label="Close" className="p-1.5 rounded-lg text-[var(--mon-text-3)] hover:text-[var(--mon-text-1)] hover:bg-[var(--mon-surface-hover)] transition-all">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -106,8 +110,8 @@ export default function AddTransactionModal({ onClose, onAdd, translations: t, c
           <div>
             <label className="text-[11px] font-semibold uppercase tracking-wide block mb-1.5" style={{ color: 'var(--mon-text-3)' }}>{t.amount}</label>
             <div className="flex items-center gap-2 px-3 py-2.5 rounded-[var(--mon-radius-lg)]" style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)' }}>
-              <span className="text-[18px] font-light" style={{ color: 'var(--mon-text-3)' }}>{currencySymbol}</span>
-              <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" autoFocus
+              <span className="text-[18px] font-light" style={{ color: 'var(--mon-text-3)' }}>{wallets.find((w: Wallet) => w.id === walletId)?.currency || currencySymbol}</span>
+              <input type="text" inputMode="decimal" aria-label={t.amount} value={amount} onChange={(e) => { setAmount(e.target.value); setError('') }} placeholder="0.00" autoFocus
                 className="flex-1 bg-transparent text-[20px] font-bold outline-none" style={{ color: 'var(--mon-text-1)' }}
               />
             </div>
@@ -166,6 +170,7 @@ export default function AddTransactionModal({ onClose, onAdd, translations: t, c
             </div>
           )}
 
+          {error && <p role="alert" className="text-sm text-[var(--mon-expense)]">{error}</p>}
           <button type="submit" disabled={!amount}
             className="w-full py-3 rounded-[var(--mon-radius-xl)] text-[15px] font-bold text-white transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
             style={{ background: 'linear-gradient(135deg, var(--mon-gold), var(--mon-gold-2))', boxShadow: '0 4px 20px var(--mon-gold-glow)' }}

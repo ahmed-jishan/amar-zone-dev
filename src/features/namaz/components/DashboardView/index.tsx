@@ -2,32 +2,38 @@
 'use client';
 
 import { useMemo } from 'react';
-import { BellRing, BookOpen, Clock3 } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { BookOpen } from 'lucide-react';
 import CurrentPrayerCard from './CurrentPrayerCard';
 import PrayerTimeCard from './PrayerTimeCardList';
 import AzanJamatConfigPanel from './AzanJamatConfigPanel';
 import DailyStreakWidget from './StreakWidget';
 import QuickActions from './QuickActions';
 import ModeBanner from '../../modes/components/ModeBanner';
-import IftarCountdown from '../../modes/components/IftarCountdown';
-import FastingTracker from '../../modes/components/FastingTracker';
-import TaraweehTracker from '../../modes/components/TaraweehTracker';
-import RamadanCountdown from '../../modes/components/RamadanCountdown';
-import { motion } from 'framer-motion';
-import { useLogsStore, TRACKED_PRAYERS } from '../../store/logsStore';
+import { useLogsStore, getCompletedPrayerCount, getPrayerStatusFromLog } from '../../store/logsStore';
 import { usePrefsStore } from '../../store/prefsStore';
 import { calculateStreak } from '../../utils/streakCalculator';
-import { formatLocalDateKey } from '../../utils/dateHelpers';
+import { parseLocalDateKey } from '../../utils/dateHelpers';
 import { computePrayerTimeConfig } from '../../utils/azanJamatConfig';
-import type { useAzanScheduler } from '../../hooks/useAzanScheduler';
-import type { PrayerTimesResponse } from '../../types/prayer.types';
+import PrayerReminderStatus from '../PrayerReminderStatus';
+import type { LegacyPrayerName, PrayerTimesResponse } from '../../types/prayer.types';
+import { PRAYER_NAMES, PRAYER_NAME_LABELS } from '../../constants/prayerNames';
+import { prayerEnd } from '../../utils/prayerSchedule';
 import '@/features/namaz/modes/modes-premium.css';
+
+const IftarCountdown = dynamic(() => import('../../modes/components/IftarCountdown'));
+const FastingTracker = dynamic(() => import('../../modes/components/FastingTracker'));
+const TaraweehTracker = dynamic(() => import('../../modes/components/TaraweehTracker'));
+const RamadanCountdown = dynamic(() => import('../../modes/components/RamadanCountdown'));
 
 // Prayer status type
 export type PrayerStatus = 'pending' | 'onTime' | 'late' | 'missed' | 'jamaat';
 
 interface DashboardViewProps {
-  azan?: ReturnType<typeof useAzanScheduler>;
+  date: string;
+  days: PrayerTimesResponse[];
+  error: string | null;
+  onConfigure: () => void;
   prayerTimesResponse?: PrayerTimesResponse | null;
   locationLabel?: string;
   locationStatus?: string;
@@ -64,57 +70,25 @@ const COPY = {
   },
 };
 
-export default function DashboardView({ azan, prayerTimesResponse, locationLabel, locationStatus, onOpenQuran, language }: DashboardViewProps) {
+export default function DashboardView({ date: today, days, error, onConfigure, prayerTimesResponse, locationLabel, locationStatus, onOpenQuran, language }: DashboardViewProps) {
   const t = COPY[language];
   const logs = useLogsStore((state) => state.logs);
   const updatePrayer = useLogsStore((state) => state.updatePrayer);
   const prayerTimePreferences = usePrefsStore((state) => state.prayerTimePreferences);
   const ramadanMode = usePrefsStore((state) => state.ramadanMode);
-  const today = formatLocalDateKey(new Date());
 
-  const prayerData = useMemo(() => prayerTimesResponse ? ({
-    Fajr: {
-      prayerStart: prayerTimesResponse.rawTimings.Fajr,
-      adhan: computePrayerTimeConfig(prayerTimesResponse.rawTimings.Fajr, prayerTimePreferences.fajr).azanTime,
-      jamaat: computePrayerTimeConfig(prayerTimesResponse.rawTimings.Fajr, prayerTimePreferences.fajr).jamatTime,
-      endTime: prayerTimesResponse.rawTimings.Sunrise ?? prayerTimesResponse.rawTimings.Dhuhr,
-      status: logs[today]?.Fajr?.status || 'pending' as PrayerStatus,
-    },
-    Dhuhr: {
-      prayerStart: prayerTimesResponse.rawTimings.Dhuhr,
-      adhan: computePrayerTimeConfig(prayerTimesResponse.rawTimings.Dhuhr, prayerTimePreferences.dhuhr).azanTime,
-      jamaat: computePrayerTimeConfig(prayerTimesResponse.rawTimings.Dhuhr, prayerTimePreferences.dhuhr).jamatTime,
-      endTime: prayerTimesResponse.rawTimings.Asr,
-      status: logs[today]?.Dhuhr?.status || 'pending' as PrayerStatus,
-    },
-    Asr: {
-      prayerStart: prayerTimesResponse.rawTimings.Asr,
-      adhan: computePrayerTimeConfig(prayerTimesResponse.rawTimings.Asr, prayerTimePreferences.asr).azanTime,
-      jamaat: computePrayerTimeConfig(prayerTimesResponse.rawTimings.Asr, prayerTimePreferences.asr).jamatTime,
-      endTime: prayerTimesResponse.rawTimings.Maghrib,
-      status: logs[today]?.Asr?.status || 'pending' as PrayerStatus,
-    },
-    Maghrib: {
-      prayerStart: prayerTimesResponse.rawTimings.Maghrib,
-      adhan: computePrayerTimeConfig(prayerTimesResponse.rawTimings.Maghrib, prayerTimePreferences.maghrib).azanTime,
-      jamaat: computePrayerTimeConfig(prayerTimesResponse.rawTimings.Maghrib, prayerTimePreferences.maghrib).jamatTime,
-      endTime: prayerTimesResponse.rawTimings.Isha,
-      status: logs[today]?.Maghrib?.status || 'pending' as PrayerStatus,
-    },
-    Isha: {
-      prayerStart: prayerTimesResponse.rawTimings.Isha,
-      adhan: computePrayerTimeConfig(prayerTimesResponse.rawTimings.Isha, prayerTimePreferences.isha).azanTime,
-      jamaat: computePrayerTimeConfig(prayerTimesResponse.rawTimings.Isha, prayerTimePreferences.isha).jamatTime,
-      endTime: prayerTimesResponse.rawTimings.Fajr,
-      status: logs[today]?.Isha?.status || 'pending' as PrayerStatus,
-    },
-  }) : null, [logs, prayerTimesResponse, prayerTimePreferences, today]);
+  const prayerData = useMemo(() => {
+    if (!prayerTimesResponse) return null;
+    const row = (name: typeof PRAYER_NAMES[number]) => {
+      const { azanTime, jamatTime, azanAt, jamatAt } = computePrayerTimeConfig(prayerTimesResponse, name, prayerTimePreferences[name]);
+      return { prayerStart: prayerTimesResponse.timings[name].time, adhan: azanTime, jamaat: jamatTime, azanAt, jamatAt,
+        endTime: prayerEnd(prayerTimesResponse, name)?.time ?? '--:--', status: getPrayerStatusFromLog(logs[today], name) };
+    };
+    return Object.fromEntries(PRAYER_NAMES.map(name => [PRAYER_NAME_LABELS[name].en, row(name)])) as Record<LegacyPrayerName, ReturnType<typeof row>>;
+  }, [logs, prayerTimesResponse, prayerTimePreferences, today]);
 
-  const streak = useMemo(() => calculateStreak(logs), [logs]);
-  const totalPrayedToday = TRACKED_PRAYERS.filter((prayer) => {
-    const status = logs[today]?.[prayer]?.status;
-    return status === 'onTime' || status === 'late' || status === 'jamaat';
-  }).length;
+  const streak = useMemo(() => calculateStreak(logs, parseLocalDateKey(today)), [logs, today]);
+  const totalPrayedToday = getCompletedPrayerCount(logs[today]);
 
   const handleMarkPrayer = (prayerName: string, status: PrayerStatus) => {
     updatePrayer(today, prayerName as 'Fajr' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha', status);
@@ -128,7 +102,7 @@ export default function DashboardView({ azan, prayerTimesResponse, locationLabel
   return (
     <div className="space-y-6">
       {/* Mode Intelligence Banner (Ramadan / Travel) */}
-      <ModeBanner onOpenSettings={() => {}} prayerTimes={prayerTimesResponse ?? null} />
+      <ModeBanner onOpenSettings={onConfigure} prayerTimes={prayerTimesResponse ?? null} />
 
       {/* Ramadan Announcement Card (shown only when toggle ON but NOT actual Ramadan month) */}
       {/* When OFF → normal dashboard (no countdown card, no announcement) */}
@@ -138,7 +112,7 @@ export default function DashboardView({ azan, prayerTimesResponse, locationLabel
         <RamadanCountdown 
           isRamadanActive={false}
           ramadanDay={null}
-          onOpenSettings={() => {}}
+          onOpenSettings={onConfigure}
         />
       )}
 
@@ -159,43 +133,19 @@ export default function DashboardView({ azan, prayerTimesResponse, locationLabel
         <CurrentPrayerCard
           prayerTimes={prayerData}
           prayerTimesResponse={prayerTimesResponse}
+          previous={days.find(day => day.date < today)}
           locationLabel={locationLabel}
           language={language}
-          prayerTimePreferences={prayerTimePreferences}
         />
       ) : (
         <div className="rounded-2xl p-5 text-sm font-semibold nz-card nz-text">
-          {t.syncing}
+          {locationStatus === 'loading' ? t.syncing : (language === 'bn' ? 'নির্ভরযোগ্য সময়সূচি পাওয়া যায়নি। লোকেশন, সময় অঞ্চল ও গণনা পদ্ধতি দেখুন।' : error)}
+          <button type="button" onClick={onConfigure} className="block mt-2 underline">{language === 'bn' ? 'নামাজের সেটিংস' : 'Namaz preferences'}</button>
         </div>
       )}
 
       <section className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl p-4 nz-card">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="inline-flex items-center gap-2 text-sm font-semibold nz-accent">
-                <BellRing size={16} /> {t.azan}
-              </p>
-              <h3 className="mt-2 text-lg font-bold nz-text">
-                {azan?.enabled ? t.azanOn : t.azanOff}
-              </h3>
-              <p className="mt-1 text-sm nz-muted">
-                {azan?.nextAzan ? `${t.nextAt} ${azan.nextAzan.label} • ${azan.nextAzan.displayTime}` : t.scheduleLoading}
-              </p>
-              <p className="mt-1 text-xs nz-muted">
-                {locationStatus === 'denied' ? t.locationDenied : locationLabel}
-              </p>
-            </div>
-            <span className={`rounded-full px-3 py-1 text-xs font-bold ${azan?.enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-              {azan?.enabled ? 'ON' : 'OFF'}
-            </span>
-          </div>
-          <div className="mt-4 flex items-center gap-2 rounded-xl px-3 py-2 nz-soft nz-text">
-            <Clock3 size={16} />
-            <span className="text-sm font-semibold">{t.nextIn}</span>
-            <span className="ml-auto font-mono text-lg font-bold">{azan?.remaining ?? '--:--:--'}</span>
-          </div>
-        </div>
+        <PrayerReminderStatus language={language} days={days} />
 
         <button
           type="button"
@@ -235,10 +185,7 @@ export default function DashboardView({ azan, prayerTimesResponse, locationLabel
 
       {/* Swipe hint (only on primary tab dashboard) */}
       <div className="flex justify-center">
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 2, duration: 0.8 }}
+        <div
           className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-4 py-2 text-[10px] font-semibold text-slate-400 dark:bg-slate-800 dark:text-slate-500"
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -248,7 +195,7 @@ export default function DashboardView({ azan, prayerTimesResponse, locationLabel
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
             <path d="M5 10l3-4-3-4" />
           </svg>
-        </motion.div>
+        </div>
       </div>
 
       {/* Quick Actions */}

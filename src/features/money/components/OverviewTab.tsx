@@ -13,16 +13,16 @@ export default function OverviewTab({
     <div className="space-y-5">
       {/* Weekly Chart */}
       <div className="p-4 rounded-[var(--mon-radius-xl)]" style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)' }}>
-        <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px] mb-4" style={{ color: 'var(--mon-text-3)' }}>{t.thisMonth}</h3>
+        <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px] mb-4" style={{ color: 'var(--mon-text-3)' }}>Last 7 days</h3>
         <div className="flex items-end justify-between gap-2 h-28">
           {weekData.map((d: any, i: number) => (
             <div key={d.day} className="flex-1 flex flex-col items-center gap-1.5">
-              <div className="w-full flex flex-col gap-1 relative">
+              <div className="w-full flex items-end gap-1 h-20" aria-label={`${d.day}: income ${d.income}, expense ${d.expense}`}>
                 <div className="w-full rounded-t-sm transition-all duration-700"
-                  style={{ height: `${Math.max((d.income / maxWeekVal) * 100, 4)}%`, background: 'var(--mon-income)', opacity: 0.7, minHeight: d.income > 0 ? 4 : 0, animation: `mon-chart-grow 500ms ease-out ${i * 60}ms both`, transformOrigin: 'bottom' }}
+                  style={{ height: `${(d.income / maxWeekVal) * 100}%`, background: 'var(--mon-income)', opacity: 0.7, minHeight: d.income > 0 ? 2 : 0, animation: `mon-chart-grow 500ms ease-out ${i * 60}ms both`, transformOrigin: 'bottom' }}
                 />
                 <div className="w-full rounded-t-sm transition-all duration-700"
-                  style={{ height: `${Math.max((d.expense / maxWeekVal) * 100, 4)}%`, background: 'var(--mon-expense)', opacity: 0.7, minHeight: d.expense > 0 ? 4 : 0, animation: `mon-chart-grow 500ms ease-out ${i * 60 + 30}ms both`, transformOrigin: 'bottom' }}
+                  style={{ height: `${(d.expense / maxWeekVal) * 100}%`, background: 'var(--mon-expense)', opacity: 0.7, minHeight: d.expense > 0 ? 2 : 0, animation: `mon-chart-grow 500ms ease-out ${i * 60 + 30}ms both`, transformOrigin: 'bottom' }}
                 />
               </div>
               <span className="text-[10px] font-medium" style={{ color: 'var(--mon-text-3)' }}>{d.day}</span>

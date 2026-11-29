@@ -1,4 +1,8 @@
+import type { Transaction } from '@/lib/types'
+import { selectMoneyReport } from './selectors'
+
 export const formatCurrency = (amount: number, symbol = '৳') => {
+  if (!Number.isFinite(amount)) return 'Unavailable'
   return `${symbol}${amount.toLocaleString('en-BD', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
 }
 
@@ -46,20 +50,17 @@ export const getDaysLeft = (dateStr: string) => {
   return Math.ceil((date.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
 }
 
-export const getWeekData = (transactions: any[]) => {
+export const getWeekData = (transactions: Transaction[], today = new Date()) => {
   const data: { day: string; income: number; expense: number }[] = []
-  const today = new Date()
+  const start = new Date(today)
+  start.setDate(start.getDate() - 6)
+  const { byDay } = selectMoneyReport(transactions, toLocalDateISO(start), toLocalDateISO(today))
   for (let i = 6; i >= 0; i--) {
     const d = new Date(today)
     d.setDate(d.getDate() - i)
     const iso = toLocalDateISO(d)
     const dayName = d.toLocaleDateString('en-US', { weekday: 'short' })
-    const dayTxns = transactions.filter((t) => t.date === iso)
-    data.push({
-      day: dayName,
-      income: dayTxns.filter((t) => t.type === 'income').reduce((a, t) => a + t.amount, 0),
-      expense: dayTxns.filter((t) => t.type === 'expense').reduce((a, t) => a + t.amount, 0),
-    })
+    data.push({ day: dayName, ...(byDay[iso] ?? { income: 0, expense: 0 }) })
   }
   return data
 }

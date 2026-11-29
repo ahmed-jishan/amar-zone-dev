@@ -6,9 +6,11 @@ import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import MonthCalendar from './MonthCalendar';
 import DayDetailModal from './DayDetailModal';
 import { useLogsStore } from '../../store/logsStore';
+import { parseLocalDateKey } from '../../utils/dateHelpers';
 
-export default function CalendarView() {
-  const [currentDate, setCurrentDate] = useState(new Date());
+export default function CalendarView({ today }: { today: string }) {
+  const [monthOverride, setCurrentDate] = useState<Date | null>(null);
+  const currentDate = monthOverride ?? parseLocalDateKey(today);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const logs = useLogsStore((state) => state.logs);
@@ -72,6 +74,7 @@ export default function CalendarView() {
 
       {/* Month Calendar */}
       <MonthCalendar
+        today={today}
         currentDate={currentDate}
         logs={logs}
         onDayClick={handleDayClick}

@@ -46,6 +46,7 @@ export default function DashboardSheet({ tasks, isOpen, onClose }: Props) {
 
           {/* Modal Card */}
           <motion.div
+            data-task-sheet role="dialog" aria-modal="true" aria-label="Productivity dashboard"
             initial={{ opacity: 0, scale: 0.92, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.92, y: 20 }}
@@ -54,7 +55,7 @@ export default function DashboardSheet({ tasks, isOpen, onClose }: Props) {
             onClick={(e) => e.stopPropagation()}
           >
             {/* Top gradient bar */}
-            <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[var(--az-accent)] via-[var(--az-accent-2)] to-[var(--az-accent)] bg-[length:200%_100%] animate-[az-shimmer_2s_linear_infinite] z-10" />
+            <div className="h-0.5 bg-[var(--az-accent)]" />
 
             {/* Header */}
             <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-[var(--az-border)] shrink-0">
@@ -65,7 +66,7 @@ export default function DashboardSheet({ tasks, isOpen, onClose }: Props) {
                 whileTap={{ scale: 0.9 }}
                 onClick={onClose}
                 className="p-1.5 rounded-lg text-[var(--az-text-3)] hover:text-[var(--az-text-1)] hover:bg-[var(--az-surface-hover)] transition-all"
-                aria-label="Close"
+                data-back-dismiss aria-label="Close"
               >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path d="M6 18L18 6M6 6l12 12" />

@@ -1,21 +1,13 @@
-import { PRAYER_NAMES, PRAYER_NAME_LABELS, normalizePrayerName } from '../constants/prayerNames';
-import type { DailyPrayerLog, PrayerName } from '../types/prayer.types';
-import { formatLocalDateKey, parseLocalDateKey } from './dateHelpers';
-
-const COMPLETE_STATUSES = new Set(['onTime', 'jamaat', 'late']);
+import { getCompletedPrayerCount } from '../store/logsStore';
+import type { DailyPrayerLog } from '../types/prayer.types';
+import { formatLocalDateKey } from './dateHelpers';
 
 function formatDate(date: Date): string {
   return formatLocalDateKey(date);
 }
 
 function isCompletedDay(log?: DailyPrayerLog): boolean {
-  if (!log) return false;
-  return PRAYER_NAMES.every((name) => {
-    const canonical = normalizePrayerName(name) as PrayerName;
-    const legacy = PRAYER_NAME_LABELS[canonical]?.en as PrayerName;
-    const entry = log[name as PrayerName] ?? log[canonical] ?? log[legacy];
-    return entry ? COMPLETE_STATUSES.has(entry.status) : false;
-  });
+  return getCompletedPrayerCount(log) === 5;
 }
 
 export function calculateCurrentStreak(logs: Record<string, DailyPrayerLog>, fromDate = new Date()): number {
@@ -32,14 +24,14 @@ export function calculateCurrentStreak(logs: Record<string, DailyPrayerLog>, fro
   return streak;
 }
 
-export function calculateStreak(logs: Record<string, DailyPrayerLog>): { current: number; best: number } {
+export function calculateStreak(logs: Record<string, DailyPrayerLog>, fromDate = new Date()): { current: number; best: number } {
   const dates = Object.keys(logs).sort();
   let best = 0;
   let running = 0;
   let previous: Date | null = null;
 
   dates.forEach((dateKey) => {
-    const currentDate = parseLocalDateKey(dateKey);
+    const currentDate = new Date(`${dateKey}T12:00:00Z`);
     const consecutive = previous
       ? (currentDate.getTime() - previous.getTime()) / (1000 * 60 * 60 * 24) === 1
       : true;
@@ -49,5 +41,5 @@ export function calculateStreak(logs: Record<string, DailyPrayerLog>): { current
     previous = currentDate;
   });
 
-  return { current: calculateCurrentStreak(logs), best };
+  return { current: calculateCurrentStreak(logs, fromDate), best };
 }

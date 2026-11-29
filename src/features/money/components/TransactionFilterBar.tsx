@@ -3,19 +3,9 @@
 import { X, Calendar, Wallet, SlidersHorizontal, Search } from 'lucide-react'
 import { CATEGORY_META, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../constants'
 import { useMoneyHaptics } from '../hooks/useMoneyHaptics'
-import type { Transaction } from '@/lib/types'
+import type { MoneySortMode, Transaction } from '@/lib/types'
+import type { FilterState } from '../transactionList'
 import { useCallback, useMemo, useRef, useState } from 'react'
-
-interface FilterState {
-  query: string
-  type: 'all' | 'income' | 'expense'
-  categories: string[]
-  walletId: string | null
-  dateFrom: string
-  dateTo: string
-  minAmount: string
-  maxAmount: string
-}
 
 interface TransactionFilterBarProps {
   transactions: Transaction[]
@@ -23,11 +13,11 @@ interface TransactionFilterBarProps {
   filter: FilterState
   onChange: (filter: FilterState) => void
   onReset: () => void
+  sort: MoneySortMode
+  onSort: (sort: MoneySortMode) => void
 }
 
 type ActivePanel = 'categories' | 'wallet' | 'date' | 'amount' | null
-
-export type { FilterState }
 
 export default function TransactionFilterBar({
   transactions,
@@ -35,6 +25,7 @@ export default function TransactionFilterBar({
   filter,
   onChange,
   onReset,
+  sort, onSort,
 }: TransactionFilterBarProps) {
   const haptics = useMoneyHaptics()
   const [activePanel, setActivePanel] = useState<ActivePanel>(null)
@@ -87,6 +78,7 @@ export default function TransactionFilterBar({
             value={filter.query}
             onChange={e => onChange({ ...filter, query: e.target.value })}
             placeholder="Search transactions..."
+            aria-label="Search transactions"
             className="w-full rounded-[var(--mon-radius-lg)] pl-9 pr-3 py-2.5 text-[13px] font-medium outline-none transition-all duration-200"
             style={{
               background: 'var(--mon-surface-2)',
@@ -105,6 +97,13 @@ export default function TransactionFilterBar({
           )}
         </div>
 
+        <label className="text-xs">Sort by
+          <select value={sort} onChange={e => onSort(e.target.value as MoneySortMode)} className="block rounded-md bg-[var(--mon-surface-2)] py-1">
+            <option value="date">Newest date</option>
+            <option value="amount">Largest amount</option>
+            <option value="category">Category A-Z</option>
+          </select>
+        </label>
         {/* Active filter count badge */}
         {activeCount > 0 && (
           <button

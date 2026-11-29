@@ -1,15 +1,7 @@
 import type { Metadata, Viewport } from 'next'
-import { Ubuntu } from 'next/font/google'
 import './globals.css'
 import { storageRepairScript } from '@/lib/startup/storageRepairScript'
-
-const ubuntu = Ubuntu({
-  subsets: ['latin'],
-  weight: ['300', '400', '500', '700'],
-  display: 'swap',
-  preload: true,
-  variable: '--font-ubuntu',
-})
+import TabsShell from '@/components/shared/TabsShell'
 
 export const metadata: Metadata = {
   title: 'SelfSync',
@@ -25,21 +17,18 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)',  color: '#0f0f13' },
-  ],
+  viewportFit: 'cover',
+  themeColor: '#0f0f13',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="bn" suppressHydrationWarning className={`${ubuntu.variable} dark`}>
+    <html lang="bn" suppressHydrationWarning className="dark">
       <head>
         <script dangerouslySetInnerHTML={{ __html: storageRepairScript }} />
       </head>
-      <body style={{ fontFamily: 'var(--font-ubuntu), system-ui, sans-serif' }}>
-        {children}
+      <body>
+        <TabsShell>{children}</TabsShell>
       </body>
     </html>
   )

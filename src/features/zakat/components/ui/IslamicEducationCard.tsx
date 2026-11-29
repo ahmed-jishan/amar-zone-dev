@@ -28,7 +28,7 @@ const SECTIONS = [
     titleEn: 'What is Nisab & How is it Calculated?',
     content: `নিসাব হলো যাকাত ফরজ হওয়ার জন্য নির্ধারিত ন্যূনতম সম্পদের পরিমাণ।
 
-ইসলামিক স্কলারদের ঐকমত্য অনুযায়ী:
+এই ক্যালকুলেটরে ব্যবহৃত মান:
 
 ✨ সোনার নিসাব:
 • ৭.৫ ভরি (৮৭.৪৮ গ্রাম)
@@ -41,7 +41,7 @@ const SECTIONS = [
 আপনি চাইলে সোনা বা রূপা - যেকোনো একটি নিসাব পদ্ধতি বেছে নিতে পারেন। রূপার নিসাব সাধারণত কম হওয়ায় এটি অধিক সংখ্যক মানুষের জন্য যাকাত ফরজ করে, যা আরও সতর্কতামূলক পন্থা।`,
     contentEn: `Nisab is the minimum amount of wealth that makes Zakat obligatory.
 
-According to Islamic scholarly consensus:
+This calculator uses the following thresholds:
 
 ✨ Gold Nisab:
 • 7.5 Vori (87.48 grams)

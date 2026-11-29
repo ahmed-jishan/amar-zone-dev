@@ -1,7 +1,4 @@
-'use client'
-
-import TabsShell from '@/components/shared/TabsShell'
-
 export default function TabsLayout({ children }: { children: React.ReactNode }) {
-  return <TabsShell>{children}</TabsShell>
+  // The root owns the lock and shell for both / and the tab routes.
+  return <>{children}</>
 }

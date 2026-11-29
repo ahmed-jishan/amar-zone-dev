@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { evaluateExpression, parseBaseValue, formatBaseValue, isValidDigitForBase, MAX_EXPRESSION_LENGTH, type BinaryBase } from "@/features/money/calculator";
 
 // ─── Utility ─────────────────────────────────────────────────────────────────
 function cn(...inputs: ClassValue[]) {
@@ -33,12 +34,8 @@ function cn(...inputs: ClassValue[]) {
 
 const generateId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-const formatNumber = (num: number | string): string => {
-  if (typeof num === "string") {
-    const parsed = parseFloat(num);
-    if (isNaN(parsed)) return num;
-    num = parsed;
-  }
+const formatNumber = (num: number): string => {
+  if (!Number.isFinite(num)) return "Invalid";
   if (Math.abs(num) > 1e12 || (Math.abs(num) < 1e-6 && num !== 0)) {
     return num.toExponential(6);
   }
@@ -82,8 +79,6 @@ interface CalculatorStore {
   clearHistory: () => void;
   togglePin: (id: string) => void;
   setMemory: (val: number) => void;
-  memoryAdd: (val: number) => void;
-  memorySubtract: (val: number) => void;
   memoryClear: () => void;
 }
 
@@ -129,8 +124,6 @@ const useCalculatorStore = create<CalculatorStore>()(
           ),
         })),
       setMemory: (val) => set({ memory: val }),
-      memoryAdd: (val) => set((s) => ({ memory: s.memory + val })),
-      memorySubtract: (val) => set((s) => ({ memory: s.memory - val })),
       memoryClear: () => set({ memory: 0 }),
     }),
     {
@@ -145,68 +138,6 @@ const useCalculatorStore = create<CalculatorStore>()(
     }
   )
 );
-
-// ─── Math Engine ─────────────────────────────────────────────────────────────
-class MathEngine {
-  private degMode = false;
-
-  setDegMode(mode: boolean) {
-    this.degMode = mode;
-  }
-
-  private toRad(deg: number): number {
-    return this.degMode ? (deg * Math.PI) / 180 : deg;
-  }
-
-  evaluate(expr: string): { result: number | null; error: string | null } {
-    try {
-      let sanitized = expr
-        .replace(/×/g, "*")
-        .replace(/÷/g, "/")
-        .replace(/−/g, "-")
-        .replace(/\^/g, "**")
-        .replace(/π/gi, "Math.PI")
-        .replace(/e(?![a-zA-Z])/g, "Math.E")
-        .replace(/√\(/g, "Math.sqrt(")
-        .replace(/√(\d+\.?\d*)/g, "Math.sqrt($1)")
-        .replace(/log\(/g, "Math.log10(")
-        .replace(/ln\(/g, "Math.log(")
-        .replace(/sin\(/g, `Math.sin(${this.degMode ? "(Math.PI/180)*" : ""}`)
-        .replace(/cos\(/g, `Math.cos(${this.degMode ? "(Math.PI/180)*" : ""}`)
-        .replace(/tan\(/g, `Math.tan(${this.degMode ? "(Math.PI/180)*" : ""}`)
-        .replace(/asin\(/g, `Math.asin(${this.degMode ? "" : ""}`)
-        .replace(/acos\(/g, `Math.acos(${this.degMode ? "" : ""}`)
-        .replace(/atan\(/g, `Math.atan(${this.degMode ? "" : ""}`)
-        .replace(/abs\(/g, "Math.abs(")
-        .replace(/floor\(/g, "Math.floor(")
-        .replace(/ceil\(/g, "Math.ceil(")
-        .replace(/round\(/g, "Math.round(")
-        .replace(/fact\(/g, "ctx.factorial(")
-        .replace(/%/g, "/100");
-
-      const factorial = (n: number): number => {
-        if (n < 0) return NaN;
-        if (n === 0 || n === 1) return 1;
-        let result = 1;
-        for (let i = 2; i <= n; i++) result *= i;
-        return result;
-      };
-
-      const func = new Function("Math", "ctx", `return (${sanitized})`);
-      const result = func(Math, { factorial });
-
-      if (!isFinite(result) || isNaN(result)) {
-        return { result: null, error: "Invalid result" };
-      }
-
-      return { result, error: null };
-    } catch (err) {
-      return { result: null, error: "Invalid expression" };
-    }
-  }
-}
-
-const mathEngine = new MathEngine();
 
 // ─── Button Config ───────────────────────────────────────────────────────────
 interface CalcButton {
@@ -288,108 +219,7 @@ const HEX_BUTTONS: CalcButton[] = [
   { label: "F", value: "F", type: "number" },
 ];
 
-// ─── Binary Mode Helpers ────────────────────────────────────────────────────
-type BinaryBase = "BIN" | "DEC" | "OCT" | "HEX";
-
 const BINARY_BASES: BinaryBase[] = ["BIN", "DEC", "OCT", "HEX"];
-
-const baseToRadix: Record<BinaryBase, number> = {
-  BIN: 2,
-  DEC: 10,
-  OCT: 8,
-  HEX: 16,
-};
-
-const isValidDigitForBase = (char: string, base: BinaryBase) => {
-  if (!char) return false;
-  const upper = char.toUpperCase();
-  switch (base) {
-    case "BIN":
-      return upper === "0" || upper === "1";
-    case "DEC":
-      return /[0-9]/.test(upper);
-    case "OCT":
-      return /[0-7]/.test(upper);
-    case "HEX":
-      return /[0-9A-F]/.test(upper);
-    default:
-      return false;
-  }
-};
-
-const parseBaseValue = (value: string, base: BinaryBase): bigint | number | null => {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const negative = trimmed.startsWith("-");
-  const raw = negative ? trimmed.slice(1) : trimmed;
-  if (!raw) return null;
-  const sanitized = raw.replace(/\s+/g, "").toUpperCase();
-  if (base === "DEC") {
-    if (!/^\d*(\.\d*)?$/.test(sanitized)) return null;
-    if (sanitized === "" || sanitized === ".") return null;
-    const parsed = Number.parseFloat(sanitized);
-    if (Number.isNaN(parsed)) return null;
-    return negative ? -parsed : parsed;
-  }
-
-  for (const ch of sanitized) {
-    if (!isValidDigitForBase(ch, base)) return null;
-  }
-  const prefix = base === "BIN" ? "0b" : base === "OCT" ? "0o" : base === "HEX" ? "0x" : "";
-  try {
-    const parsed = BigInt(prefix + sanitized);
-    return negative ? -parsed : parsed;
-  } catch {
-    return null;
-  }
-};
-
-const formatDecimalNumber = (value: number) => {
-  const normalized = Object.is(value, -0) ? 0 : value;
-  let text = normalized.toString();
-  if (text.includes("e")) {
-    text = normalized.toFixed(8);
-  }
-  if (text.includes(".")) {
-    text = text.replace(/\.0+$/, "").replace(/(\.\d*?)0+$/, "$1");
-  }
-  return text;
-};
-
-const convertDecimalToBase = (value: number, base: BinaryBase, precision = 8) => {
-  if (Number.isNaN(value) || !Number.isFinite(value)) return "Error";
-  const negative = value < 0;
-  const absValue = Math.abs(value);
-  const radix = baseToRadix[base];
-  const intPart = Math.floor(absValue);
-  let frac = absValue - intPart;
-  const intText = intPart.toString(radix).toUpperCase();
-  if (frac === 0) return negative ? `-${intText}` : intText;
-  let fracText = "";
-  let count = 0;
-  while (frac > 0 && count < precision) {
-    frac *= radix;
-    const digit = Math.floor(frac);
-    fracText += digit.toString(radix).toUpperCase();
-    frac -= digit;
-    count += 1;
-  }
-  const combined = `${intText}.${fracText}`;
-  return negative ? `-${combined}` : combined;
-};
-
-const formatBaseValue = (value: bigint | number, base: BinaryBase) => {
-  if (typeof value === "number") {
-    if (base === "DEC") {
-      return formatDecimalNumber(value);
-    }
-    return convertDecimalToBase(value, base);
-  }
-  const negative = value < BigInt(0);
-  const absValue = negative ? -value : value;
-  const formatted = absValue.toString(baseToRadix[base]).toUpperCase();
-  return negative ? `-${formatted}` : formatted;
-};
 
 // ─── Performance-optimized Button Component ─────────────────────────────────
 // Uses CSS transition instead of JS animation for 120Hz-like speed
@@ -397,7 +227,7 @@ function CalcButton({
   children,
   onClick,
   className,
-  active = false,
+  active,
   disabled = false,
   label,
 }: {
@@ -425,6 +255,7 @@ function CalcButton({
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (disabled) return;
     onClick?.();
+    if (e.detail > 0) e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
   };
 
   return (
@@ -434,6 +265,7 @@ function CalcButton({
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}
       disabled={disabled}
+      aria-pressed={active}
       aria-label={label}
       className={cn(
         "relative overflow-hidden select-none",
@@ -709,8 +541,6 @@ export default function CalculatorModal() {
   const maximize = useCalculatorStore((s) => s.maximize);
   const toggleScientific = useCalculatorStore((s) => s.toggleScientific);
   const toggleBinary = useCalculatorStore((s) => s.toggleBinary);
-  const memoryAdd = useCalculatorStore((s) => s.memoryAdd);
-  const memorySubtract = useCalculatorStore((s) => s.memorySubtract);
   const memoryClear = useCalculatorStore((s) => s.memoryClear);
   const setMemory = useCalculatorStore((s) => s.setMemory);
 
@@ -720,10 +550,10 @@ export default function CalculatorModal() {
   const [error, setError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [degMode, setDegMode] = useState(false);
+  const [inverse, setInverse] = useState(false);
   const [copied, setCopied] = useState(false);
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
-  const [parenCount, setParenCount] = useState(0);
   const [binaryDisplay, setBinaryDisplay] = useState("0");
   const [binaryExpression, setBinaryExpression] = useState("");
   const [binaryError, setBinaryError] = useState<string | null>(null);
@@ -740,7 +570,7 @@ export default function CalculatorModal() {
   const activeError = isBinary ? binaryError : error;
 
   const binaryConversions = useMemo(() => {
-    const parsed = parseBaseValue(binaryDisplay, binaryBase);
+    const parsed = parseBaseValue(binaryExpression || "0", binaryBase);
     if (parsed === null) {
       return { BIN: "--", DEC: "--", OCT: "--", HEX: "--" };
     }
@@ -750,12 +580,16 @@ export default function CalculatorModal() {
       OCT: formatBaseValue(parsed, "OCT"),
       HEX: formatBaseValue(parsed, "HEX"),
     };
-  }, [binaryDisplay, binaryBase]);
+  }, [binaryExpression, binaryBase]);
 
   const displayRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const dragControls = useDragControls();
+
+  useEffect(() => {
+    if (isOpen && !isMinimized && !historyOpen) containerRef.current?.focus({ preventScroll: true });
+  }, [isOpen, isMinimized, historyOpen]);
 
   // Motion values for smooth dragging
   const x = useMotionValue(position.x || 0);
@@ -842,7 +676,7 @@ export default function CalculatorModal() {
 
     if (expression && !error && !isBinary) {
       previewTimeoutRef.current = setTimeout(() => {
-        const { result, error: err } = mathEngine.evaluate(expression);
+        const { result, error: err } = evaluateExpression(expression, degMode);
         setPreview(result !== null && !err ? formatNumber(result) : "");
       }, 80); // 80ms debounce for preview
     } else {
@@ -852,66 +686,7 @@ export default function CalculatorModal() {
     return () => {
       if (previewTimeoutRef.current) clearTimeout(previewTimeoutRef.current);
     };
-  }, [expression, error, isBinary]);
-
-  // Keyboard support
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen || isMinimized) return;
-
-      const key = e.key;
-
-      if (isBinary) {
-        if (key === "Escape") { close(); return; }
-        if (key === "Enter" || key === "=") { e.preventDefault(); handleBinaryEquals(); return; }
-        if (key === "Backspace") { e.preventDefault(); handleBinaryBackspace(); return; }
-        if (key === "(" || key === ")") { e.preventDefault(); handleBinaryParen(key); return; }
-        if (["+", "-", "*", "/", "%"].includes(key)) {
-          e.preventDefault();
-          handleBinaryInput(key === "*" ? "×" : key === "/" ? "÷" : key === "-" ? "−" : key, key);
-          return;
-        }
-        if (isValidDigitForBase(key, binaryBase)) { e.preventDefault(); handleBinaryInput(key.toUpperCase()); return; }
-        return;
-      }
-
-      if (key === "Escape") { close(); return; }
-      if (key === "Enter" || key === "=") { e.preventDefault(); handleEquals(); return; }
-      if (key === "Backspace") { e.preventDefault(); handleBackspace(); return; }
-
-      if (key === "c" || key === "C") {
-        if (e.ctrlKey || e.metaKey) { e.preventDefault(); handleCopy(); return; }
-      }
-
-      if (key === "v" || key === "V") {
-        if (e.ctrlKey || e.metaKey) {
-          e.preventDefault();
-          navigator.clipboard.readText().then((text) => {
-            const num = parseFloat(text);
-            if (!isNaN(num)) {
-              pushUndo();
-              if (display === "0" || display === "Error") {
-                setDisplay(text); setExpression(text);
-              } else {
-                setDisplay((prev) => prev + text); setExpression((prev) => prev + text);
-              }
-            }
-          });
-          return;
-        }
-      }
-
-      if (/[0-9.]/.test(key)) { e.preventDefault(); handleInput(key); return; }
-      if (["+", "-", "*", "/", "%", "(", ")", "^"].includes(key)) {
-        e.preventDefault();
-        handleInput(key === "*" ? "×" : key === "/" ? "÷" : key, key);
-        return;
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isMinimized, display, expression, isBinary, binaryBase, close]);
+  }, [expression, error, isBinary, degMode]);
 
   // Save position on drag end
   const handleDragEnd = useCallback(() => {
@@ -974,234 +749,68 @@ export default function CalculatorModal() {
     }
   };
 
-  const normalizeDisplayExpression = (value: string) =>
-    value.replace(/,/g, "").replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-");
+  const setActiveError = isBinary ? setBinaryError : setError;
+  const setActiveDisplay = isBinary ? setBinaryDisplay : setDisplay;
+  const setActiveExpression = isBinary ? setBinaryExpression : setExpression;
+  const evaluate = (text: string) => isBinary ? evaluateExpression(text, false, binaryBase) : evaluateExpression(text, degMode);
 
-  const isOperator = (value: string) => ["+", "-", "*", "/", "%", "^"].includes(value);
-
-  const getLastNumberSegment = (value: string) => {
-    const parts = value.split(/[^0-9.]/);
-    return parts[parts.length - 1] || "";
+  const writeInput = (next: string) => {
+    if (next.length > MAX_EXPRESSION_LENGTH) return setActiveError("Expression exceeds the 512-character limit.");
+    if (isBinary) pushBinaryUndo(); else pushUndo();
+    setActiveError(null);
+    setPreview("");
+    setActiveExpression(next);
+    setActiveDisplay(next.replace(/\*\*/g, "^").replace(/\*/g, "×").replace(/\//g, "÷").replace(/-/g, "−") || "0");
   };
 
-  const handleInput = (value: string, rawValue = value) => {
-    const lastChar = expression.slice(-1);
-
-    if (rawValue === ".") {
-      const segment = getLastNumberSegment(expression);
-      if (segment.includes(".")) return;
+  const appendInput = (token: string, paste = false) => {
+    let previous = activeDisplay === "Error" ? "" : activeExpression;
+    if (previous === "0" && paste) previous = "";
+    if (token.length + previous.length > MAX_EXPRESSION_LENGTH) return setActiveError("Expression exceeds the 512-character limit.");
+    const next = previous + token;
+    if (paste) {
+      if (!token.trim()) return setActiveError("No expression to paste.");
+      const checked = evaluate(next);
+      if (checked.error) return setActiveError(checked.error);
     }
-
-    if (isOperator(rawValue)) {
-      if (!expression && rawValue !== "-") return;
-      if (isOperator(lastChar)) {
-        pushUndo();
-        setError(null);
-        setDisplay((prev) => prev.slice(0, -1) + value);
-        setExpression((prev) => prev.slice(0, -1) + rawValue);
-        return;
-      }
-    }
-
-    if (!expression && rawValue === "-") {
-      pushUndo();
-      setError(null);
-      setDisplay("−");
-      setExpression("-");
-      return;
-    }
-
-    pushUndo();
-    setError(null);
-
-    if (display === "Error" || display === "0") {
-      if (value === ".") {
-        setDisplay("0.");
-        setExpression(rawValue === value ? "0." : "0." + rawValue);
-      } else if (/[0-9]/.test(value)) {
-        setDisplay(value);
-        setExpression(rawValue);
-      } else {
-        setDisplay("0" + value);
-        setExpression("0" + rawValue);
-      }
-    } else {
-      setDisplay((prev) => prev + value);
-      setExpression((prev) => prev + rawValue);
-    }
-  };
-
-  const handleBinaryInput = (displayValue: string, rawValue = displayValue) => {
-    const normalized = rawValue.toUpperCase();
-    const lastChar = binaryExpression.slice(-1);
-
-    if (normalized === ".") {
-      if (binaryBase !== "DEC") return;
-      const segment = getLastNumberSegment(binaryExpression);
-      if (segment.includes(".")) return;
-    }
-
-    if (isOperator(normalized)) {
-      if (!binaryExpression && normalized !== "-") return;
-      if (isOperator(lastChar)) {
-        pushBinaryUndo();
-        setBinaryError(null);
-        setBinaryDisplay((prev) => prev.slice(0, -1) + displayValue);
-        setBinaryExpression((prev) => prev.slice(0, -1) + normalized);
-        return;
-      }
-    }
-
-    if (!binaryExpression && normalized === "-") {
-      pushBinaryUndo();
-      setBinaryError(null);
-      setBinaryDisplay("-");
-      setBinaryExpression("-");
-      return;
-    }
-
-    if (!isOperator(normalized)) {
-      const isDecimalPoint = normalized === ".";
-      if (isDecimalPoint && binaryBase !== "DEC") return;
-      if (!isDecimalPoint && !isValidDigitForBase(normalized, binaryBase)) return;
-    }
-
-    if (binaryDisplay === "0" || binaryDisplay === "Error") {
-      if (isOperator(normalized)) return;
-      pushBinaryUndo();
-      setBinaryError(null);
-      if (normalized === ".") {
-        setBinaryDisplay("0.");
-        setBinaryExpression("0.");
-      } else {
-        setBinaryDisplay(displayValue);
-        setBinaryExpression(normalized);
-      }
-      return;
-    }
-
-    pushBinaryUndo();
-    setBinaryError(null);
-    setBinaryDisplay((prev) => prev + displayValue);
-    setBinaryExpression((prev) => prev + normalized);
-  };
-
-  const handleBinaryParen = (value: "(" | ")") => {
-    if (!binaryExpression && value === ")") return;
-    if (value === ")" && isOperator(binaryExpression.slice(-1))) return;
-    pushBinaryUndo();
-    setBinaryError(null);
-    setBinaryDisplay((prev) => (prev === "0" ? value : prev + value));
-    setBinaryExpression((prev) => (prev === "" || prev === "0" ? value : prev + value));
-  };
-
-  const handleBackspace = () => {
-    if (isBinary) { handleBinaryBackspace(); return; }
-    pushUndo();
-    if (display === "Error") { setDisplay("0"); setExpression(""); return; }
-    if (display.length <= 1) { setDisplay("0"); setExpression(""); }
-    else {
-      const newDisplay = display.slice(0, -1);
-      setDisplay(newDisplay);
-      setExpression(normalizeDisplayExpression(newDisplay));
-    }
-  };
-
-  const handleBinaryBackspace = () => {
-    if (binaryDisplay === "Error") { setBinaryDisplay("0"); setBinaryExpression(""); setBinaryError(null); return; }
-    if (!binaryExpression || binaryDisplay.length <= 1) {
-      pushBinaryUndo(); setBinaryDisplay("0"); setBinaryExpression(""); setBinaryError(null); return;
-    }
-    pushBinaryUndo();
-    setBinaryDisplay(binaryDisplay.slice(0, -1) || "0");
-    setBinaryExpression(binaryExpression.slice(0, -1));
-  };
-
-  const handleClear = () => {
-    if (isBinary) { handleBinaryClear(); return; }
-    pushUndo();
-    setDisplay("0"); setExpression(""); setError(null); setPreview(""); setParenCount(0);
-  };
-
-  const handleBinaryClear = () => {
-    pushBinaryUndo(); setBinaryDisplay("0"); setBinaryExpression(""); setBinaryError(null);
-  };
-
-  const handleParen = () => {
-    pushUndo();
-    const openCount = (expression.match(/\(/g) || []).length;
-    const closeCount = (expression.match(/\)/g) || []).length;
-    if (openCount > closeCount && /[0-9)\]]/.test(expression.slice(-1))) {
-      handleInput(")");
-      setParenCount((c) => c - 1);
-    } else {
-      handleInput("(");
-      setParenCount((c) => c + 1);
-    }
+    writeInput(next);
   };
 
   const handleEquals = () => {
-    if (!expression) return;
-
-    let finalExpr = expression;
-    const openCount = (expression.match(/\(/g) || []).length;
-    const closeCount = (expression.match(/\)/g) || []).length;
-    if (openCount > closeCount) finalExpr += ")".repeat(openCount - closeCount);
-
-    const { result, error: evalError } = mathEngine.evaluate(finalExpr);
-
-    if (evalError || result === null) {
-      setError(evalError || "Error");
-      setDisplay("Error");
-      return;
-    }
-
-    const formattedResult = formatNumber(result);
-    addHistory({ expression: finalExpr, result: formattedResult, pinned: false });
-
-    setDisplay(formattedResult);
-    setExpression(String(result));
-    setPreview("");
-    setError(null);
-    setParenCount(0);
-  };
-
-  const handleBinaryEquals = () => {
-    if (!binaryExpression) return;
-    const { result, error: evalError } = evaluateBaseExpression(binaryExpression, binaryBase);
-
-    if (evalError || result === null) {
-      setBinaryError(evalError || "Error");
-      setBinaryDisplay("Error");
-      return;
-    }
-
-    const formatted = formatBaseValue(result as bigint | number, binaryBase);
-    addHistory({ expression: binaryExpression, result: formatted, pinned: false });
-
-    setBinaryDisplay(formatted);
-    setBinaryExpression(formatted);
-    setBinaryError(null);
+    if (!activeExpression) return;
+    const { result, error: reason } = evaluate(activeExpression);
+    if (result === null) { setActiveError(reason); setActiveDisplay("Error"); return; }
+    const raw = isBinary ? formatBaseValue(result, binaryBase) : String(result);
+    if (raw.length > MAX_EXPRESSION_LENGTH) return setActiveError("Result exceeds the input limit.");
+    const formatted = isBinary ? raw : formatNumber(Number(result));
+    addHistory({ expression: activeExpression, result: formatted, pinned: false });
+    writeInput(raw);
+    setActiveDisplay(formatted);
   };
 
   const handleBinaryBaseChange = (base: BinaryBase) => {
     if (base === binaryBase) return;
-    const parsed = parseBaseValue(binaryDisplay, binaryBase);
+    const parsed = parseBaseValue(binaryExpression || "0", binaryBase);
+    if (parsed === null) return setBinaryError("Finish the expression before switching bases.");
+    if (base !== "DEC" && typeof parsed === "number" && !Number.isInteger(parsed)) return setBinaryError("This base uses whole numbers; see the fractional conversion below.");
+    const converted = formatBaseValue(parsed, base);
+    if (converted.length > MAX_EXPRESSION_LENGTH) return setBinaryError("Conversion exceeds the input limit.");
     setBinaryBase(base);
-    if (parsed === null) { setBinaryError(null); return; }
-    setBinaryDisplay(formatBaseValue(parsed, base));
-    setBinaryExpression(formatBaseValue(parsed, base));
+    setBinaryDisplay(converted);
+    setBinaryExpression(converted);
+    setBinaryUndoStack([]); setBinaryRedoStack([]);
     setBinaryError(null);
   };
 
   const handleMemory = (action: string) => {
-    const currentVal = parseFloat(expression) || 0;
-    switch (action) {
-      case "mc": memoryClear(); break;
-      case "mr": pushUndo(); setDisplay(String(memory)); setExpression(String(memory)); break;
-      case "m+": memoryAdd(currentVal); break;
-      case "m-": memorySubtract(currentVal); break;
-    }
+    if (action === "mc") { memoryClear(); setError(null); return; }
+    if (!Number.isFinite(memory)) return setError("Memory is invalid. Use MC to clear it.");
+    if (action === "mr") { writeInput(String(memory)); return; }
+    const checked = evaluateExpression(expression || "0", degMode);
+    if (checked.result === null) return setError(checked.error);
+    const next = action === "m+" ? memory + checked.result : memory - checked.result;
+    if (!Number.isFinite(next)) return setError("Memory result is not finite.");
+    setMemory(next); setError(null);
   };
 
   const handleCopy = async () => {
@@ -1222,39 +831,38 @@ export default function CalculatorModal() {
     }
   };
 
-  const handleScientific = (value: string) => {
-    pushUndo();
-    setError(null);
-    if (display === "0" || display === "Error") {
-      setDisplay(value); setExpression(value);
-    } else {
-      setDisplay((prev) => prev + value); setExpression((prev) => prev + value);
+  const handleButtonPress = (btn: CalcButton) => {
+    switch (btn.value) {
+      case "clear": writeInput(""); break;
+      case "backspace": writeInput(activeExpression.slice(0, -1)); break;
+      case "equals": handleEquals(); break;
+      case "mc": case "mr": case "m+": case "m-": handleMemory(btn.value); break;
+      default: appendInput(btn.value);
     }
   };
 
-  const handleButtonPress = (btn: CalcButton) => {
-    if (isBinary) {
-      switch (btn.value) {
-        case "clear": handleBinaryClear(); break;
-        case "equals": handleBinaryEquals(); break;
-        case "backspace": handleBinaryBackspace(); break;
-        case "(": handleBinaryParen("("); break;
-        case ")": handleBinaryParen(")"); break;
-        default: handleBinaryInput(btn.label, btn.value);
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (historyOpen || event.nativeEvent.isComposing || event.altKey) return;
+    const key = event.key;
+    if (event.ctrlKey || event.metaKey) {
+      if (key.toLowerCase() === "c") { event.preventDefault(); void handleCopy(); }
+      if (key.toLowerCase() === "z" || key.toLowerCase() === "y") {
+        event.preventDefault(); setActiveError(null);
+        const redo = key.toLowerCase() === "y" || event.shiftKey;
+        if (isBinary) { if (redo) handleBinaryRedo(); else handleBinaryUndo(); }
+        else { if (redo) handleRedo(); else handleUndo(); }
       }
-      return;
+      return; // Actual paste supplies clipboardData synchronously in onPaste.
     }
-
-    switch (btn.value) {
-      case "clear": handleClear(); break;
-      case "backspace": handleBackspace(); break;
-      case "paren": handleParen(); break;
-      case "equals": handleEquals(); break;
-      case "mc": case "mr": case "m+": case "m-": handleMemory(btn.value); break;
-      default:
-        if (btn.type === "scientific") handleScientific(btn.value);
-        else handleInput(btn.label, btn.value);
-    }
+    if (key === "Escape") close();
+    else if (key === "Enter" && event.target instanceof HTMLButtonElement) return;
+    else if (key === "Enter" || key === "=") handleEquals();
+    else if (key === "Backspace") writeInput(activeExpression.slice(0, -1));
+    else if (isBinary ? (isValidDigitForBase(key, binaryBase) || /^[()+\-*/%]$/.test(key) || (key === "." && binaryBase === "DEC")) : /^[a-z0-9.()+\-*/%^!π√]$/i.test(key)) {
+      appendInput(isBinary ? key.toUpperCase() : key);
+      event.currentTarget.focus({ preventScroll: true });
+    } else return;
+    event.preventDefault(); event.stopPropagation();
   };
 
   // Button styling
@@ -1295,6 +903,7 @@ export default function CalculatorModal() {
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.95 }}
           onClick={open}
+          aria-label="Open calculator"
           className="fixed bottom-6 right-6 z-[10010] w-14 h-14 rounded-2xl bg-indigo-500 text-white shadow-xl shadow-indigo-500/30 flex items-center justify-center backdrop-blur-xl border border-indigo-400/20 pointer-events-auto"
           style={{ bottom: "calc(5rem + env(safe-area-inset-bottom))" }}
         >
@@ -1316,6 +925,9 @@ export default function CalculatorModal() {
         {isOpen && !isMinimized && (
           <motion.div
             ref={containerRef}
+            role="dialog" aria-label="Calculator" tabIndex={-1}
+            onKeyDown={handleKeyDown}
+            onPaste={event => { event.preventDefault(); appendInput(event.clipboardData.getData("text/plain"), true); }}
             initial={{ scale: 0.8, opacity: 0, y: 50 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.8, opacity: 0, y: 50 }}
@@ -1443,7 +1055,7 @@ export default function CalculatorModal() {
                     className="text-right text-indigo-400/60 text-sm font-mono"
                     style={{ minHeight: "1.25rem", contain: "layout" }}
                   >
-                    {preview && !activeError && !isBinary ? `= ${preview}` : "\u00A0"}
+                     {activeError ? <span role="alert" className="text-red-400">{activeError}</span> : preview && !isBinary ? `= ${preview}` : "\u00A0"}
                   </div>
                   {/* Memory indicator */}
                   {!isBinary && memory !== 0 && (
@@ -1479,7 +1091,7 @@ export default function CalculatorModal() {
                       {HEX_BUTTONS.map((btn) => (
                         <CalcButton
                           key={btn.label}
-                          onClick={() => handleBinaryInput(btn.label, btn.value)}
+                          onClick={() => appendInput(btn.value)}
                           label={btn.label}
                           className={getButtonStyle(btn)}
                         >
@@ -1529,8 +1141,9 @@ export default function CalculatorModal() {
                 <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
                   {BASIC_BUTTONS.flat().map((btn) => (
                     <CalcButton
-                      key={`${btn.value}-${btn.label}`}
-                      onClick={() => handleButtonPress(btn)}
+                       key={`${btn.value}-${btn.label}`}
+                       onClick={() => handleButtonPress(btn)}
+                       disabled={isBinary && btn.type === "number" && !(btn.value === "." ? binaryBase === "DEC" : isValidDigitForBase(btn.value, binaryBase))}
                       label={btn.label}
                       className={cn(
                         getButtonStyle(btn),
@@ -1547,7 +1160,9 @@ export default function CalculatorModal() {
                   <div className="mt-2 space-y-1.5">
                     {SCIENTIFIC_BUTTONS.map((row, rowIdx) => (
                       <div key={rowIdx} className="grid grid-cols-4 gap-1.5 sm:gap-2">
-                        {row.map((btn) => (
+                        {row.map((item) => {
+                          const btn = inverse && ["sin(", "cos(", "tan("].includes(item.value) ? { ...item, label: `a${item.label}`, value: `a${item.value}` } : item;
+                          return (
                           <CalcButton
                             key={btn.value}
                             onClick={() => handleButtonPress(btn)}
@@ -1556,12 +1171,16 @@ export default function CalculatorModal() {
                           >
                             {btn.label}
                           </CalcButton>
-                        ))}
+                          );
+                        })}
                       </div>
                     ))}
-                    {/* deg mode toggle */}
+                    <div className="grid grid-cols-4 gap-1.5">
+                    {['(', ')'].map(paren => <CalcButton key={paren} label={paren} className="h-10 rounded-xl bg-white/[0.04] text-white/60" onClick={() => appendInput(paren)}>{paren}</CalcButton>)}
+                    <CalcButton label="Inverse trig" active={inverse} className="h-10 rounded-xl bg-white/[0.04] text-xs text-white/60" onClick={() => setInverse(!inverse)}>{inverse ? 'INV on' : 'INV'}</CalcButton>
                     <CalcButton
                       onClick={() => setDegMode(!degMode)}
+                      active={degMode}
                       label="Deg/Rad"
                       className={cn(
                         "h-10 rounded-xl text-xs font-medium w-full",
@@ -1572,6 +1191,7 @@ export default function CalculatorModal() {
                     >
                       {degMode ? "DEG" : "RAD"}
                     </CalcButton>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1606,182 +1226,3 @@ export default function CalculatorModal() {
     </>
   );
 }
-
-// ─── Base Expression Evaluator (same as before, appended for binary mode) ───
-const evaluateDecimalExpression = (expr: string) => {
-  const tokens: Array<{ type: "number" | "operator" | "paren"; value: number | string }> = [];
-  const input = expr.replace(/\s+/g, "");
-  if (!input) return { result: null as number | null, error: "Empty expression" };
-
-  let i = 0;
-  let prev: "start" | "operator" | "lparen" | "number" | "rparen" = "start";
-
-  const pushNumber = (digits: string, negative: boolean) => {
-    if (!/^\d*(\.\d*)?$/.test(digits) || digits === "" || digits === ".") return false;
-    const parsed = Number.parseFloat(digits);
-    if (Number.isNaN(parsed)) return false;
-    tokens.push({ type: "number", value: negative ? -parsed : parsed });
-    return true;
-  };
-
-  while (i < input.length) {
-    const ch = input[i];
-    if (ch === "(") { tokens.push({ type: "paren", value: "(" }); prev = "lparen"; i += 1; continue; }
-    if (ch === ")") { tokens.push({ type: "paren", value: ")" }); prev = "rparen"; i += 1; continue; }
-    if ("+-*/%".includes(ch)) {
-      const isUnary = ch === "-" && (prev === "start" || prev === "operator" || prev === "lparen");
-      if (isUnary) {
-        const next = input[i + 1];
-        if (next === "(") { tokens.push({ type: "number", value: 0 }); tokens.push({ type: "operator", value: "-" }); prev = "operator"; i += 1; continue; }
-        let j = i + 1; let digits = ""; let dotSeen = false;
-        while (j < input.length) {
-          const candidate = input[j];
-          if (candidate === ".") { if (dotSeen) break; dotSeen = true; digits += candidate; j += 1; continue; }
-          if (!/[0-9]/.test(candidate)) break;
-          digits += candidate; j += 1;
-        }
-        if (!digits) return { result: null, error: "Invalid expression" };
-        if (!pushNumber(digits, true)) return { result: null, error: "Invalid number" };
-        prev = "number"; i = j;
-        continue;
-      }
-      tokens.push({ type: "operator", value: ch }); prev = "operator"; i += 1;
-      continue;
-    }
-    if (/[0-9.]/.test(ch)) {
-      let j = i; let digits = ""; let dotSeen = false;
-      while (j < input.length) {
-        const candidate = input[j];
-        if (candidate === ".") { if (dotSeen) break; dotSeen = true; digits += candidate; j += 1; continue; }
-        if (!/[0-9]/.test(candidate)) break;
-        digits += candidate; j += 1;
-      }
-      if (!pushNumber(digits, false)) return { result: null, error: "Invalid number" };
-      prev = "number"; i = j;
-      continue;
-    }
-    return { result: null, error: "Invalid character" };
-  }
-
-  const output: Array<number | string> = [];
-  const ops: string[] = [];
-  const precedence: Record<string, number> = { "+": 1, "-": 1, "*": 2, "/": 2, "%": 2 };
-
-  for (const token of tokens) {
-    if (token.type === "number") { output.push(token.value as number); continue; }
-    if (token.type === "operator") {
-      while (ops.length) { const top = ops[ops.length - 1]; if (top === "(") break; if (precedence[top] >= precedence[token.value as string]) { output.push(ops.pop() as string); } else break; }
-      ops.push(token.value as string); continue;
-    }
-    if (token.value === "(") { ops.push(token.value as string); continue; }
-    if (token.value === ")") {
-      while (ops.length && ops[ops.length - 1] !== "(") output.push(ops.pop() as string);
-      if (!ops.length) return { result: null, error: "Mismatched parentheses" };
-      ops.pop();
-    }
-  }
-
-  while (ops.length) { const op = ops.pop() as string; if (op === "(") return { result: null, error: "Mismatched parentheses" }; output.push(op); }
-
-  const stack: number[] = [];
-  for (const token of output) {
-    if (typeof token === "number") { stack.push(token); continue; }
-    if (stack.length < 2) return { result: null, error: "Invalid expression" };
-    const b = stack.pop() as number;
-    const a = stack.pop() as number;
-    if ((token === "/" || token === "%") && b === 0) return { result: null, error: "Division by zero" };
-    switch (token) {
-      case "+": stack.push(a + b); break;
-      case "-": stack.push(a - b); break;
-      case "*": stack.push(a * b); break;
-      case "/": stack.push(a / b); break;
-      case "%": stack.push(a % b); break;
-    }
-  }
-  if (stack.length !== 1) return { result: null, error: "Invalid expression" };
-  return { result: stack[0], error: null };
-};
-
-const evaluateBaseExpression = (expr: string, base: BinaryBase) => {
-  // Same implementation as before
-  if (base === "DEC") { return evaluateDecimalExpression(expr); }
-  const tokens: Array<{ type: "number" | "operator" | "paren"; value: string }> = [];
-  const input = expr.replace(/\s+/g, "");
-  if (!input) return { result: null as bigint | null, error: "Empty expression" };
-
-  let i = 0;
-  let prev: "start" | "operator" | "lparen" | "number" | "rparen" = "start";
-
-  const pushNumber = (digits: string, negative: boolean) => {
-    const parsed = parseBaseValue((negative ? "-" : "") + digits, base);
-    if (parsed === null) return false;
-    tokens.push({ type: "number", value: parsed.toString() });
-    return true;
-  };
-
-  while (i < input.length) {
-    const ch = input[i];
-    if (ch === "(") { tokens.push({ type: "paren", value: "(" }); prev = "lparen"; i += 1; continue; }
-    if (ch === ")") { tokens.push({ type: "paren", value: ")" }); prev = "rparen"; i += 1; continue; }
-    if ("+-*/%".includes(ch)) {
-      const isUnary = ch === "-" && (prev === "start" || prev === "operator" || prev === "lparen");
-      if (isUnary) {
-        const next = input[i + 1];
-        if (next === "(") { tokens.push({ type: "number", value: "0" }); tokens.push({ type: "operator", value: "-" }); prev = "operator"; i += 1; continue; }
-        let j = i + 1; let digits = "";
-        while (j < input.length && isValidDigitForBase(input[j], base)) { digits += input[j].toUpperCase(); j += 1; }
-        if (!digits) return { result: null, error: "Invalid expression" };
-        if (!pushNumber(digits, true)) return { result: null, error: "Invalid number" };
-        prev = "number"; i = j;
-        continue;
-      }
-      tokens.push({ type: "operator", value: ch }); prev = "operator"; i += 1;
-      continue;
-    }
-    if (isValidDigitForBase(ch, base)) {
-      let j = i; let digits = "";
-      while (j < input.length && isValidDigitForBase(input[j], base)) { digits += input[j].toUpperCase(); j += 1; }
-      if (!pushNumber(digits, false)) return { result: null, error: "Invalid number" };
-      prev = "number"; i = j;
-      continue;
-    }
-    return { result: null, error: "Invalid character" };
-  }
-
-  const output: Array<string> = [];
-  const ops: string[] = [];
-  const precedence: Record<string, number> = { "+": 1, "-": 1, "*": 2, "/": 2, "%": 2 };
-
-  for (const token of tokens) {
-    if (token.type === "number") { output.push(token.value); continue; }
-    if (token.type === "operator") {
-      while (ops.length) { const top = ops[ops.length - 1]; if (top === "(") break; if (precedence[top] >= precedence[token.value]) { output.push(ops.pop() as string); } else break; }
-      ops.push(token.value); continue;
-    }
-    if (token.value === "(") { ops.push(token.value); continue; }
-    if (token.value === ")") {
-      while (ops.length && ops[ops.length - 1] !== "(") output.push(ops.pop() as string);
-      if (!ops.length) return { result: null, error: "Mismatched parentheses" };
-      ops.pop();
-    }
-  }
-  while (ops.length) { const op = ops.pop() as string; if (op === "(") return { result: null, error: "Mismatched parentheses" }; output.push(op); }
-
-  const stack: bigint[] = [];
-  for (const token of output) {
-    if (!"+-*/%".includes(token)) { stack.push(BigInt(token)); continue; }
-    if (stack.length < 2) return { result: null, error: "Invalid expression" };
-    const b = stack.pop() as bigint;
-    const a = stack.pop() as bigint;
-    if ((token === "/" || token === "%") && b === BigInt(0)) return { result: null, error: "Division by zero" };
-    switch (token) {
-      case "+": stack.push(a + b); break;
-      case "-": stack.push(a - b); break;
-      case "*": stack.push(a * b); break;
-      case "/": stack.push(a / b); break;
-      case "%": stack.push(a % b); break;
-    }
-  }
-  if (stack.length !== 1) return { result: null, error: "Invalid expression" };
-  return { result: stack[0], error: null };
-};

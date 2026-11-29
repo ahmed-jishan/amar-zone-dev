@@ -3,13 +3,15 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { Calendar as CalendarIcon } from 'lucide-react';
+import { formatLocalDateKey } from '../../utils/dateHelpers';
 
 interface Props {
+  today: string;
   selectedDate: Date;
   onDateChange: (date: Date) => void;
 }
 
-export default function DatePicker({ selectedDate, onDateChange }: Props) {
+export default function DatePicker({ today, selectedDate, onDateChange }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [tempDate, setTempDate] = useState(selectedDate);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -37,7 +39,6 @@ export default function DatePicker({ selectedDate, onDateChange }: Props) {
     const month = tempDate.getMonth();
     const daysCount = daysInMonth(tempDate);
     const startDay = firstDayOfMonth(tempDate);
-    const today = new Date();
     
     const days = [];
     for (let i = 0; i < startDay; i++) days.push(<div key={`empty-${i}`} className="h-8 w-8" />);
@@ -45,7 +46,7 @@ export default function DatePicker({ selectedDate, onDateChange }: Props) {
     for (let d = 1; d <= daysCount; d++) {
       const dateObj = new Date(year, month, d);
       const isSelected = dateObj.toDateString() === selectedDate.toDateString();
-      const isToday = dateObj.toDateString() === today.toDateString();
+      const isToday = formatLocalDateKey(dateObj) === today;
       days.push(
         <button
           key={d}

@@ -1,6 +1,7 @@
 // ── Notes Feature Types (Enhanced Premium) ──
 
 export type NoteType = 'text' | 'password' | 'image' | 'link'
+export type NewNoteType = Exclude<NoteType, 'password'>
 
 export type NoteCategory =
   | 'personal'
@@ -61,6 +62,23 @@ export interface LinkNote extends BaseNote {
 
 export type Note = TextNote | PasswordEntry | ImageNote | LinkNote
 
+export function noteStatus(note: BaseNote): NoteStatus {
+  return note.trashedAt != null ? 'trashed' : note.archivedAt != null ? 'archived' : 'active'
+}
+
+export function noteWebUrl(value: string, allowBareHost = false): string | null {
+  if (!value || /[\s<>\\]/.test(value)) return null
+  try {
+    const bare = allowBareHost && /^[\w-]+(?:\.[\w-]+)+(?=[:/?#]|$)/.test(value)
+    const url = new URL(bare ? `https://${value}` : value)
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null
+  } catch { return null }
+}
+
+export function isNoteImage(value: string): boolean {
+  return /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value)
+}
+
 export interface NoteCollection {
   notes: Note[]
 }
@@ -92,7 +110,7 @@ export interface NoteTemplate {
   name: string
   emoji: string
   description: string
-  type: NoteType
+  type: NewNoteType
   category: NoteCategory
   presetBody?: string
   presetTags?: string[]

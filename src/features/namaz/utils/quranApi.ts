@@ -1,5 +1,6 @@
 import { NAMAZ_STORAGE_KEYS } from '../constants/storageKeys';
 import { getItem, setItem } from './storageHelpers';
+import { SURAHS } from '../data/surahs';
 
 export interface QuranAyah {
   number: number;
@@ -10,6 +11,8 @@ export interface QuranAyah {
 }
 
 interface AlQuranEdition {
+  number: number;
+  edition: { identifier: string };
   ayahs: Array<{
     number: number;
     numberInSurah: number;
@@ -22,9 +25,7 @@ interface AlQuranResponse {
   data: AlQuranEdition[];
 }
 
-type QuranCache = Record<string, { savedAt: number; ayahs: QuranAyah[] }>;
-
-const CACHE_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 30;
+type QuranCache = Record<string, { surah: number; ayahs: QuranAyah[] }>;
 
 export const RECITER_AUDIO_FOLDERS = {
   alafasy: 'Alafasy_128kbps',
@@ -176,41 +177,42 @@ function toBanglaPronunciation(text: string): string {
     .trim();
 }
 
-export async function fetchSurahAyahs(surahNumber: number): Promise<QuranAyah[]> {
-  const cache = getItem<QuranCache>(NAMAZ_STORAGE_KEYS.quranCache, {});
-  const key = String(surahNumber);
-  const cached = cache[key];
-
-  if (cached && Date.now() - cached.savedAt < CACHE_MAX_AGE_MS) {
-    return cached.ayahs.map((ayah) => ({
-      ...ayah,
-      pronunciation: toBanglaPronunciation(ayah.arabic),
-    }));
-  }
+export async function fetchSurahAyahs(surahNumber: number, signal?: AbortSignal): Promise<QuranAyah[]> {
+  const surah = SURAHS.find(s => s.number === surahNumber);
+  if (!surah) throw new Error('Unknown surah');
+  const first = 1 + SURAHS.slice(0, surahNumber - 1).reduce((n, s) => n + s.verses, 0);
+  const cached = getItem<QuranCache>(NAMAZ_STORAGE_KEYS.quranCache, {})?.[surahNumber];
+  if (cached?.surah === surahNumber && Array.isArray(cached.ayahs) && cached.ayahs.length === surah.verses &&
+      cached.ayahs.every((a, i) => a?.number === first + i && a.numberInSurah === i + 1 &&
+        typeof a.arabic === 'string' && a.arabic.trim() && typeof a.bangla === 'string' && a.bangla.trim())) return cached.ayahs;
 
   const response = await fetch(
-    `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/quran-uthmani,bn.bengali`
+    `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/quran-uthmani,bn.bengali`, { signal }
   );
   if (!response.ok) throw new Error(`Unable to load Surah ${surahNumber}`);
 
   const payload = (await response.json()) as AlQuranResponse;
-  if (payload.code !== 200 || payload.data.length < 2) {
+  if (payload.code !== 200 || !Array.isArray(payload.data)) {
     throw new Error('Invalid Quran response');
   }
 
-  const [arabic, bangla] = payload.data;
-  const ayahs = arabic.ayahs.map((ayah, index) => ({
-    number: ayah.number,
-    numberInSurah: ayah.numberInSurah,
-    arabic: ayah.text,
-    bangla: bangla.ayahs[index]?.text ?? '',
-    pronunciation: toBanglaPronunciation(ayah.text),
-  }));
-
-  setItem<QuranCache>(NAMAZ_STORAGE_KEYS.quranCache, {
-    ...cache,
-    [key]: { savedAt: Date.now(), ayahs },
+  const edition = (id: string) => {
+    const result = payload.data.find(e => e.number === surahNumber && e.edition?.identifier === id);
+    if (!Array.isArray(result?.ayahs) || result.ayahs.length !== surah.verses) throw new Error('Incomplete or mismatched surah');
+    return new Map(result.ayahs.map(a => [a.numberInSurah, a]));
+  };
+  const arabic = edition('quran-uthmani'), bangla = edition('bn.bengali');
+  const ayahs = Array.from({ length: surah.verses }, (_, i) => {
+    const a = arabic.get(i + 1), b = bangla.get(i + 1);
+    if (a?.number !== first + i || b?.number !== a.number || typeof a.text !== 'string' || !a.text.trim() || typeof b.text !== 'string' || !b.text.trim()) {
+      throw new Error('Quran verse and translation do not match');
+    }
+    return { number: a.number, numberInSurah: i + 1, arabic: a.text, bangla: b.text, pronunciation: toBanglaPronunciation(a.text) };
   });
+  if (!signal?.aborted) {
+    try { setItem<QuranCache>(NAMAZ_STORAGE_KEYS.quranCache, { ...getItem<QuranCache>(NAMAZ_STORAGE_KEYS.quranCache, {}), [surahNumber]: { surah: surahNumber, ayahs } }); }
+    catch { /* A full cache must not discard the validated text for this reading session. */ }
+  }
 
   return ayahs;
 }

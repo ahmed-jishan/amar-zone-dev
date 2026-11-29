@@ -1,11 +1,13 @@
 // app/(tabs)/namaz/components/QiblaView/index.tsx
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import QiblaCompass from './QiblaCompass';
 import AccuracyMeter from './AccuracyMeter';
-import { getCurrentPrayerLocation, LocationPermissionError, reverseGeocodeLocation } from '@/lib/native/location';
+import { usePrefsStore } from '../../store/prefsStore';
+import { formatLocation } from '../../hooks/useLocationSync';
+import { hasPrayerLocation } from '../../utils/prayerTimesApi';
 import { triggerHaptic, vibrateBrowser } from '@/lib/native/haptics';
 import '../../qibla-premium.css';
 
@@ -53,12 +55,12 @@ const itemVariants = {
   },
 } as const;
 
-export default function QiblaView() {
-  const [location, setLocation] = useState<Location | null>(null);
-  const [locationState, setLocationState] = useState<LocationState>('loading');
-  const [locationError, setLocationError] = useState<string | null>(null);
-  const [qiblaAngle, setQiblaAngle] = useState<number | null>(null);
-  const [distanceKm, setDistanceKm] = useState<number | null>(null);
+export default function QiblaView({ detecting, onConfigure }: { detecting: boolean; onConfigure: () => void }) {
+  const saved = usePrefsStore(s => s.location);
+  const location: Location | null = hasPrayerLocation(saved) ? { lat: saved.latitude, lng: saved.longitude, city: formatLocation(saved) } : null;
+  const locationState: LocationState = location ? 'success' : detecting ? 'loading' : 'error';
+  const qiblaAngle = location ? calculateQibla(location.lat, location.lng) : null;
+  const distanceKm = location ? distanceToKaaba(location.lat, location.lng) : null;
   const [orientationPermissionGranted, setOrientationPermissionGranted] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -81,40 +83,6 @@ export default function QiblaView() {
     prevAlignedRef.current = isAligned;
   }, [isAligned]);
 
-  const getLocationAndQibla = useCallback(() => {
-    setLocationState('loading');
-    setLocationError(null);
-
-    void getCurrentPrayerLocation()
-      .then(async (position) => {
-        const lat = position.latitude;
-        const lng = position.longitude;
-
-        setQiblaAngle(calculateQibla(lat, lng));
-        setDistanceKm(distanceToKaaba(lat, lng));
-
-        try {
-          const place = await reverseGeocodeLocation(position);
-          setLocation({ lat, lng, city: place.displayName ?? place.city ?? 'Current location' });
-        } catch {
-          setLocation({ lat, lng, city: 'Current location' });
-        }
-
-        setLocationState('success');
-      })
-      .catch((error) => {
-        setLocationError(
-          error instanceof LocationPermissionError
-            ? 'Location permission is required. Allow location for SelfSync from phone settings.'
-            : error instanceof Error
-              ? error.message
-              : 'Location could not be detected.'
-        );
-        setLocationState('error');
-        console.error('Geolocation error:', error);
-      });
-  }, []);
-
   const requestOrientationPermission = async () => {
     if (isIOS && typeof (DeviceOrientationEvent as any).requestPermission === 'function') {
       try {
@@ -125,8 +93,6 @@ export default function QiblaView() {
       setOrientationPermissionGranted(true);
     }
   };
-
-  useEffect(() => { getLocationAndQibla(); }, [getLocationAndQibla]);
 
   useEffect(() => {
     if (!isIOS && 'DeviceOrientationEvent' in window) setOrientationPermissionGranted(true);
@@ -163,7 +129,7 @@ export default function QiblaView() {
           onClick={() => {
             triggerHaptic('light');
             vibrateBrowser(5);
-            getLocationAndQibla();
+            onConfigure();
           }}
           disabled={locationState === 'loading'}
           className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 bg-white/80 dark:bg-[rgba(13,15,20,0.78)] backdrop-blur-2xl border border-emerald-200/50 dark:border-[rgba(255,255,255,0.06)] disabled:opacity-50"
@@ -174,7 +140,7 @@ export default function QiblaView() {
           >
             <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
           </svg>
-          <span className="text-emerald-600 dark:text-emerald-400">রিফ্রেশ</span>
+          <span className="text-emerald-600 dark:text-emerald-400">লোকেশন সেটিংস</span>
         </motion.button>
       </motion.div>
 
@@ -216,13 +182,13 @@ export default function QiblaView() {
                   </svg>
                 </div>
                 <div className="flex-1">
-                  <p className="text-rose-300 text-sm font-medium">{locationError}</p>
+                  <p className="text-rose-300 text-sm font-medium">কিবলা জানতে লোকেশন সেট করুন।</p>
                   <motion.button
                     whileTap={{ scale: 0.95 }}
-                    onClick={getLocationAndQibla}
+                    onClick={onConfigure}
                     className="mt-2 text-xs text-emerald-400 font-semibold underline underline-offset-2 decoration-emerald-500/30"
                   >
-                    পুনরায় চেষ্টা করুন
+                    লোকেশন সেট করুন
                   </motion.button>
                 </div>
               </div>
@@ -250,7 +216,7 @@ export default function QiblaView() {
                       {location.city}
                     </p>
                     <p className="text-xs font-mono text-emerald-600/60 dark:text-emerald-400/40">
-                      {location.lat.toFixed(4)}° N, {location.lng.toFixed(4)}° E
+                      {location.lat.toFixed(4)}°, {location.lng.toFixed(4)}°
                     </p>
                   </div>
                   <div className="qp-live-badge">

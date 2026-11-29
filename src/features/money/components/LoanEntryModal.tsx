@@ -4,11 +4,13 @@ import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { todayISO, formatCurrency } from '../utils'
 import type { Loan } from '@/lib/types'
+import { parseMoneyInput, type MoneyResult } from '../ledger'
 
-export default function LoanEntryModal({ loan, type, onClose, onSubmit, translations: t, currencySymbol }: {
-  loan: Loan; type: 'repay' | 'add'; onClose: () => void; onSubmit: (loanId: string, amount: number, note: string, date: string) => void; translations: any; currencySymbol: string
+export default function LoanEntryModal({ loan, type, full, walletName, onClose, onSubmit, translations: t, currencySymbol }: {
+  loan: Loan; type: 'repay' | 'add'; full?: boolean; walletName?: string; onClose: () => void; onSubmit: (loanId: string, kind: 'added' | 'repaid', amount: number, note: string, date: string) => MoneyResult; translations: any; currencySymbol: string
 }) {
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(full ? String(loan.currentBalance) : '')
+  const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [date, setDate] = useState(todayISO())
   const [mounted, setMounted] = useState(false)
@@ -16,27 +18,23 @@ export default function LoanEntryModal({ loan, type, onClose, onSubmit, translat
 
   const maxAmount = loan.currentBalance
   const isRepay = type === 'repay'
+  const incoming = (loan.direction === 'given') === isRepay
+  const action = isRepay ? (incoming ? t.collect : t.repay) : (incoming ? t.borrowMore : t.lendMore)
 
   useEffect(() => {
     setMounted(true)
     document.body.style.overflow = 'hidden'
     // Auto-focus amount input after animation
-    setTimeout(() => amountRef.current?.focus(), 250)
-    return () => { document.body.style.overflow = '' }
+    const timer = setTimeout(() => amountRef.current?.focus(), 250)
+    return () => { clearTimeout(timer); document.body.style.overflow = '' }
   }, [])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    const val = parseFloat(amount)
-    if (!val || val <= 0) return
-    if (isRepay && val > maxAmount) return
-    onSubmit(loan.id, isRepay ? -val : val, note, date)
-    onClose()
+    const reason = onSubmit(loan.id, isRepay ? 'repaid' : 'added', parseMoneyInput(amount), note, date)
+    if (reason) setError(reason)
+    else onClose()
   }
-
-  const quickAmounts = isRepay
-    ? [maxAmount * 0.25, maxAmount * 0.5, maxAmount * 0.75, maxAmount]
-    : [1000, 5000, 10000, 20000]
 
   if (!mounted) return null
 
@@ -47,6 +45,7 @@ export default function LoanEntryModal({ loan, type, onClose, onSubmit, translat
 
       {/* Premium Modal Card */}
       <div
+        role="dialog" aria-modal="true" aria-label={action}
         className="relative w-full max-w-[400px] max-h-[90vh] overflow-y-auto rounded-[var(--mon-radius-2xl)] animate-[mon-scale-in_250ms_ease-out] mon-glass shadow-[0_32px_64px_rgba(0,0,0,0.5)]"
         style={{ border: '1px solid var(--mon-glass-border-2)' }}
         onClick={(e) => e.stopPropagation()}
@@ -60,19 +59,20 @@ export default function LoanEntryModal({ loan, type, onClose, onSubmit, translat
             <div
               className="w-10 h-10 rounded-xl flex items-center justify-center text-lg"
               style={{
-                background: isRepay ? 'var(--mon-income-bg)' : 'var(--mon-expense-bg)',
-                border: `1px solid ${isRepay ? 'var(--mon-income-glow)' : 'var(--mon-expense-glow)'}`
+                background: incoming ? 'var(--mon-income-bg)' : 'var(--mon-expense-bg)',
+                border: `1px solid ${incoming ? 'var(--mon-income-glow)' : 'var(--mon-expense-glow)'}`
               }}
             >
               {isRepay ? '💳' : '➕'}
             </div>
             <div>
               <h3 className="text-[17px] font-bold tracking-[-0.3px]" style={{ color: 'var(--mon-text-1)' }}>
-                {isRepay ? 'Repay' : 'Add'} — {loan.personName}
+                {action}: {loan.personName}
               </h3>
               <p className="text-[12px] mt-0.5" style={{ color: 'var(--mon-text-3)' }}>
-                Current balance: <span className="font-bold" style={{ color: 'var(--mon-gold)' }}>{formatCurrency(loan.currentBalance, currencySymbol)}</span>
+                Outstanding: <span className="font-bold" style={{ color: 'var(--mon-gold)' }}>{formatCurrency(loan.currentBalance, currencySymbol)}</span>
               </p>
+              <p className="text-xs">{incoming ? 'Into' : 'From'} wallet: {walletName || 'Original wallet unavailable'}</p>
             </div>
           </div>
           <button
@@ -93,13 +93,12 @@ export default function LoanEntryModal({ loan, type, onClose, onSubmit, translat
               <span className="text-[22px] font-light" style={{ color: 'var(--mon-text-3)' }}>{currencySymbol}</span>
               <input
                 ref={amountRef}
-                type="number"
+                type="text" inputMode="decimal" aria-label={t.amount}
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => { setAmount(e.target.value); setError('') }}
                 placeholder="0"
-                step="any"
                 className="w-36 bg-transparent text-[36px] font-black text-center outline-none tabular-nums"
-                style={{ color: isRepay ? 'var(--mon-income)' : 'var(--mon-expense)', caretColor: 'var(--mon-gold)' }}
+                style={{ color: incoming ? 'var(--mon-income)' : 'var(--mon-expense)', caretColor: 'var(--mon-gold)' }}
               />
             </div>
           </div>
@@ -111,7 +110,7 @@ export default function LoanEntryModal({ loan, type, onClose, onSubmit, translat
                 <button
                   key={pct}
                   type="button"
-                  onClick={() => setAmount(String(Math.round((maxAmount * pct) / 100)))}
+                  onClick={() => { setAmount(String(Math.round(maxAmount * pct) / 100)); setError('') }}
                   className="px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all active:scale-95"
                   style={{
                     background: 'var(--mon-surface-2)',
@@ -143,22 +142,21 @@ export default function LoanEntryModal({ loan, type, onClose, onSubmit, translat
             </div>
           </div>
 
-          {/* Submit Button */}
+          {error && <p role="alert" className="text-sm text-[var(--mon-expense)]">{error}</p>}
           <button
             type="submit"
-            disabled={!amount || parseFloat(amount) <= 0 || (isRepay && parseFloat(amount) > maxAmount)}
+            disabled={!amount || !walletName}
             className="w-full py-3.5 rounded-[var(--mon-radius-xl)] text-[15px] font-bold text-white transition-all active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed"
             style={{
-              background: isRepay
+              background: incoming
                 ? 'linear-gradient(135deg, var(--mon-income), #16a34a)'
                 : 'linear-gradient(135deg, var(--mon-expense), #dc2626)',
-              boxShadow: isRepay ? '0 8px 24px var(--mon-income-glow)' : '0 8px 24px var(--mon-expense-glow)',
+              boxShadow: incoming ? '0 8px 24px var(--mon-income-glow)' : '0 8px 24px var(--mon-expense-glow)',
             }}
           >
             <span className="flex items-center justify-center gap-2">
-              {isRepay ? '↓' : '↑'}
-              {isRepay ? t.repay : t.add}
-              {amount && parseFloat(amount) > 0 ? ` ${formatCurrency(parseFloat(amount), currencySymbol)}` : ''}
+              {action}
+              {parseMoneyInput(amount) > 0 ? ` ${formatCurrency(parseMoneyInput(amount), currencySymbol)}` : ''}
             </span>
           </button>
         </form>

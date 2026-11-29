@@ -1,97 +1,102 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Fingerprint, Lock, Unlock } from 'lucide-react'
+import { Capacitor } from '@capacitor/core'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import { verifyDeviceBiometric } from '@/features/settings/utils/biometricAuth'
-import { verifyPin } from '@/features/settings/utils/security'
+import { checkPinAttempt, hashPin, isLegacyPinHash, normalizePin, pinRetryUntil, resetPinRetries, validPin } from '@/features/settings/utils/security'
 
-export default function AppLockGate() {
-  const {
-    language,
-    pinEnabled,
-    pinHash,
-    biometricLockEnabled,
-    autoLockEnabled,
-    autoLockMinutes,
-    _hydrated,
-  } = useSettingsStore()
-  const shouldLock = _hydrated && pinEnabled && !!pinHash
-  const [locked, setLocked] = useState(false)
+export default function AppLockGate({ children, fallback }: { children: ReactNode; fallback?: ReactNode }) {
+  const bn = useSettingsStore(s => s.language === 'bn')
+  const pinEnabled = useSettingsStore(s => s.pinEnabled)
+  const pinHash = useSettingsStore(s => s.pinHash)
+  const biometric = useSettingsStore(s => s.biometricLockEnabled)
+  const autoLock = useSettingsStore(s => s.autoLockEnabled)
+  const minutes = useSettingsStore(s => s.autoLockMinutes)
+  const hydrated = useSettingsStore(s => s._hydrated)
+  const [mounted, setMounted] = useState(false)
+  const [unlockedFor, setUnlockedFor] = useState<string | null>(null)
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
-  const [checkingBiometric, setCheckingBiometric] = useState(false)
-  const [lastHiddenAt, setLastHiddenAt] = useState<number | null>(null)
-
-  const copy = useMemo(() => {
-    const bn = language === 'bn'
-    return {
-      title: bn ? 'অ্যাপ লকড' : 'App locked',
-      sub: bn ? 'চালু করতে PIN অথবা ফোন লক ব্যবহার করুন' : 'Use your PIN or phone lock to continue',
-      pinPlaceholder: '••••',
-      unlock: bn ? 'আনলক' : 'Unlock',
-      biometric: bn ? 'ফিঙ্গারপ্রিন্ট / ফোন লক' : 'Fingerprint / phone lock',
-      wrongPin: bn ? 'ভুল PIN' : 'Wrong PIN',
-    }
-  }, [language])
+  const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
+  const locked = pinEnabled && (!pinHash || unlockedFor !== pinHash)
 
   useEffect(() => {
-    if (!shouldLock) {
-      setLocked(false)
-      return
-    }
-    setLocked(true)
-  }, [shouldLock])
+    setMounted(true)
+    if (!Capacitor.isNativePlatform()) return
+    const frame = requestAnimationFrame(() => {
+      void import('@capacitor/splash-screen').then(({ SplashScreen }) => SplashScreen.hide({ fadeOutDuration: 100 })).catch(() => undefined)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   useEffect(() => {
-    if (!shouldLock) return
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        setLastHiddenAt(Date.now())
-        return
-      }
-
-      if (!autoLockEnabled || lastHiddenAt === null) return
-      const elapsedMinutes = (Date.now() - lastHiddenAt) / 60000
-      if (elapsedMinutes >= autoLockMinutes) setLocked(true)
+    if (!pinEnabled || locked || !autoLock) return
+    const duration = (Number.isFinite(minutes) ? Math.max(1, Math.min(60, minutes)) : 5) * 60000
+    let deadline = Date.now() + duration
+    const lock = () => { setUnlockedFor(null); setPin(''); setError('') }
+    let timer = window.setTimeout(lock, duration)
+    const onActivity = () => {
+      if (Date.now() >= deadline) { lock(); return }
+      deadline = Date.now() + duration
+      window.clearTimeout(timer)
+      timer = window.setTimeout(lock, duration)
     }
-    const handleBlur = () => setLastHiddenAt(Date.now())
-
-    document.addEventListener('visibilitychange', handleVisibility)
-    window.addEventListener('blur', handleBlur)
+    const checkOnReturn = () => { if (!document.hidden && Date.now() >= deadline) lock() }
+    document.addEventListener('pointerdown', onActivity, { passive: true })
+    document.addEventListener('keydown', onActivity)
+    document.addEventListener('wheel', onActivity, { passive: true })
+    document.addEventListener('visibilitychange', checkOnReturn)
+    window.addEventListener('pageshow', checkOnReturn)
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibility)
-      window.removeEventListener('blur', handleBlur)
+      window.clearTimeout(timer)
+      document.removeEventListener('pointerdown', onActivity)
+      document.removeEventListener('keydown', onActivity)
+      document.removeEventListener('wheel', onActivity)
+      document.removeEventListener('visibilitychange', checkOnReturn)
+      window.removeEventListener('pageshow', checkOnReturn)
     }
-  }, [autoLockEnabled, autoLockMinutes, lastHiddenAt, shouldLock])
+  }, [autoLock, locked, minutes, pinEnabled])
 
-  useEffect(() => {
-    if (!locked || !biometricLockEnabled) return
-    void handleBiometricUnlock()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locked, biometricLockEnabled])
+  if (!mounted) return <>{fallback ?? <div role="status">SelfSync</div>}</>
+  if (!hydrated) return <div role="alert" className="grid min-h-[100dvh] place-content-center gap-4 p-6 text-center">
+    <p>{bn ? 'লক সেটিংস পড়া যায়নি। আপনার তথ্য মুছে ফেলা হয়নি।' : 'Lock settings could not be read. Your data has not been erased.'}</p>
+    <p>{bn ? 'ফোনে জায়গা আছে কি না দেখুন। একমাত্র কপি থাকলে অ্যাপ মুছবেন না বা স্টোরেজ খালি করবেন না।' : 'Check device storage and the app version. Do not uninstall or clear app data if this is your only copy.'}</p>
+    <button onClick={() => window.location.reload()}>{bn ? 'আবার চেষ্টা করুন' : 'Retry'}</button>
+  </div>
+  if (!locked) return <>{children}</>
 
-  if (!locked) return null
-
-  const handlePinUnlock = () => {
-    if (verifyPin(pin, pinHash)) {
-      setError('')
-      setPin('')
-      setLocked(false)
-      return
-    }
-    setError(copy.wrongPin)
-  }
-
-  async function handleBiometricUnlock() {
-    setCheckingBiometric(true)
-    const ok = await verifyDeviceBiometric()
-    setCheckingBiometric(false)
-    if (ok) {
-      setError('')
-      setPin('')
-      setLocked(false)
+  async function unlock(device = false) {
+    if (pending.current || !pinHash) return
+    pending.current = true
+    setBusy(true)
+    try {
+      if (device) {
+        if (!biometric || !await verifyDeviceBiometric()) {
+          setError(bn ? 'ফোন লক দিয়ে যাচাই হয়নি। PIN ব্যবহার করুন।' : 'Device authentication did not complete. Use your app PIN.')
+          return
+        }
+        resetPinRetries()
+      } else {
+        const result = await checkPinAttempt(pin, pinHash)
+        if (result !== 'ok') {
+          const seconds = Math.max(1, Math.ceil((pinRetryUntil() - Date.now()) / 1000))
+          setError(result === 'wait' ? (bn ? `${seconds} সেকেন্ড পরে চেষ্টা করুন।` : `Try again in ${seconds} seconds.`) : (bn ? 'ভুল PIN' : 'Incorrect PIN'))
+          setPin('')
+          return
+        }
+      }
+      const upgraded = !device && isLegacyPinHash(pinHash) && validPin(pin) ? await hashPin(pin) : pinHash
+      if (useSettingsStore.getState().pinHash !== pinHash) return
+      if (upgraded !== pinHash) useSettingsStore.getState().update({ pinHash: upgraded })
+      setPin(''); setError(''); setUnlockedFor(upgraded)
+    } catch {
+      setError(bn ? 'PIN যাচাই করা যায়নি। আবার চেষ্টা করুন।' : 'Could not verify the PIN. Try again.')
+    } finally {
+      pending.current = false
+      setBusy(false)
     }
   }
 
@@ -101,38 +106,36 @@ export default function AppLockGate() {
         <div className="app-lock-icon">
           <Lock size={24} />
         </div>
-        <h2 id="app-lock-title" className="app-lock-title">{copy.title}</h2>
-        <p className="app-lock-sub">{copy.sub}</p>
+        <h2 id="app-lock-title" className="app-lock-title">{bn ? 'অ্যাপ লক করা আছে' : 'App locked'}</h2>
+        <p className="app-lock-sub">{!pinHash ? (bn ? 'PIN সেটিংস অসম্পূর্ণ। সংরক্ষিত তথ্য পরিবর্তন করা হয়নি।' : 'Incomplete PIN settings. Stored data has not been changed.') : (bn ? 'চালু করতে আপনার PIN দিন।' : 'Enter your app PIN to continue.')}</p>
 
-        {biometricLockEnabled && (
-          <button className="app-lock-biometric" onClick={handleBiometricUnlock} disabled={checkingBiometric}>
+        {biometric && pinHash && (
+          <button className="app-lock-biometric" onClick={() => void unlock(true)} disabled={busy}>
             <Fingerprint size={18} />
-            {checkingBiometric ? 'Checking...' : copy.biometric}
+            {bn ? 'ফোন লক ব্যবহার করুন' : 'Use device authentication'}
           </button>
         )}
 
-        <div className="app-lock-pin-row">
+        <form className="app-lock-pin-row" onSubmit={e => { e.preventDefault(); void unlock() }}>
           <input
             className="app-lock-pin"
             type="password"
-            inputMode="numeric"
+            inputMode={isLegacyPinHash(pinHash) ? 'text' : 'numeric'}
             maxLength={8}
-            placeholder={copy.pinPlaceholder}
+            aria-label={bn ? 'অ্যাপ PIN' : 'App PIN'}
+            autoComplete="current-password"
             value={pin}
             onChange={(event) => {
               setError('')
-              setPin(event.target.value.replace(/\D/g, ''))
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') handlePinUnlock()
+              setPin(isLegacyPinHash(pinHash) ? event.target.value : normalizePin(event.target.value))
             }}
             autoFocus
           />
-          <button className="app-lock-unlock" onClick={handlePinUnlock} aria-label={copy.unlock}>
+          <button type="submit" className="app-lock-unlock" disabled={busy || !pinHash || !pin} aria-label={bn ? 'আনলক' : 'Unlock'}>
             <Unlock size={18} />
           </button>
-        </div>
-        {error && <p className="app-lock-error">{error}</p>}
+        </form>
+        {error && <p role="alert" className="app-lock-error">{error}</p>}
       </div>
 
       <style>{`
@@ -145,7 +148,6 @@ export default function AppLockGate() {
           justify-content: center;
           padding: 20px;
           background: radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.18), transparent 35%), rgba(6, 8, 13, 0.92);
-          backdrop-filter: blur(18px);
         }
         .app-lock-card {
           width: min(100%, 360px);
