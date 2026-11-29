@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core'
+import { clientId } from './googleProject.cjs'
 
 export type GDriveUserInfo = { email?: string; name?: string; picture?: string }
 export type GDriveBackupFile = { id: string; name: string; size?: string; createdTime?: string; modifiedTime?: string }
@@ -17,12 +18,8 @@ declare global {
   }
 }
 
-function clientId(raw?: string) {
-  const value = raw?.trim() || ''
-  return /^\d+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(value) ? value : ''
-}
-const WEB_ID = clientId(process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID)
-const ANDROID_ID = clientId(process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID)
+const WEB_ID = clientId(process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID, 'web')
+const ANDROID_ID = clientId(process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID, 'android')
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata'
 const FILES = 'https://www.googleapis.com/drive/v3/files'
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files'
@@ -31,6 +28,7 @@ const GIS_URL = 'https://accounts.google.com/gsi/client'
 let gisLoading: Promise<void> | undefined
 
 export function hasWebOAuthConfig() { return Boolean(WEB_ID) }
+export function hasNativeOAuthConfig() { return Boolean(ANDROID_ID) }
 
 export function timedGoogleCall<T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController()

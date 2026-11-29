@@ -3,11 +3,15 @@ const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
 const { chromium } = require('playwright-core')
+const { loadEnvConfig } = require('@next/env')
+const { clientId } = require('../src/lib/sync/googleProject.cjs')
 
 const root = path.resolve(__dirname, '../out')
 const mime = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.txt': 'text/plain', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg' }
 
 async function main() {
+  loadEnvConfig(path.resolve(__dirname, '..'), false)
+  const expectWebGmail = Boolean(clientId(process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID, 'web'))
   assert.ok(fs.existsSync(path.join(root, 'index.html')), 'Run npm run build first')
   const server = http.createServer((req, res) => {
     try {
@@ -127,6 +131,11 @@ async function main() {
       await p.goto(origin + route, { waitUntil: 'domcontentloaded' })
       await p.locator('nav.shell-nav').waitFor()
       await p.waitForFunction(() => document.querySelector('main.shell-content')?.innerText.trim().length > 12)
+      if (route === '/mail/') {
+        const connect = p.getByRole('button', { name: 'Connect Gmail', exact: true })
+        await connect.waitFor()
+        assert.equal(await connect.isEnabled(), expectWebGmail, 'Exported Gmail availability must match the current Web client configuration')
+      }
     }
     await phone.context.close()
 

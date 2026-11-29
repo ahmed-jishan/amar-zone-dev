@@ -2,18 +2,26 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { webcrypto } = require('node:crypto')
-const { Capacitor } = require('@capacitor/core')
+const core = require('@capacitor/core'), { Capacitor } = core
 
 // Nothing in this file may fall back to the machine's OAuth config, real storage or network.
 require('./register.cjs')
 globalThis.fetch = async () => assert.fail('Unstubbed network request')
 Object.defineProperty(globalThis, 'crypto', { configurable: true, value: webcrypto })
 const DRIVE = 'https://www.googleapis.com/auth/drive.appdata', MAIL = 'https://www.googleapis.com/auth/gmail.modify'
+const EMAIL = 'https://www.googleapis.com/auth/userinfo.email'
+const CLIENTS = { web: '100000000001-fictionalweb.apps.googleusercontent.com', android: '100000000001-fictionalandroid.apps.googleusercontent.com' }
+const project = require('@/lib/sync/googleProject.cjs')
+const validateClient = project.clientId
+const testRegistration = { targetProject: { id: 'fixture', number: '100000000001' }, web: {clientId: CLIENTS.web}, android: { clientId: CLIENTS.android } }
+const clientFixture = test.mock.method(project, 'clientId', (value, platform) => validateClient(value, platform, testRegistration))
+test.after(() => clientFixture.mock.restore())
 const modules = ['@/lib/mail/gmailCleaner', '@/lib/mail/gmailAuth', '@/lib/sync/gdrive-auth']
 let loaded
 function reload(configured = true) {
-  process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID = configured ? '123-fictionalweb.apps.googleusercontent.com' : ''
-  process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID = configured ? '123-fictionalandroid.apps.googleusercontent.com' : ''
+  const ids = configured === true ? CLIENTS : configured || {}
+  process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID = ids.web || ''
+  process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID = ids.android || ''
   for (const path of modules) delete require.cache[require.resolve(path)]
   loaded = { configured, app: Object.assign({}, ...modules.map(path => require(path))) }
   return loaded.app
@@ -56,7 +64,8 @@ function fixture(count = 0, configured = true) {
     const [, kind, owner] = token.split(':')
     const email = `${owner}@example.test`, messages = f.boxes[owner]
     if (url.origin === 'https://www.googleapis.com' && url.pathname === '/oauth2/v3/userinfo') {
-      return json({ sub: `google-sub-${owner}`, email, email_verified: true, name: 'Fixture' })
+      assert.equal(init.cache, 'no-store')
+      return json({ sub: `google-sub-${owner}`, email, email_verified: !f.unverified, name: 'Fixture' })
     }
     if (url.origin === 'https://www.googleapis.com' && url.pathname === '/drive/v3/files') {
       assert.equal(kind, 'drive'); assert.equal(url.searchParams.get('spaces'), 'appDataFolder')
@@ -66,7 +75,10 @@ function fixture(count = 0, configured = true) {
     assert.equal(kind, 'mail', 'Gmail cannot consume a Drive token')
     assert.match(url.pathname, /^\/gmail\/v1\/users\/me\//)
     const path = url.pathname.slice('/gmail/v1/users/me'.length)
-    if (path === '/profile') return json({ emailAddress: email })
+    if (path === '/profile') {
+      assert.equal(init.cache, 'no-store'); assert.equal(url.searchParams.get('fields'), 'emailAddress')
+      return f.profile ? f.profile(email) : json({ emailAddress: email })
+    }
     if (path === '/messages') {
       f.lists++
       assert.equal(init.method, 'GET'); assert.equal(url.searchParams.get('fields'), 'messages(id),nextPageToken')
@@ -123,6 +135,20 @@ function fixture(count = 0, configured = true) {
   return Object.assign(f, { app, google })
 }
 
+function nativeFixture(t) {
+  const device = { platform: 'android', available: true, registrations: 0, calls: 0 }
+  t.mock.method(Capacitor, 'getPlatform', () => device.platform)
+  t.mock.method(Capacitor, 'isNativePlatform', () => device.platform !== 'web')
+  t.mock.method(Capacitor, 'isPluginAvailable', name => { assert.equal(name, 'GmailConsent'); return device.available })
+  t.mock.method(core, 'registerPlugin', (...args) => {
+    assert.deepEqual(args, ['GmailConsent']); device.registrations++
+    return { async authorize(...options) { assert.deepEqual(options, []); device.calls++; return device.grant() } }
+  })
+  const f = fixture(0, { ...CLIENTS })
+  device.grant = () => ({ accessToken: `fixture:mail:${f.owner}`, scopes: ['openid', EMAIL, MAIL] })
+  return Object.assign(f, { device })
+}
+
 test('mail: local-only builds ignore old IDs, tokens and settings; no Google call or cached promise', async () => {
   const f = fixture(0, false)
   process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'old-fallback-must-not-enable-signin'
@@ -138,12 +164,132 @@ test('mail: local-only builds ignore old IDs, tokens and settings; no Google cal
   assert.equal(f.requests, 0); assert.equal(f.grants.length, 0)
 })
 
-test('mail: native Gmail is disabled without starting a plugin or GIS grant; native Drive can remain configured', async t => {
-  const f = fixture()
-  t.mock.method(Capacitor, 'isNativePlatform', () => true); t.mock.method(Capacitor, 'getPlatform', () => 'android')
-  assert.equal(f.app.gdriveAuth.isConfigured(), true)
-  await assert.rejects(f.app.gmailAuth.connect(), /native app cannot request Gmail permission separately/)
+test('mail: iOS, old APKs and missing, invalid or wrong-project Android configurations cannot start consent', async t => {
+  const f = nativeFixture(t), device = f.device
+  for (const [platform, available, ids, reason] of [
+    ['ios', true, CLIENTS, /unavailable in this native app/], ['android', false, CLIENTS, /does not include separate Gmail consent/],
+    ...[{}, { web: CLIENTS.web }, { ...CLIENTS, android: 'not-a-client' },
+      { ...CLIENTS, android: '999-fictionalandroid.apps.googleusercontent.com' }, { ...CLIENTS, android: CLIENTS.web }].map(ids => ['android', true, ids, /not configured/]),
+  ]) {
+    device.platform = platform; device.available = available
+    const app = reload(ids)
+    if (!available) assert.equal(app.gdriveAuth.isConfigured(), true, 'an old APK can still use Drive')
+    assert.match(app.gmailUnavailable(), reason); await assert.rejects(app.gmailAuth.connect(), reason)
+    assert.equal(app.gmailAuth.current(), null)
+  }
+  assert.equal(device.registrations, 0); assert.equal(device.calls, 0); assert.equal(f.requests, 0); assert.deepEqual(f.grants, [])
+  device.platform = 'web'
+  const web = reload({ web: CLIENTS.web })
+  assert.equal(web.gmailUnavailable(), null); assert.equal((await web.gmailAuth.connect()).id, 'google-sub-a')
+  assert.equal(f.grants[0].scope, `openid email ${MAIL}`); assert.equal(device.registrations, 0)
+})
+
+test('mail: Android-only configuration does not enable Drive; a rejected APK identity opens no Gmail session', async t => {
+  const f = nativeFixture(t)
+  const app = reload({ android: CLIENTS.android })
+  assert.equal(app.gmailUnavailable(), null)
+  assert.equal(app.gdriveAuth.isConfigured(), false)
+  f.device.grant = () => { throw Object.assign(new Error('native detail'), { code: 'APK_REGISTRATION_MISMATCH' }) }
+  await assert.rejects(app.gmailAuth.connect(), /registered SelfSync Android client, package and signing certificate/)
+  assert.equal(f.requests, 0); assert.equal(app.gmailAuth.current(), null)
+  f.device.grant = () => ({ accessToken: 'fixture:mail:a', scopes: ['openid', EMAIL, MAIL] })
+  assert.equal((await app.gmailAuth.connect()).id, 'google-sub-a')
+  assert.deepEqual(f.grants, [])
+})
+
+test('mail: Android consent is opt-in and independent of an already connected Drive account', async t => {
+  const f = nativeFixture(t), { gmailAuth, gdriveAuth } = f.app, device = f.device
+  device.platform = 'web'; await gdriveAuth.connect()
+  device.platform = 'android'; f.owner = 'b'
+  const before = f.requests
+  assert.equal(f.app.gmailUnavailable(), null); assert.equal(gmailAuth.current(), null); assert.equal(device.registrations, 0); assert.equal(device.calls, 0)
+  const account = await gmailAuth.connect()
+  assert.equal(device.calls, 1); assert.equal(f.requests, before + 2); assert.equal(f.grants.length, 1)
+  assert.deepEqual(account, { id: 'google-sub-b', email: 'b@example.test' }); assert.ok(Object.isFrozen(account))
+  assert.equal(gmailAuth.credential(account), 'fixture:mail:b'); assert.equal(localStorage.length, 0)
+  device.grant = async () => { throw Object.assign(new Error('private bridge detail'), { code: 'CANCELLED' }) }
+  await assert.rejects(gmailAuth.connect(), { message: 'Gmail sign-in was cancelled.' })
+  assert.equal(gmailAuth.current(), null); assert.throws(() => gmailAuth.credential(account), /account changed/)
+  device.grant = () => { throw Object.assign(new Error('private bridge detail'), { code: 'SCOPES_REJECTED' }) }
+  await assert.rejects(gmailAuth.connect(), /only the required permissions/)
+  assert.equal(await gdriveAuth.getValidToken(), 'fixture:drive:a'); assert.equal(f.requests, before + 2)
+  assert.equal(f.grants.length, 1); assert.equal(device.registrations, 1); assert.equal(localStorage.length, 0)
+})
+
+test('mail: Android rejects malformed grants, missing identity scopes and unexpected permissions before sending a bearer', async t => {
+  const f = nativeFixture(t), { gmailAuth } = f.app, valid = f.device.grant()
+  for (const grant of [null, {}, { ...valid, accessToken: '' }, { ...valid, accessToken: 'bad\r\nheader' },
+    ...[null, `openid email ${MAIL}`, ['openid', 'email'], ['openid', MAIL], ['email', MAIL],
+      [...valid.scopes, 'profile'], [...valid.scopes, DRIVE], ['openid', MAIL, 'https://mail.google.com/']].map(scopes => ({ ...valid, scopes }))]) {
+    f.device.grant = () => grant
+    await assert.rejects(gmailAuth.connect(), /only the required permissions/)
+    assert.equal(gmailAuth.current(), null)
+  }
+  for (const expiresIn of [null, '90', 0, 30, NaN, Infinity, Number.MAX_VALUE]) {
+    f.device.grant = () => ({ ...valid, expiresIn })
+    await assert.rejects(gmailAuth.connect(), /expired or invalid/)
+  }
   assert.equal(f.requests, 0); assert.deepEqual(f.grants, [])
+  f.device.grant = () => ({ ...valid, scopes: ['openid', 'email', MAIL] })
+  assert.equal((await gmailAuth.connect()).id, 'google-sub-a'); assert.equal(f.requests, 2)
+  gmailAuth.disconnect(); assert.equal(gmailAuth.current(), null); assert.equal(gmailAuth.expiresAt(), 0)
+})
+
+test('mail: Android requires verified userinfo and a matching Gmail mailbox, including after a failed network or profile check', async t => {
+  const f = nativeFixture(t), { gmailAuth } = f.app
+  f.unverified = true
+  await assert.rejects(gmailAuth.connect(), /verified account identity/); assert.equal(f.requests, 1)
+  f.unverified = false
+  for (const [profile, reason] of [[() => json({ emailAddress: 'b@example.test' }), /verify the selected Gmail mailbox/],
+    [() => json({}, 401), /verify the selected Gmail mailbox/], [() => { throw new TypeError('Failed to fetch') }, /Failed to fetch/]]) {
+    f.profile = profile
+    await assert.rejects(gmailAuth.connect(), reason); assert.equal(gmailAuth.current(), null); assert.equal(gmailAuth.expiresAt(), 0)
+  }
+  f.profile = email => json({ emailAddress: email.toUpperCase() })
+  assert.equal((await gmailAuth.connect()).email, 'a@example.test'); assert.equal(f.requests, 9)
+  assert.deepEqual(f.grants, []); assert.equal(localStorage.length, 0)
+})
+
+test('mail: disconnect and a superseding connect ignore late native consent and mailbox replies', async t => {
+  const f = nativeFixture(t), { gmailAuth } = f.app, valid = f.device.grant
+  for (const phase of ['consent', 'profile']) {
+    let release, enter
+    const entered = new Promise(resolve => { enter = resolve })
+    const hold = () => new Promise(resolve => { release = resolve; enter() })
+    f.owner = 'a'
+    if (phase === 'consent') f.device.grant = hold; else f.profile = hold
+    const old = gmailAuth.connect(); await entered
+    if (phase === 'consent') gmailAuth.disconnect()
+    f.device.grant = valid; f.profile = null; f.owner = 'b'
+    const fresh = gmailAuth.connect()
+    await assert.rejects(old, /cancelled/)
+    const current = await fresh, requests = f.requests
+    release(phase === 'consent' ? { ...valid(), accessToken: 'fixture:mail:a' } : json({ emailAddress: 'a@example.test' }))
+    await new Promise(setImmediate)
+    assert.equal(gmailAuth.current(), current); assert.equal(current.email, 'b@example.test'); assert.equal(f.requests, requests)
+  }
+  assert.equal(f.requests, 6); assert.deepEqual(f.grants, [])
+})
+
+test('mail: no SDK expiry uses only a local five-minute limit; an earlier Gmail 401 ends it without silent reauthorization', async t => {
+  const f = nativeFixture(t), { gmailAuth, previewGmail } = f.app, valid = f.device.grant
+  let now = 1_000_000
+  t.mock.method(Date, 'now', () => now)
+  const account = await gmailAuth.connect()
+  assert.equal(gmailAuth.expiresAt(), now + 5 * 60_000)
+  now = gmailAuth.expiresAt(); assert.equal(gmailAuth.current(), null); assert.throws(() => gmailAuth.credential(account), /local session ended/)
+  f.device.grant = () => ({ ...valid(), expiresIn: 90 })
+  await gmailAuth.connect(); assert.equal(gmailAuth.expiresAt(), now + 60_000)
+  f.profile = email => { now += 90_000; return json({ emailAddress: email }) }
+  await assert.rejects(gmailAuth.connect(), /ended before verification/); assert.equal(gmailAuth.current(), null)
+  f.profile = null; f.device.grant = valid
+  const fresh = await gmailAuth.connect(), calls = f.device.calls
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    assert.ok(String(input).startsWith(`${f.app.GMAIL_BASE}/messages?`)); assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer fixture:mail:a')
+    return json({}, 401)
+  })
+  await assert.rejects(previewGmail(fresh, 'large-10m'), /Gmail permission expired/)
+  assert.equal(gmailAuth.current(), null); assert.equal(gmailAuth.expiresAt(), 0); assert.equal(f.device.calls, calls); assert.deepEqual(f.grants, [])
 })
 
 test('mail: denying a separate Gmail grant does not disconnect Drive or confer mail access', async () => {
@@ -157,7 +303,7 @@ test('mail: denying a separate Gmail grant does not disconnect Drive or confer m
   assert.equal(await gdriveAuth.getValidToken(), 'fixture:drive:a')
   f.deny = false; f.owner = 'b'
   assert.equal((await gmailAuth.connect()).email, 'b@example.test')
-  assert.ok(f.grants.slice(1).every(c => c.scope.includes(MAIL) && !c.scope.includes(DRIVE)))
+  assert.ok(f.grants.slice(1).every(c => c.scope === `openid email ${MAIL}` && c.prompt === 'consent select_account'))
   assert.ok(f.grants.every(c => c.include_granted_scopes === false)); assert.equal(localStorage.length, 0)
   await gdriveAuth.disconnect(); assert.equal(gmailAuth.current().email, 'b@example.test')
   gmailAuth.disconnect(); assert.equal(gmailAuth.current(), null)

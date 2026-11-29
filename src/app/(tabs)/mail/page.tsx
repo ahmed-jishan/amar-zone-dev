@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
 import { Mail, ShieldCheck, Trash2, Undo2 } from 'lucide-react'
 import { gmailAuth, gmailUnavailable, type MailAccount } from '@/lib/mail/gmailAuth'
 import {
@@ -72,7 +73,7 @@ export default function MailCleanerPage() {
     } finally {
       active.current = null
       if (mounted.current) {
-        if (controller.signal.aborted) setNotice('Stopped. Check the operation history for any requests already sent.')
+        if (controller.signal.aborted) setNotice(name === 'Connecting' ? 'Gmail sign-in cancelled. No mailbox was connected.' : 'Stopped. Check the operation history for any requests already sent.')
         setAccount(gmailAuth.current()); setRevision(n => n + 1); setBusy(''); setStopping(false); setProgress(null)
       }
     }
@@ -137,7 +138,7 @@ export default function MailCleanerPage() {
       </section> : <>
         <section className={`${card} flex flex-wrap items-center justify-between gap-2`}>
           <div className="min-w-0"><h2 className="text-xs font-bold uppercase tracking-wide text-[rgb(var(--muted))]">Mailbox for this tab</h2><p className="break-all font-semibold">{account.email}</p></div>
-          <div className="flex flex-wrap gap-2"><button className={button} disabled={!!busy} onClick={connect}>Switch account</button>
+          <div className="flex flex-wrap gap-2"><button className={button} disabled={!!busy} onClick={connect}>{Capacitor.getPlatform() === 'android' ? 'Reconnect Gmail' : 'Switch account'}</button>
             <button className={button} disabled={!!busy} onClick={() => { gmailAuth.disconnect(); setAccount(null); setPreview(null); setError(''); setAddress(''); setNotice('Disconnected from this tab. To revoke Google permissions, use your Google Account settings.') }}>Disconnect</button></div>
         </section>
 

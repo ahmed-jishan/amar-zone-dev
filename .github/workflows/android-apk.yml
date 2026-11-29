@@ -21,9 +21,6 @@ jobs:
   verify-and-build:
     runs-on: ubuntu-latest
     timeout-minutes: 50
-    env:
-      NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ inputs.production && secrets.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || '' }}
-      NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID: ${{ inputs.production && secrets.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,6 +32,19 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: npm ci
+      - name: Use registered public OAuth clients for production
+        if: ${{ inputs.production }}
+        run: |
+          node <<'NODE'
+          const { registration, clientId } = require('./src/lib/sync/googleProject.cjs')
+          for (const platform of ['web', 'android']) {
+            const id = registration[platform].clientId
+            if (!id || clientId(id, platform) !== id) throw new Error(`Invalid ${platform} client registration`)
+            require('node:fs').appendFileSync(process.env.GITHUB_ENV, `NEXT_PUBLIC_GOOGLE_${platform.toUpperCase()}_CLIENT_ID=${id}\n`)
+          }
+          NODE
+      - if: ${{ inputs.production }}
+        run: npm run google:check:android
       - run: npm test
       - run: npm run lint
       - run: npm run typecheck
@@ -68,6 +78,7 @@ jobs:
           path: android/app/build/outputs/apk/preview/app-preview.apk
           if-no-files-found: error
       - name: Build and verify production signatures
+        id: production_signing
         if: ${{ inputs.production }}
         working-directory: android
         env:
@@ -87,16 +98,26 @@ jobs:
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           apk=app/build/outputs/apk/release/app-release.apk
           aab=app/build/outputs/bundle/release/app-release.aab
-          actual=$("$signer" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+          certificates=$("$signer" verify --print-certs "$apk")
+          actual=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' <<< "$certificates")
           test "$actual" = "$expected"
+          package=$("$(dirname "$signer")/aapt" dump badging "$apk" | awk -F"'" '/^package: name=/ {print $2}')
+          test "$package" = "$(node -p "require('./gmail-registration.json').android.packageName")"
           jarsigner -verify "$aab" | grep -F 'jar verified.'
           bundle=$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/ {print $2; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
           test "$bundle" = "$expected"
+          installed_sha1=$(awk '/^Signer #[0-9]+ certificate SHA-1 digest:/ {print $NF}' <<< "$certificates")
+          registered_sha1=$(node -p "require('./gmail-registration.json').android.certificateSha1.replaceAll(':', '').toLowerCase()")
+          if [[ "$installed_sha1" == "$registered_sha1" ]]; then
+            echo "apk_path=android/$apk" >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::This is not the OAuth app-signing certificate. Only the signed bundle will be uploaded; test the Play-signed install, not a sideloaded upload-key APK.'
+          fi
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.production }}
         with:
           name: SelfSync-production
           path: |
-            android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/bundle/release/app-release.aab
+            ${{ steps.production_signing.outputs.apk_path }}
           if-no-files-found: error

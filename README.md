@@ -9,7 +9,7 @@ SelfSync is a local-first productivity app for Android. Start in **Today** to ca
 | Prayer and Quran | Prayer times are calculated locally for the configured location and method. Check the location, calculation settings and device notification permissions. New Quran text/audio, reverse geocoding and nearby lookups may require internet. |
 | Notes, health and Zakat | Notes use Trash before permanent deletion. Previously stored password notes are not an encrypted vault. BMI handles metric and imperial measurements; Zakat distinguishes manual, online, cached and unavailable rates. |
 | Backup and privacy | Preview a versioned file before restore. Device credentials and password notes are not portable. The app PIN guards the interface, not the underlying record storage. Keep a verified backup before replacing an installation. |
-| Optional connections | Encrypted Drive backups are manual generations, not continuous two-way sync. Optical QR and internet-assisted peer transfer have different requirements. Gmail cleanup is optional on a configured **web** client, not in the native Android build. |
+| Optional connections | Encrypted Drive backups are manual generations, not continuous two-way sync. Optical QR and internet-assisted peer transfer have different requirements. Gmail requires its own user-initiated grant, separate from Drive. Older local-only APKs do not acquire a connection when Cloud settings change. |
 
 See the [Bengali audit and verification notes](SELFSYNC_AUDIT_BN.md). The original findings refer to commit `4913131`; check the implementation update for current results and outstanding device tests.
 
@@ -42,7 +42,7 @@ From `android/`, run `bash gradlew :app:testDebugUnitTest :app:assemblePreview` 
 
 **Production** retains `com.selfsync.app` and uses version code `2` (`1.1.0`). Set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` privately, then run `:app:assembleRelease :app:bundleRelease`. Use the same signing identity as the previously distributed app (or the existing Play App Signing/upload arrangement). The production build rejects missing signing configuration; it never substitutes a debug key. In GitHub Actions pushes build a preview; production requires an explicit workflow dispatch with `production` selected and signing secrets configured.
 
-Google client IDs are optional: leave **both** unset for a local-only build. For a connected distribution see [Google account setup](GOOGLE_AUTH_FIX.md). Never bundle a client secret, private key or keystore password.
+Google client IDs are optional: leave **both** unset for a local-only build. The official Android Gmail registration is recorded in [`android/gmail-registration.json`](android/gmail-registration.json), not in the preview signing configuration. Confirm its Cloud project, set the public Android ID, and run `npm run google:check:android` before building a connected release. A Web ID is not needed for Android Gmail alone. Web Gmail uses a Web client; Android Drive requires both types. See [project and signer checks](GOOGLE_AUTH_FIX.md). Never bundle a client secret, private key or keystore password.
 
 ## Device acceptance
 

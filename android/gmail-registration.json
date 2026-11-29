@@ -1,0 +1,15 @@
+{
+  "targetProject": {
+    "id": "total-casing-357211",
+    "number": "1015865101368"
+  },
+  "web": {
+    "clientId": "1015865101368-f64lta5461e0ns0m2mj0mtejaqqugodh.apps.googleusercontent.com"
+  },
+  "android": {
+    "displayName": "SelfSync",
+    "packageName": "com.selfsync.app",
+    "certificateSha1": "74:84:95:F9:3D:C7:1F:1A:DF:BB:46:27:31:88:A2:83:3C:1D:CA:A4",
+    "clientId": "1015865101368-3dj3bdaikbr2a58kmg5jespf17f607qi.apps.googleusercontent.com"
+  }
+}

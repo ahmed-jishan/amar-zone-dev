@@ -41,6 +41,10 @@
 
         </activity>
 
+        <activity android:name=".GmailConsentActivity" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" android:persistableMode="persistNever" />
+
         <activity android:name=".CaptureActivity" android:exported="true"
             android:theme="@android:style/Theme.NoDisplay" android:taskAffinity=""
             android:noHistory="true" android:excludeFromRecents="true" android:persistableMode="persistNever">

@@ -1,6 +1,9 @@
 apply plugin: 'com.android.application'
 
 def releaseStorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def gmailRegistration = new groovy.json.JsonSlurper().parseText(
+    providers.fileContents(rootProject.layout.projectDirectory.file('gmail-registration.json')).asText.get()
+).android
 android {
     namespace "com.selfsync.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -10,6 +13,9 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 2
         versionName "1.1.0"
+        resValue 'string', 'gmail_registered_package', gmailRegistration.packageName
+        resValue 'string', 'gmail_registered_client_id', gmailRegistration.clientId
+        resValue 'string', 'gmail_registered_certificate_sha1', gmailRegistration.certificateSha1
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -67,6 +73,8 @@ dependencies {
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    // 21.5+ requires API 23 or higher. Keep the existing API 22 install floor.
+    implementation 'com.google.android.gms:play-services-auth:21.4.0'
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

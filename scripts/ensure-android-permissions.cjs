@@ -1,21 +1,9 @@
 const fs = require('fs')
 const path = require('path')
+const { loadEnvConfig } = require('@next/env')
+const { clientId } = require('../src/lib/sync/googleProject.cjs')
 
-const envPath = path.resolve(process.cwd(), '.env.local')
-if (fs.existsSync(envPath)) {
-  const envFile = fs.readFileSync(envPath, 'utf8')
-  envFile.split(/\r?\n/).forEach((line) => {
-    const match = line.match(/^\s*([A-Za-z0-9_.-]+)\s*=\s*(.*)$/)
-    if (!match) return
-    const [, key, rawValue] = match
-    if (process.env[key] !== undefined) return
-    let value = rawValue.trim()
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1)
-    }
-    process.env[key] = value
-  })
-}
+loadEnvConfig(process.cwd(), false)
 
 const manifestPath = path.join(process.cwd(), 'android', 'app', 'src', 'main', 'AndroidManifest.xml')
 
@@ -69,7 +57,7 @@ if (fs.existsSync(stringsPath)) {
     console.log('Android biometric activity title added.')
   }
 
-  const webClientId = process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || ''
+  const webClientId = clientId(process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID, 'web')
 
   if (webClientId || strings.includes('name="server_client_id"')) {
     if (strings.includes('name="server_client_id"')) {
@@ -81,7 +69,7 @@ if (fs.existsSync(stringsPath)) {
       strings = strings.replace('</resources>', `    <string name="server_client_id">${webClientId}</string>\n</resources>`)
     }
     stringsChanged = true
-    console.log(webClientId ? 'Android Google Auth client configured.' : 'Android Google Auth disabled for this build.')
+    console.log(webClientId ? 'Web client ID set for the Drive bridge.' : 'Drive bridge has no Web client ID; Android Gmail is configured separately.')
   }
 
   if (stringsChanged) fs.writeFileSync(stringsPath, strings)
