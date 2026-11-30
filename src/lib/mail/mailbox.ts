@@ -1,5 +1,6 @@
 import { gmailAuth, type MailAccount } from './gmailAuth'
 import { gmailGuard, gmailRequest, GmailRequestError, GmailResponseTooLarge } from './gmailRequest'
+import type { MailSource } from '@/app/(tabs)/tasks/types'
 
 export type MailFolder = 'inbox' | 'all' | 'starred' | 'sent' | 'archive' | 'spam' | 'trash'
 export type MailRow = {
@@ -277,6 +278,26 @@ export function isCurrentMailDetail(account: MailAccount, detail: MailDetail): b
   const lease = issued.get(detail)
   if (!lease || lease.aborted) return false
   try { gmailAuth.credential(account); return gmailAuth.signalFor(account) === lease } catch { return false }
+}
+
+export async function openLinkedMail(account: MailAccount, source: MailSource, options: Options = {}): Promise<MailDetail> {
+  const { check } = gmailGuard(account, options.signal)
+  if (account.id !== source.accountId || !validId(source.messageId) || (source.threadId !== '' && !validId(source.threadId))) throw new Error('Invalid link for this mailbox.')
+  if (!source.threadId) return openMail(account, source.messageId, options)
+  // Fetch only routing metadata for the thread. Request a body only for the newest non-draft letter.
+  const thread = await gmailRequest<{ id: string; messages: Message[] }>(account, `/threads/${source.threadId}?format=metadata&fields=id,messages(id,threadId,internalDate,labelIds)`, options)
+  check()
+  if (thread?.id !== source.threadId || !Array.isArray(thread.messages)) throw new Error('Gmail did not verify the linked conversation.')
+  let latest: Message | undefined
+  for (const row of thread.messages) {
+    if (!validId(row?.id) || row.threadId !== thread.id || !/^-?\d{1,16}$/.test(row.internalDate ?? '') || !Number.isSafeInteger(Number(row.internalDate))) throw new Error('Invalid message in the linked conversation.')
+    if (!labelList(row.labelIds === undefined ? [] : row.labelIds).includes('DRAFT') && (!latest || Number(row.internalDate) >= Number(latest.internalDate))) latest = row
+  }
+  if (!latest) throw new GmailRequestError('This conversation no longer contains a readable message.', 404, false)
+  const mail = await openMail(account, latest.id, options)
+  check()
+  if (mail.threadId !== thread.id || mail.labelIds.includes('DRAFT')) throw new Error('The linked conversation changed while opening.')
+  return mail
 }
 
 export function originalMailUrl(account: MailAccount, message: MailDetail | string): string | null {

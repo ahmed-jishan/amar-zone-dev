@@ -57,6 +57,8 @@ const task = shape({
   subtasks: rows({ title: str, completed: bool, notes: str, createdAt: date, updatedAt: date }, 'title completed'),
   sessions: rows({ startedAt: date, endedAt: date, durationSeconds: num, type: choices('focus', 'pomodoro', 'deep_work'), elapsedMs: num, runningSince: nullable(date) }, 'startedAt'),
   reminders: rows({ remindAt: date, message: str, triggered: bool, dismissed: bool }, 'remindAt'),
+  // The lane and task alarm are portable; Gmail account, message and thread IDs are device-only.
+  mailFollowUp: shape({ lane: choices('reply', 'waiting'), reminderId: id }, 'lane'),
   dependencies: array(shape({ taskId: id, type: choices('blocks', 'requires') }, 'taskId type')),
 }, 'id title')
 const type = choices('income', 'expense')

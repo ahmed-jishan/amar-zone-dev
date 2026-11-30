@@ -7,6 +7,7 @@ import SafeRender from '@/components/shared/SafeRender'
 import { HomePanelLink } from './HomeTabs'
 import NamazPulseCard from './NamazPulseCard'
 import TodayFocusCard from './TodayFocusCard'
+import TodayMailCard from './TodayMailCard'
 import MoneyGlanceCard from './MoneyGlanceCard'
 
 export default function DashboardView({ bn, path }: { bn: boolean; path: string }) {
@@ -27,6 +28,7 @@ export default function DashboardView({ bn, path }: { bn: boolean; path: string 
         <SafeRender name="Prayer" fallback={<Link className="today-card today-link" href="/namaz/" prefetch={false}>{bn ? 'সময় ও লগ দেখতে নামাজ খুলুন' : 'Open Prayer for times and logs'}</Link>}><NamazPulseCard /></SafeRender>
         <SafeRender name="Tasks" fallback={<Link className="today-card today-link" href="/tasks/" prefetch={false}>{bn ? 'তালিকা দেখতে কাজ খুলুন' : 'Open the task list'}</Link>}><TodayFocusCard today={today} bn={bn} /></SafeRender>
         <SafeRender name="Spending" fallback={<Link className="today-card today-link" href="/money/" prefetch={false}>{bn ? 'হিসাব দেখতে টাকা খুলুন' : 'Open Money for your ledger'}</Link>}><MoneyGlanceCard today={today} bn={bn} /></SafeRender>
+        <SafeRender name="Mail follow-ups" fallback={<Link className="today-card today-link" href="/mail/" prefetch={false}>{bn ? 'ডাকঘর খুলুন' : 'Open Postroom'}</Link>}><TodayMailCard today={today} bn={bn} /></SafeRender>
       </div>
       <nav className="today-reports" aria-label={bn ? 'আরও দেখুন' : 'More to explore'}>
         <Link className="today-link" href="/analytics/" prefetch={false}>{bn ? 'সারাংশ ও প্রতিবেদন' : 'Summary and reports'} <span aria-hidden="true">→</span></Link>

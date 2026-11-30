@@ -36,6 +36,9 @@ export type TaskReminder = {
   dismissed?: boolean; // in-app dismissal, independent of confirmed device delivery
 };
 
+export type MailSource = { accountId: string; messageId: string; threadId: string };
+export type MailFollowUp = { lane: 'reply' | 'waiting'; source?: MailSource; reminderId?: string };
+
 export type TaskDependency = {
   taskId: string;
   type: "blocks" | "requires";
@@ -78,6 +81,7 @@ export type Task = {
   actualTime?: number; // minutes (accumulated from sessions)
   sessions: TimeSession[];
   reminders: TaskReminder[];
+  mailFollowUp?: MailFollowUp;
   dependencies: TaskDependency[];
   goalId?: string; // link to a goal
   archivedAt?: string;
@@ -100,6 +104,7 @@ export type CreateTaskInput = Omit<
   | "selected"
 > & {
   position?: number;
+  reminders?: TaskReminder[];
 };
 
 export type SortMode =

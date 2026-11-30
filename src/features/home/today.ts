@@ -1,10 +1,32 @@
 import type { Task } from '@/app/(tabs)/tasks/types'
+import { isActive } from '@/app/(tabs)/tasks/utils/taskFilters'
 import type { MonthlyBudget, Transaction, Wallet } from '@/lib/types'
 import { cents } from '@/features/money/ledger'
 import { isReportableTransaction, selectBudgetUsage } from '@/features/money/selectors'
 import { localDayKey } from '@/lib/utils/helpers'
 
 const priorities = { critical: 0, high: 1, medium: 2, low: 3 }
+
+function mailLane(task: Task) {
+  const lane = task.mailFollowUp?.lane
+  return lane === 'reply' || lane === 'waiting' ? lane : undefined
+}
+
+export function selectTodayMail(tasks: Task[], today: string) {
+  const lanes: Record<'reply' | 'waiting', { task: Task; due: string }[]> = { reply: [], waiting: [] }
+  for (const task of Array.isArray(tasks) ? tasks : []) {
+    if (!task?.id || typeof task.title !== 'string' || !task.title.trim() || !isActive(task)) continue
+    const lane = mailLane(task)
+    if (!lane || typeof task.dueDate !== 'string') continue
+    const due = localDayKey(task.dueDate)
+    if (due && due <= today) lanes[lane].push({ task, due })
+  }
+  for (const rows of Object.values(lanes)) {
+    rows.sort((a, b) => a.due.localeCompare(b.due) || (priorities[a.task.priority] ?? 4) - (priorities[b.task.priority] ?? 4)
+      || a.task.position - b.task.position || a.task.id.localeCompare(b.task.id))
+  }
+  return lanes
+}
 
 export function minutesBeforePrayer(next: string | undefined, now: Date) {
   const gap = next ? Date.parse(next) - now.getTime() : NaN
@@ -23,7 +45,7 @@ export function selectTodayTasks(tasks: Task[], today: string, minutes = 0) {
     }
   }
   return rows.flatMap((task) => {
-    if (done.has(task.id) || blocked.has(task.id) || task.status === 'archived') return []
+    if (done.has(task.id) || blocked.has(task.id) || task.status === 'archived' || mailLane(task)) return []
     const estimate = task.timeEstimate
     if (minutes && (typeof estimate !== 'number' || !Number.isFinite(estimate) || estimate <= 0 || estimate > minutes)) return []
     const due = localDayKey(task.dueDate)

@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { minutesBeforePrayer, selectTodayTasks, selectTodayMoney } = require('@/features/home/today')
+const { minutesBeforePrayer, selectTodayTasks, selectTodayMail, selectTodayMoney } = require('@/features/home/today')
 const { searchTitles } = require('@/components/shared/TabsShellSearchData')
 
 const day = '2026-11-29'
@@ -25,6 +25,56 @@ test('time limits require a positive saved estimate and satisfied dependencies',
     task('prerequisite', { completed: true }), task('unblocked', { timeEstimate: 5, dependencies: [{ type: 'requires', taskId: 'prerequisite' }] })]
   assert.deepEqual(selectTodayTasks(tasks, day, 15).map(({ task }) => task.id), ['quick', 'unblocked'])
   assert.deepEqual(selectTodayTasks(tasks, day, 4), [])
+})
+
+test('mail lanes contain only explicitly tracked, active, dated follow-ups; oldest due day wins even over higher priority', () => {
+  const follow = (id, lane, fields = {}) => task(id, { mailFollowUp: { lane }, dueDate: day, ...fields })
+  const tasks = Object.freeze([
+    follow('oldest', 'reply', { priority: 'low', dueDate: '2026-11-01' }), follow('today', 'reply'),
+    follow('first', 'reply', { priority: 'high', position: 0 }), follow('b', 'reply', { priority: 'high' }), follow('a', 'reply', { priority: 'high' }),
+    follow('blocked', 'waiting', { dependencies: [{ type: 'requires', taskId: 'today' }] }), follow('waiting-late', 'waiting', { dueDate: '2026-11-17' }),
+    follow('future', 'reply', { dueDate: '2026-12-01', status: 'in-progress' }), follow('undated', 'waiting', { dueDate: undefined, status: 'overdue' }),
+    follow('invalid-date', 'reply', { dueDate: '2026-02-31' }), follow('done', 'waiting', { completed: true }), follow('also-done', 'reply', { status: 'completed' }),
+    follow('archived', 'waiting', { status: 'archived' }), follow('unknown-lane', 'other'), task('not-tracked', { dueDate: day, tags: ['mail', 'reply'] }),
+  ].map(Object.freeze))
+  for (const input of [tasks, [...tasks].reverse()]) {
+    const { reply, waiting } = selectTodayMail(input, day)
+    assert.deepEqual(reply.map(row => row.task.id), ['oldest', 'first', 'a', 'b', 'today'])
+    assert.deepEqual(waiting.map(row => row.task.id), ['waiting-late', 'blocked'])
+  }
+})
+
+test('mail queue rolls over on the local calendar day; snoozed work cannot reappear in general focus', () => {
+  const due = new Date(2026, 10, 29, 0, 5).toISOString()
+  const future = new Date(2026, 10, 30, 0, 5).toISOString()
+  const tracked = task('tracked', { mailFollowUp: { lane: 'reply' }, dueDate: due, timeEstimate: 5, dependencies: [{ type: 'blocks', taskId: 'blocked' }] })
+  const later = task('snoozed', { mailFollowUp: { lane: 'waiting' }, dueDate: future, status: 'in-progress', timeEstimate: 5 })
+  const tasks = [tracked, later, task('blocked', { dueDate: day, timeEstimate: 5 }), task('done-mail', { mailFollowUp: { lane: 'reply' }, completed: true }),
+    task('ordinary', { dueDate: day, timeEstimate: 5, dependencies: [{ type: 'requires', taskId: 'done-mail' }] })]
+  assert.deepEqual(selectTodayMail(tasks, day), { reply: [{ task: tracked, due: day }], waiting: [] })
+  assert.deepEqual(selectTodayMail(tasks, '2026-11-30').waiting, [{ task: later, due: '2026-11-30' }])
+  for (const minutes of [0, 15]) assert.deepEqual(selectTodayTasks(tasks, day, minutes).map(row => row.task.id), ['ordinary'])
+})
+
+test('both mail queue languages offer local actions and expose only encoded task IDs in row links', t => {
+  const React = require('react')
+  const { renderToStaticMarkup } = require('react-dom/server')
+  const MailCard = require('@/features/home/components/TodayMailCard').default
+  const id = 'task /?&'
+  const source = { accountId: 'mail-account-private', messageId: 'mail-message-private', threadId: 'mail-thread-private' }
+  const tasks = [task(id, { dueDate: day, mailFollowUp: { lane: 'reply', source }, notes: 'private notes not for Today' }),
+    task('unlinked', { dueDate: '2026-11-28', mailFollowUp: { lane: 'waiting' } }), task('not a mail follow-up', { dueDate: day })]
+  t.mock.method(require('@/lib/store/taskStore'), 'useTaskStore', selector => selector({ tasks, canComplete: rowId => rowId !== 'unlinked' }))
+  for (const bn of [false, true]) {
+    const html = renderToStaticMarkup(React.createElement(MailCard, { today: day, bn }))
+    assert.deepEqual(Array.from(html.matchAll(/href="([^"]+)"/g), ([, href]) => href.replace(/\/(?=\?|$)/, '')),
+      ['/mail', `/mail?followUp=${encodeURIComponent(id)}`, `/tasks?task=${encodeURIComponent(id)}`, '/tasks?task=unlinked'])
+    const labels = bn ? ['উত্তর দিতে হবে', 'উত্তরের অপেক্ষায়', 'সময় পেরিয়েছে', 'সম্পন্ন', 'পিছিয়ে দিন', 'আগামীকাল', 'অন্য তারিখ', 'কথোপকথন খুলুন', 'কাজের বিস্তারিত']
+      : ['Needs reply', 'Waiting for reply', 'Overdue', 'Done', 'Snooze', 'Tomorrow', 'Choose a date', 'Open conversation', 'Task details']
+    for (const label of labels) assert.ok(html.includes(label), label)
+    assert.match(html, /min="2026-11-30"/)
+    assert.doesNotMatch(html, /mail-(account|message|thread)-private|private notes|not a mail follow-up/)
+  }
 })
 
 test('a timestamp just after local midnight is today, not overdue', () => {
@@ -93,6 +143,9 @@ test('the empty Today dashboard in both languages leads to actual editors, not s
     assert.ok(links.some(url => url.searchParams.get('panel') === 'notes' && url.searchParams.get('action') === 'add'))
     assert.ok(html.includes(bn ? 'এখন করার মতো কোনো কাজ নেই।' : 'No tasks ready to work on today.'))
     assert.ok(html.includes(bn ? 'আজ কোনো খরচ লেখা হয়নি।' : 'No expenses recorded today.'))
+    assert.ok(html.includes(bn ? 'আজ কোনো মেইল ফলো-আপ বাকি নেই' : 'No mail follow-ups due'))
+    assert.ok(links.some(url => url.pathname.replace(/\/$/, '') === '/mail' && !url.search))
+    assert.doesNotMatch(html, /id="today-mail-(reply|waiting)"/)
     assert.doesNotMatch(html, /wellness score|refresh AI|on track|9:00\s?AM/i)
   }
 })

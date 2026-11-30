@@ -146,6 +146,11 @@ function fixture() {
     if (method === 'GET') {
       f.reads.push({ owner, endpoint, format, q: params.get('q') })
       if (endpoint === 'profile') return { emailAddress: box.email }
+      if (endpoint.startsWith('threads/')) {
+        const id = endpoint.slice(8)
+        assert.equal(format,'metadata'); assert.equal(params.get('fields'),'id,messages(id,threadId,internalDate,labelIds)')
+        return { id, messages: [...box.messages.values()].map(row => messageData(row,'minimal')).filter(row => row.threadId === id) }
+      }
       if (endpoint === 'labels') {
         assert.deepEqual([...params], [['fields', 'labels(id,name,type)']])
         if (permission?.owner === owner && permission.action === 'trash') permission.listed = true
@@ -245,6 +250,7 @@ async function open(browser, origin, width, height, language, theme) {
   await context.exposeFunction('__postroomIssueFixtureGrant', f.grant)
   await context.addInitScript(({ origin, language, theme }) => {
     if (location.origin === origin && !localStorage.getItem('selfsync-settings')) localStorage.setItem('selfsync-settings', JSON.stringify({ version: 1, state: { language, theme } }))
+    if (location.origin === origin && !localStorage.getItem('selfsync-money-v2')) localStorage.setItem('selfsync-money-v2', JSON.stringify({ version:0, state:{transactions:[],wallets:[{id:'cash',name:'Test cash',type:'cash',currency:'BDT',balance:1000,isDefault:true}]} }))
   }, { origin, language, theme })
   await context.routeWebSocket('**/*', socket => { f.errors.push('Unexpected WebSocket'); socket.close() })
   await context.route('**/*', async route => {
@@ -348,16 +354,64 @@ async function readLetter(page, box, { bn = false, whileOpen, followUp = false }
   if (whileOpen) { await whileOpen(); assert.ok(await reader.getByText(box.body, { exact: true }).isVisible(), 'A late response replaced the open B letter') }
   if (followUp) {
     await button(reader, 'Follow up').click()
+    const day = await reader.getByLabel('Due date', {exact:true}).inputValue()
     await reader.getByLabel('Task title', {exact:true}).fill('Prepare the reading list')
-    await reader.getByLabel('Due date', {exact:true}).fill('2027-01-15')
+    await reader.getByLabel('Today’s mail list').selectOption('waiting')
+    await reader.getByLabel('Keep a conversation link on this device').check()
     await button(reader,'Save follow-up task').click()
-    await button(reader,'Task saved').waitFor()
+    await reader.getByRole('link',{name:'View follow-up'}).waitFor()
     const task = await page.evaluate(() => JSON.parse(localStorage.getItem('selfsync-tasks')).state.tasks.find(t => t.title === 'Prepare the reading list'))
-    assert.equal(task.dueDate,'2027-01-15'); assert.ok(!JSON.stringify(task).includes(box.email) && !JSON.stringify(task).includes(box.body))
+    assert.equal(task.dueDate,day); assert.equal(task.mailFollowUp.lane,'waiting'); assert.ok(!JSON.stringify(task).includes(box.email) && !JSON.stringify(task).includes(box.body))
   }
   await noOverflow(page)
   await page.keyboard.press('Escape')
   await reader.waitFor({ state: 'hidden' })
+}
+
+async function mailMoneyJourney(page, f) {
+  const ledger = () => page.evaluate(() => JSON.parse(localStorage.getItem('selfsync-money-v2')).state)
+  const before = await ledger(), writes = f.writes.length
+  const reader = page.getByRole('dialog',{name:'Message',exact:true}), more = reader.getByText('More actions',{exact:true})
+  await readRow(page,f.boxes.a.messages.get('selected-letter').title).click(); await more.click()
+  await button(reader,'Remind me to pay a bill').click()
+  await reader.getByLabel('Task title',{exact:true}).fill('Pay the paper invoice')
+  await button(reader,'Save bill reminder').click(); await reader.getByRole('link',{name:'View follow-up'}).waitFor()
+  const task = await page.evaluate(() => JSON.parse(localStorage.getItem('selfsync-tasks')).state.tasks.find(t => t.title === 'Pay the paper invoice'))
+  assert.equal(task.category,'finance'); assert.equal(task.mailFollowUp.reminderId,task.reminders[0].id); assert.equal(task.mailFollowUp.source,undefined)
+  assert.deepEqual(await ledger(),before,'An unpaid bill must not post to Money')
+  await button(reader,'Close').click()
+  await readRow(page,'Your workshop receipt').click(); await more.click(); await button(reader,'Record a paid receipt').click()
+  const form = reader.getByRole('form',{name:'Review paid receipt'}), save = button(form,'Save expense in Money')
+  await button(form,'Cancel').click(); assert.deepEqual(await ledger(),before)
+  await more.click(); await button(reader,'Record a paid receipt').click()
+  await form.getByLabel('Payment currency').selectOption('BDT'); await form.getByRole('combobox',{name:/^Wallet\b/}).selectOption('cash')
+  await form.getByLabel('Amount (BDT)').fill('42.50'); await form.getByLabel('Payment date').fill('2025-11-26')
+  assert.ok(await save.isDisabled()); await form.getByRole('checkbox').check(); await save.click()
+  await reader.getByText('Expense saved in Money.',{exact:true}).waitFor()
+  const after = await ledger(); assert.equal(after.transactions.length,1); assert.equal(after.transactions[0].amount,42.5); assert.equal(after.wallets[0].balance,957.5)
+  await button(reader,'Back to message').click(); await more.click(); await button(reader,'Record a paid receipt').click()
+  await reader.getByText('An expense has already been recorded from this receipt.',{exact:true}).waitFor()
+  assert.deepEqual(await ledger(),after); assert.equal(f.writes.length,writes)
+  await button(reader,'Close').click()
+}
+
+async function followUpJourney(page, f) {
+  const list = page.getByRole('listitem').filter({hasText:'Prepare the reading list'})
+  const reader = page.getByRole('dialog',{name:'Message',exact:true}), initial = f.reads.length
+  await dock(page).getByRole('link',{name:'Home',exact:true}).click()
+  const link = list.getByRole('link',{name:'Open conversation',exact:true}); await link.waitFor()
+  assert.equal(f.reads.slice(initial).filter(r => r.format==='full' || r.endpoint.startsWith('threads/')).length,0,'Today must not scan mailboxes')
+  await link.click(); await reader.getByRole('heading',{name:f.boxes.a.subject,exact:true}).waitFor()
+  assert.deepEqual(f.reads.slice(initial).filter(r => r.endpoint.startsWith('threads/') || r.format==='full').map(r => [r.owner,r.endpoint]),[['a','threads/thread-shared-letter'],['a','messages/shared-letter']])
+  await reader.getByRole('link',{name:'View follow-up'}).click()
+  const details = page.getByRole('dialog',{name:'Task details',exact:true})
+  assert.equal(await details.getByLabel('Task title').inputValue(),'Prepare the reading list')
+  await details.getByRole('link',{name:'Open conversation in Postroom'}).click()
+  await reader.getByRole('heading',{name:f.boxes.a.subject,exact:true}).waitFor(); await button(reader,'Close').click()
+  await dock(page).getByRole('link',{name:'Home',exact:true}).click()
+  await list.getByText('Snooze',{exact:true}).click(); await button(list,'Tomorrow').click(); await list.waitFor({state:'hidden'})
+  await page.getByRole('link',{name:/Open Postroom/}).click(); await switchTo(page,f.boxes.b)
+  console.log('PASS: Today opens the owner’s thread from another active account; Task details link, snooze, unpaid bill and confirmed receipt integrations')
 }
 
 async function compose(page, f, owner, sending) {
@@ -407,6 +461,7 @@ async function reviewedTrash(page, f, source) {
     if (source === 'reader') {
       const opened = f.reads.length, reader = await openLetter(page, box)
       assert.deepEqual(f.reads.slice(opened).filter(r => r.format === 'full').map(r => [r.owner, r.endpoint]), [[owner, `messages/${ids[0]}`]])
+      await reader.getByText('More actions',{exact:true}).click()
       launcher = button(reader, 'Review this message for Trash')
     } else if (source === 'bulk') {
       for (const row of targets) await room.getByRole('checkbox', { name: `Select ${row.title}`, exact: true }).check()
@@ -546,6 +601,7 @@ async function journey(page, f) {
   const manage = button(room, 'Manage accounts'), menu = page.getByRole('dialog', { name: 'Mail accounts' })
   const saved = button(room, `Open draft: ${draftSubject}`)
   await readLetter(page, a, {followUp:true})
+  await mailMoneyJourney(page,f)
   await compose(page, f, 'a', false)
   await chooseFolder(page, 'Drafts'); await saved.waitFor()
 
@@ -579,6 +635,8 @@ async function journey(page, f) {
   assert.deepEqual(f.reads.filter(r => r.endpoint === 'profile').map(r => r.owner), ['a', 'b'])
   assert.deepEqual(f.writes.filter(w => w.endpoint.endsWith('/send')).map(w => w.owner), ['b'])
   console.log('PASS: two explicit grants; isolated inbox, MIME reader and saved draft; late A list and reader discarded under B; exactly one confirmed B send')
+
+  await followUpJourney(page,f)
 
   for (const source of ['reader', 'bulk', 'spam']) await reviewedTrash(page, f, source)
   await switchTo(page, a)

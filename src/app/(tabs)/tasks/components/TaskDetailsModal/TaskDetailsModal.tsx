@@ -3,8 +3,10 @@
 import { useEffect, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { createPortal } from 'react-dom';
-import { Task, Subtask, TaskReminder } from '../../types';
+import Link from 'next/link';
+import type { Task, Subtask, TaskReminder, MailFollowUp } from '../../types';
 import { useTaskStore } from '@/lib/store/taskStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { PRIORITIES } from '../../constants/priorities';
 import { CATEGORIES } from '../../constants/categories';
 import { formatTaskDate } from '../../utils/taskDates';
@@ -23,6 +25,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
   const archiveTask = useTaskStore((s) => s.archiveTask);
   const toggleComplete = useTaskStore((s) => s.toggleComplete);
   const blocked = useTaskStore((s) => !task.completed && !s.canComplete(task.id));
+  const bn = useSettingsStore((s) => s.language === 'bn');
   const haptics = useHaptics();
 
   const [title, setTitle] = useState(task.title);
@@ -42,6 +45,8 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
   const [reminderTime, setReminderTime] = useState('09:00');
   const [reminderMessage, setReminderMessage] = useState('');
   const [editingReminderId, setEditingReminderId] = useState<string | null>(null);
+  const [mailLane, setMailLane] = useState<MailFollowUp['lane']>();
+  const [unlinkMail, setUnlinkMail] = useState(false);
   const [reminderError, setReminderError] = useState('');
   const [recurring, setRecurring] = useState(task.recurring || 'none');
   const [activeTab, setActiveTab] = useState<'details' | 'subtasks' | 'reminders' | 'sessions' | 'notes'>('details');
@@ -60,6 +65,7 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
 
   const handleSave = useCallback(() => {
     if (!title.trim()) return;
+    const followUp = useTaskStore.getState().tasks.find((t) => t.id === task.id)?.mailFollowUp;
     haptics.success();
     updateTask(task.id, {
       title: title.trim(),
@@ -74,9 +80,12 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
       notes: notes.trim() || undefined,
       tags: tags ? tags.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
       subtasks: subtasks.length ? subtasks : undefined,
+      ...(followUp && (mailLane || unlinkMail) && { mailFollowUp: {
+        ...followUp, lane: mailLane ?? followUp.lane, ...(unlinkMail && { source: undefined }),
+      } }),
     });
     onClose();
-  }, [task.id, title, description, priority, category, status, recurring, dueDate, timeEstimate, energyLevel, notes, tags, subtasks, updateTask, onClose, haptics]);
+  }, [task.id, title, description, priority, category, status, recurring, dueDate, timeEstimate, energyLevel, notes, tags, subtasks, mailLane, unlinkMail, updateTask, onClose, haptics]);
 
   const addSubtask = () => {
     if (!newSubtask.trim()) return;
@@ -259,6 +268,26 @@ export default function TaskDetailsModal({ task, onClose }: Props) {
                       className="w-full bg-[var(--az-surface-2)] border border-[var(--az-border)] rounded-[var(--az-radius-lg)] px-3 py-2.5 text-[15px] font-semibold text-[var(--az-text-1)] outline-none focus:border-[var(--az-accent)] transition-all"
                     />
                   </div>
+
+                  {task.mailFollowUp && (
+                    <fieldset className="min-w-0 rounded-[var(--az-radius-lg)] border border-[var(--az-border)] px-3 pb-3 text-sm text-[var(--az-text-1)]">
+                      <legend className="px-1 font-semibold">{bn ? 'মেইল ফলো-আপ' : 'Mail follow-up'}</legend>
+                      <label className="mt-2 flex flex-wrap items-center gap-2">
+                        {bn ? 'ফলো-আপ তালিকা' : 'Follow-up lane'}
+                        <select className="az-control" value={mailLane ?? task.mailFollowUp.lane} onChange={(e) => setMailLane(e.target.value as MailFollowUp['lane'])}>
+                          <option value="reply">{bn ? 'উত্তর দিতে হবে' : 'Needs reply'}</option>
+                          <option value="waiting">{bn ? 'উত্তরের অপেক্ষায়' : 'Waiting for reply'}</option>
+                        </select>
+                      </label>
+                      {task.mailFollowUp.source && <>
+                        <Link className="inline-flex min-h-11 items-center font-semibold text-[var(--az-accent)] underline underline-offset-2" prefetch={false} href={`/mail/?followUp=${encodeURIComponent(task.id)}`}>{bn ? 'ডাকঘরে কথোপকথন খুলুন' : 'Open conversation in Postroom'}</Link>
+                        <label className="flex min-h-11 items-center gap-2">
+                          <input type="checkbox" checked={unlinkMail} onChange={(e) => setUnlinkMail(e.target.checked)} />
+                          {bn ? 'সংরক্ষণের সময় এই ডিভাইস থেকে কথোপকথনের লিংকটি সরান' : 'Remove the conversation link from this device on save'}
+                        </label>
+                      </>}
+                    </fieldset>
+                  )}
 
                   {/* Description */}
                   <div>

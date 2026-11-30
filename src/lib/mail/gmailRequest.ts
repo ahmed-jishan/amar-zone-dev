@@ -3,7 +3,7 @@ import { GMAIL_BASE, gmailAuth, type MailAccount } from './gmailAuth'
 type RequestOptions = { method?: 'GET' | 'POST' | 'PUT'; body?: object; signal?: AbortSignal }
 const id = '[A-Za-z0-9_-]{1,200}'
 const routes = {
-  GET: new RegExp(`^/(?:messages(?:/${id}(?:/attachments/[A-Za-z0-9_-]{1,2048})?)?|drafts(?:/${id})?)$`),
+  GET: new RegExp(`^/(?:messages(?:/${id}(?:/attachments/[A-Za-z0-9_-]{1,2048})?)?|drafts(?:/${id})?|threads/${id})$`),
   POST: new RegExp(`^/(?:messages/(?:send|${id}/(?:modify|untrash))|drafts(?:/send)?)$`),
   PUT: new RegExp(`^/drafts/${id}$`),
 }

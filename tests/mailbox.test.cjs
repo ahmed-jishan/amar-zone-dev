@@ -11,7 +11,7 @@ process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID = ''
 test.mock.method(require('@/lib/sync/googleProject.cjs'), 'clientId', (value, platform) => platform === 'web' && value === client ? client : '')
 const { gmailAuth: auth, GMAIL_BASE } = require('@/lib/mail/gmailAuth')
 const { gmailRequest, GmailRequestError } = require('@/lib/mail/gmailRequest')
-const { listMailbox, openMail, changeMail, isCurrentMailDetail, originalMailUrl } = require('@/lib/mail/mailbox')
+const { listMailbox, openLinkedMail, openMail, changeMail, isCurrentMailDetail, originalMailUrl } = require('@/lib/mail/mailbox')
 const json = (data, status = 200) => Response.json(data, { status })
 const field = (name, value) => ({ name, value })
 const b64 = text => Buffer.from(text, 'utf8').toString('base64url')
@@ -111,6 +111,28 @@ test('mailbox: invalid/oversized pages, mismatched IDs and looping cursors never
   f.handle = r => r.path === '/messages' ? json({ messages: [{ id: 'm' }] }) : json(message('different'))
   await assert.rejects(listMailbox(f.a, { folder: 'inbox' }), /different message/)
   await assert.rejects(openMail(f.a, 'm1'), /different message/)
+})
+
+test('linked conversation: only the owning mailbox can resolve the latest non-draft; only that body is read', async t => {
+  const f = await fixture(t), source = {accountId:f.a.id, messageId:'original', threadId:'thread-1'}
+  const b = await f.connect('b')
+  await assert.rejects(openLinkedMail(b,source),/this mailbox/); assert.equal(f.calls.length,0)
+  assert.equal(auth.switchAccount(f.a.id),true)
+  const row = (id,internalDate,labelIds) => ({id,threadId:source.threadId,internalDate,labelIds})
+  f.handle = ({path,params}) => {
+    if (path === '/threads/thread-1') {
+      assert.equal(params.get('format'),'metadata'); assert.doesNotMatch(params.get('fields'),/body|snippet|headers|parts/)
+      return json({id:'thread-1',messages:[row('draft','9',['DRAFT']),row('reply','8',undefined),row('original','-2',['SENT'])]})
+    }
+    assert.equal(path,'/messages/reply'); assert.equal(params.get('format'),'full'); return json(message('reply'))
+  }
+  assert.equal((await openLinkedMail(f.a,source)).id,'reply'); assert.ok(f.calls.every(r => r.who === 'a' && r.method === 'GET'))
+  f.handle = () => json({id:'different',messages:[]})
+  await assert.rejects(openLinkedMail(f.a,source),/verify/)
+  f.handle = () => json({id:'thread-1',messages:[row('draft','9',['DRAFT'])]})
+  await assert.rejects(openLinkedMail(f.a,source),{status:404})
+  const before=f.calls.length
+  await assert.rejects(openLinkedMail(f.a,{...source,threadId:'../another'})); assert.equal(f.calls.length,before)
 })
 
 test('mailbox: nested MIME prefers plain UTF-8, decodes folded B/Q headers, never loads HTML, tracking or file contents', async t => {

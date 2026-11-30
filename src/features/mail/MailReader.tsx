@@ -1,23 +1,31 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Archive, CheckSquare, ExternalLink, Forward, Inbox, Mail, MailOpen, Paperclip, Reply, Star, Trash2 } from 'lucide-react'
+import Link from 'next/link'
+import dynamic from 'next/dynamic'
+import { Archive, Bell, CheckSquare, Clock, ExternalLink, Forward, Inbox, Mail, MailOpen, Paperclip, ReceiptText, Reply, Star, Trash2 } from 'lucide-react'
+import type { MailSource } from '@/app/(tabs)/tasks/types'
 import type { MailAccount } from '@/lib/mail/gmailAuth'
 import { GmailRequestError } from '@/lib/mail/gmailRequest'
-import { changeMail, openMail, originalMailUrl, type MailDetail } from '@/lib/mail/mailbox'
-import { toLocalDateISO } from '@/lib/utils/helpers'
+import { changeMail, openLinkedMail, openMail, originalMailUrl, type MailDetail } from '@/lib/mail/mailbox'
+import { useTaskStore } from '@/lib/store/taskStore'
 import { cleanable, correspondent, mailDate, problem, subjectLine } from './mailFormat'
 import PostDialog from './PostDialog'
-import { saveMailFollowUp } from './followUp'
+import MailFollowUpForm from './MailFollowUpForm'
+import { linkedFollowUp, type FollowUpDraft } from './followUp'
 
-export default function MailReader({ account, id, bn, onClose, onChange, onCompose, onTrash, onMoved }: {
-  account: MailAccount; id: string; bn: boolean; onClose: () => void; onChange: () => void
-  onCompose: (kind: 'reply' | 'forward', message: MailDetail) => void; onTrash: (id: string) => void; onMoved: (notice: string) => void
+const MailReceipt = dynamic(() => import('./MailReceipt'), { ssr: false })
+
+export default function MailReader({ account, id, source, bn, onClose, onChange, onCompose, onTrash, onMoved, onLinkedOpen }: {
+  account: MailAccount; id: string; source?: MailSource; bn: boolean; onClose: () => void; onChange: () => void; onLinkedOpen: () => void
+  onCompose: (kind: 'reply' | 'forward', message: MailDetail) => void; onTrash: (mail: MailDetail) => void; onMoved: (notice: string) => void
 }) {
   const [mail, setMail] = useState<MailDetail | null>(null), [labels, setLabels] = useState<readonly string[]>([])
   const [loadError, setLoadError] = useState<'missing' | 'offline' | 'failed' | null>(null), [markReadFailed, setMarkReadFailed] = useState(false)
   const [error, setError] = useState(''), [attempt, setAttempt] = useState(0), [working, setWorking] = useState(false)
-  const [follow, setFollow] = useState(false), [taskTitle, setTaskTitle] = useState(''), [due, setDue] = useState(''), [taskSaved, setTaskSaved] = useState(false)
+  const [panel, setPanel] = useState<FollowUpDraft['kind'] | 'receipt' | null>(null), [savedId, setSavedId] = useState('')
+  const actionMenu = useRef<HTMLDetailsElement>(null)
+  const task = useTaskStore(s => mail ? linkedFollowUp(s.tasks, account.id, mail) ?? s.tasks.find(t => t.id === savedId && t.status !== 'archived') : undefined)
   const live = useRef<AbortController | null>(null), writing = useRef(false)
 
   useEffect(() => {
@@ -25,30 +33,31 @@ export default function MailReader({ account, id, bn, onClose, onChange, onCompo
     setMail(null); setLoadError(null); setMarkReadFailed(false); setError(''); setWorking(false)
     void (async () => {
       let detail: MailDetail
-      try { detail = await openMail(account, id, { signal: c.signal }) }
+      try { detail = source ? await openLinkedMail(account, source, { signal: c.signal }) : await openMail(account, id, { signal: c.signal }) }
       catch (err) {
         if (!c.signal.aborted) setLoadError(err instanceof GmailRequestError && err.status === 404 ? 'missing' : navigator.onLine === false ? 'offline' : 'failed')
         return
       }
       if (c.signal.aborted) return
       setMail(detail); setLabels(detail.labelIds)
+      if (source) onLinkedOpen()
       if (!detail.labelIds.includes('UNREAD') || (detail.truncated && !detail.body.trim())) return
       writing.current = true; setWorking(true)
       try {
-        const next = await changeMail(account, id, 'read', { signal: c.signal })
+        const next = await changeMail(account, detail.id, 'read', { signal: c.signal })
         if (!c.signal.aborted) { setLabels(next); onChange() }
       } catch { if (!c.signal.aborted) setMarkReadFailed(true) }
       finally { if (!c.signal.aborted) { writing.current = false; setWorking(false) } }
     })()
     return () => { c.abort(); live.current = null; writing.current = false }
-  }, [account, id, attempt, onChange])
+  }, [account, id, source, attempt, onChange, onLinkedOpen])
 
   async function label(action: Parameters<typeof changeMail>[2], moved?: string) {
     const c = live.current
     if (!c || writing.current || !mail) return
     writing.current = true; setWorking(true); setError('')
     try {
-      const next = await changeMail(account, id, action, { signal: c.signal })
+      const next = await changeMail(account, mail.id, action, { signal: c.signal })
       if (c.signal.aborted) return
       setLabels(next); setMarkReadFailed(false)
       if (moved) onMoved(moved); else onChange()
@@ -56,21 +65,16 @@ export default function MailReader({ account, id, bn, onClose, onChange, onCompo
     finally { writing.current = false; if (!c.signal.aborted) setWorking(false) }
   }
 
-  async function addFollowUp() {
-    const c = live.current, title = taskTitle.trim()
-    if (!c || writing.current || taskSaved || !title || !mail) return
-    writing.current = true; setWorking(true); setError('')
-    try {
-      await saveMailFollowUp(account, title, due, c.signal, bn)
-      if (!c.signal.aborted) { setTaskSaved(true); setFollow(false) }
-    } catch (err) { if (!c.signal.aborted) setError(problem(err, bn)) }
-    finally { writing.current = false; if (!c.signal.aborted) setWorking(false) }
+  function show(next: NonNullable<typeof panel>) {
+    if (actionMenu.current) actionMenu.current.open = false
+    setPanel(panel === next ? null : next)
   }
 
   const unread = labels.includes('UNREAD'), starred = labels.includes('STARRED'), spam = labels.includes('SPAM'), trash = labels.includes('TRASH')
-  const original = mail?.truncated || (loadError && loadError !== 'missing') ? originalMailUrl(account, mail ?? id) : null
+  const originalId = mail ?? (source?.threadId || id)
+  const original = source || mail?.truncated || (loadError && loadError !== 'missing') ? originalMailUrl(account, originalId) : null
   const originalLink = original && <a className="post-btn" href={original} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
-    onClick={e => { if (originalMailUrl(account, mail ?? id) !== original) e.preventDefault() }}>
+    onClick={e => { if (originalMailUrl(account, originalId) !== original) e.preventDefault() }}>
     {bn ? 'মূল চিঠি Gmail-এ খুলুন' : 'Open original in Gmail'}<ExternalLink size={15} aria-hidden="true" /></a>
   return <PostDialog title={bn ? 'চিঠি' : 'Message'} caption={account.email} bn={bn} reader onClose={onClose}>
     <div className="post-dialog-pad post-reader">
@@ -82,11 +86,22 @@ export default function MailReader({ account, id, bn, onClose, onChange, onCompo
         <div className="post-tool-row"><button type="button" className="post-btn" onClick={() => setAttempt(n => n + 1)}>{bn ? 'আবার খুলুন' : 'Try again'}</button>{originalLink}</div>
       </> : <p role="status" className="post-deck">{bn ? 'চিঠি খোলা হচ্ছে…' : 'Opening message…'}</p>) : <>
         <h3 className="post-subject" dir="auto">{subjectLine(mail.subject, bn)}</h3>
-        <div className="mb-3">{cleanable({ labelIds: labels }) ? <>
-          <button type="button" className="post-btn post-btn--danger" disabled={working} onClick={() => onTrash(id)}><Trash2 size={16} aria-hidden="true" />{bn ? 'এই চিঠিটি Trash-এ পাঠানোর জন্য পর্যালোচনা করুন' : 'Review this message for Trash'}</button>
-          <p className="post-smallprint">{bn ? 'পর্যালোচনায় সুরক্ষিত প্রেরকের চিঠি বাদ দেওয়া হয়।' : 'Messages from protected senders are excluded during review.'}</p>
-        </> : <p className="post-smallprint">{trash ? (bn ? 'চিঠিটি ইতিমধ্যে Trash-এ আছে।' : 'This message is already in Trash.')
-          : (bn ? 'এই চিঠিটি সুরক্ষিত। তারকা চিহ্নিত, গুরুত্বপূর্ণ, পাঠানো ও খসড়া চিঠি Trash পর্যালোচনায় আসে না।' : 'This message is protected. Starred, important, sent and draft messages are excluded from Trash review.')}</p>}</div>
+        <div className="post-reader-actions">
+          {!trash && <button type="button" className="post-btn post-btn--ink" onClick={() => onCompose('reply', mail)}><Reply size={17} aria-hidden="true" />{bn ? 'উত্তর দিন' : 'Reply'}</button>}
+          {task ? <Link className="post-btn" href={`/tasks/?task=${encodeURIComponent(task.id)}`} prefetch={false}><CheckSquare size={16} />{bn ? 'ফলো-আপ দেখুন' : 'View follow-up'}</Link>
+            : <button type="button" className="post-btn" aria-expanded={panel === 'follow'} onClick={() => show('follow')}><CheckSquare size={16} />{bn ? 'ফলো-আপ রাখুন' : 'Follow up'}</button>}
+          <button type="button" className="post-btn" disabled={task?.completed} aria-expanded={panel === 'later'} onClick={() => show('later')}><Clock size={16} />{bn ? 'পরে মনে করান' : 'Remind me later'}</button>
+        </div>
+        <details ref={actionMenu} className="post-more"><summary>{bn ? 'আরও' : 'More actions'}</summary><div className="post-tool-row">
+          <button type="button" className="post-btn" disabled={task?.completed} onClick={() => show('bill')}><Bell size={16} />{bn ? 'অপরিশোধিত বিলের রিমাইন্ডার' : 'Remind me to pay a bill'}</button>
+          <button type="button" className="post-btn" onClick={() => show('receipt')}><ReceiptText size={16} />{bn ? 'পরিশোধের রসিদ থেকে খরচ' : 'Record a paid receipt'}</button>
+          <button type="button" className="post-btn" onClick={() => onCompose('forward', mail)}><Forward size={16} />{bn ? 'ফরওয়ার্ড' : 'Forward'}</button>
+          {cleanable({ labelIds: labels }) ? <button type="button" className="post-btn post-btn--danger" disabled={working} onClick={() => onTrash(mail)}><Trash2 size={16} />{bn ? 'ট্র্যাশে পাঠানোর আগে যাচাই করুন' : 'Review this message for Trash'}</button>
+            : <span className="post-smallprint">{trash ? (bn ? 'চিঠিটি ইতিমধ্যে ট্র্যাশে আছে।' : 'This message is already in Trash.') : (bn ? 'এই চিঠিটি ট্র্যাশ পর্যালোচনা থেকে সুরক্ষিত।' : 'This message is protected from Trash review.')}</span>}
+        </div></details>
+        {panel === 'receipt' ? <MailReceipt account={account} mail={mail} bn={bn} onClose={() => setPanel(null)} />
+          : panel && <MailFollowUpForm key={panel} account={account} mail={mail} task={task} kind={panel} bn={bn} onClose={() => setPanel(null)} onSave={taskId => { setSavedId(taskId); setPanel(null) }} />}
+        {savedId && !panel && <p role="status" className="post-smallprint">{bn ? 'ফলো-আপ সংরক্ষিত।' : 'Follow-up saved.'}</p>}
         {markReadFailed && <p className="post-notice post-notice--error" role="alert">{bn ? 'চিঠিটি পঠিত হিসেবে চিহ্নিত হয়েছে কি না Gmail নিশ্চিত করতে পারেনি।' : 'Gmail could not confirm that this message was marked as read.'}</p>}
         <div className="post-from"><span className="post-avatar" aria-hidden="true">{correspondent(mail.from, bn).slice(0,1).toLocaleUpperCase()}</span><div><strong dir="auto">{correspondent(mail.from, bn)}</strong><span>{mailDate(mail.date, bn, true)}</span></div></div>
         <details className="post-envelope-details"><summary>{bn ? 'প্রেরক ও প্রাপকের ঠিকানা' : 'Sender and recipients'}</summary><dl>
@@ -96,24 +111,13 @@ export default function MailReader({ account, id, bn, onClose, onChange, onCompo
           {mail.cc && <><dt>Cc</dt><dd dir="auto">{mail.cc}</dd></>}
         </dl></details>
         {mail.truncated && <div className="post-notice"><p role="status">{bn ? 'সম্পূর্ণ চিঠিটি এখানে দেখানো যায়নি।' : 'The full message could not be displayed here.'}</p>{originalLink}</div>}
+        {source && !mail.truncated && <div className="post-thread-note">{source.threadId ? (bn ? 'কথোপকথনের সর্বশেষ চিঠি' : 'Latest message in the linked conversation') : (bn ? 'ফলো-আপের চিঠি' : 'Linked message')} {originalLink}</div>}
         <div className="post-letter-body" dir="auto">{mail.body || (!mail.truncated ? (bn ? 'এই চিঠিতে কোনো লেখা নেই।' : 'This message has no text.')
           : mail.snippet.trim() ? <><small className="post-eyebrow">{bn ? 'শুধু Gmail প্রিভিউ' : 'Gmail preview only'}</small>{'\n'}{mail.snippet}</>
           : (bn ? 'এখানে দেখানোর মতো লেখা পাওয়া যায়নি।' : 'No readable text is available here.'))}</div>
         {mail.attachments.length > 0 && <section className="post-enclosures"><h4><Paperclip size={15} aria-hidden="true" />{bn ? 'সংযুক্ত ফাইল' : 'Enclosures'}</h4>
           <ul>{mail.attachments.map((file,i) => <li key={i}><span dir="auto">{file.name || (bn ? 'নামহীন ফাইল' : 'Unnamed file')}</span><small>{Number.isFinite(file.size) ? `${(file.size / 1024).toLocaleString(bn ? 'bn-BD' : 'en-GB', {maximumFractionDigits:1})} KB` : ''}</small></li>)}</ul>
           <p className="post-smallprint">{bn ? 'ফাইল ও বাইরের ছবি নিজে থেকে ডাউনলোড হয় না।' : 'Files and remote images are not downloaded automatically.'}</p></section>}
-        <div className="post-reader-actions">
-          {!trash && <button type="button" className="post-btn post-btn--ink" onClick={() => onCompose('reply', mail)}><Reply size={17} aria-hidden="true" />{bn ? 'উত্তর দিন' : 'Reply'}</button>}
-          <button type="button" className="post-btn" onClick={() => onCompose('forward', mail)}><Forward size={16} aria-hidden="true" />{bn ? 'ফরওয়ার্ড' : 'Forward'}</button>
-          <button type="button" className="post-btn" disabled={taskSaved} aria-expanded={follow} onClick={() => { if (!follow && !taskTitle) { setTaskTitle(subjectLine(mail.subject, bn).slice(0,120)); setDue(toLocalDateISO(new Date())) } setFollow(!follow) }}><CheckSquare size={16} aria-hidden="true" />{taskSaved ? (bn ? 'কাজটি সংরক্ষিত' : 'Task saved') : (bn ? 'ফলো-আপ' : 'Follow up')}</button>
-        </div>
-        {follow && <form className="post-follow" onSubmit={e => { e.preventDefault(); void addFollowUp() }}>
-          <h4>{bn ? 'চিঠি থেকে SelfSync-এ কাজ' : 'Make a SelfSync task'}</h4>
-          <label>{bn ? 'কাজের নাম' : 'Task title'}<input required maxLength={120} value={taskTitle} onChange={e => setTaskTitle(e.target.value)} /></label>
-          <label>{bn ? 'কাজের তারিখ' : 'Due date'}<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label>
-          <p className="post-smallprint">{bn ? 'শুধু এই নাম ও তারিখ Tasks-এ যাবে, চিঠির লেখা বা ঠিকানা নয়। কাজটি আপনার স্বাভাবিক ব্যাকআপে থাকতে পারে।' : 'Only this title and date go into Tasks, not the message or its addresses. Your normal task backups can include it.'}</p>
-          <button className="post-btn post-btn--ink" type="submit" disabled={working || !taskTitle.trim()}>{bn ? 'কাজ সংরক্ষণ' : 'Save follow-up task'}</button>
-        </form>}
         <div className="post-reader-tools" aria-label={bn ? 'চিঠি পরিচালনা' : 'Message actions'}>
           <button type="button" className="post-text-btn" disabled={working} onClick={() => void label(unread ? 'read' : 'unread')}>{unread ? <MailOpen size={16} /> : <Mail size={16} />}{unread ? (bn ? 'পঠিত করুন' : 'Mark read') : (bn ? 'অপঠিত করুন' : 'Mark unread')}</button>
           {!trash && <button type="button" className="post-text-btn" disabled={working} aria-pressed={starred} onClick={() => void label(starred ? 'unstar' : 'star')}><Star size={16} fill={starred ? 'currentColor':'none'} />{starred ? (bn ? 'তারা সরান' : 'Unstar') : (bn ? 'তারা দিন' : 'Star')}</button>}

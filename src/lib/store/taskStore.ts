@@ -12,7 +12,7 @@ export interface TaskState {
   tasks: Task[];
   focusedTask: Task | null;
   setFocusedTask: (task: Task | null) => void;
-  addTask: (task: CreateTaskInput) => void;
+  addTask: (task: CreateTaskInput) => string;
   updateTask: (id: string, updates: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   toggleComplete: (id: string) => void;
@@ -102,10 +102,11 @@ export const useTaskStore = create<TaskState>()(durablePersist((set, get) => {
     addTask(input) {
       const now = new Date();
       const task: Task = { ...input, id: generateId(), completed: false, status: 'inbox', completedDates: [],
-        sessions: [], reminders: [], dependencies: [], position: input.position ?? now.getTime(), createdAt: now.toISOString(), updatedAt: now.toISOString() };
+        sessions: [], reminders: input.reminders ?? [], dependencies: [], position: input.position ?? now.getTime(), createdAt: now.toISOString(), updatedAt: now.toISOString() };
       const done = input.completed || input.status === 'completed';
       const next = changeTask(task, { status: input.status === 'archived' ? 'archived' : done ? 'completed' : input.status, completed: done }, now);
       writeTasks([...get().tasks, next]);
+      return next.id;
     },
     updateTask: (id, changes) => edit([id], changes),
     deleteTask: (id) => remove([id]),

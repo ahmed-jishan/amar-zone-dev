@@ -9,7 +9,7 @@ SelfSync is a local-first productivity app for Android. Start in **Today** to ca
 | Prayer and Quran | Prayer times are calculated locally for the configured location and method. Check the location, calculation settings and device notification permissions. New Quran text/audio, reverse geocoding and nearby lookups may require internet. |
 | Notes, health and Zakat | Notes use Trash before permanent deletion. Previously stored password notes are not an encrypted vault. BMI handles metric and imperial measurements; Zakat distinguishes manual, online, cached and unavailable rates. |
 | Backup and privacy | Preview a versioned file before restore. Device credentials and password notes are not portable. The app PIN guards the interface, not the underlying record storage. Keep a verified backup before replacing an installation. |
-| Postroom / ডাকঘর | A multi-account Gmail workspace. Read mail, search and filter folders, compose/reply/forward, reopen or save plain-text Gmail drafts, and turn a letter into a local follow-up task. Gmail permission is separate from Drive. |
+| Postroom / ডাকঘর | Read and write across Gmail accounts. Track selected conversations in Today's mail, set bill reminders, or review a paid receipt before adding an expense. Gmail permission is separate from Drive. |
 | Optional connections | Encrypted Drive backups are manual generations, not continuous two-way sync. Optical QR and internet-assisted peer transfer have different requirements. Older local-only APKs do not acquire a connection when Cloud settings change. |
 
 See the [Bengali audit and verification notes](SELFSYNC_AUDIT_BN.md). The original findings refer to commit `4913131`; check the implementation update for current results and outstanding device tests.
@@ -18,7 +18,13 @@ See the [Bengali audit and verification notes](SELFSYNC_AUDIT_BN.md). The origin
 
 Open **Mail → Connect Gmail**. Use the active address or **Accounts → Add Gmail account** to add another mailbox. Switching between valid sessions does not prompt Google again. SelfSync remembers verified identities on this device, not bearer tokens; expired sessions or a reload require reconnecting. Removing a remembered address is not Google-wide revocation.
 
-Opening a readable message requests its body and marks it read. Remote images are not loaded. A follow-up task copies only the title and date you approve. Compose always shows the sender; saving a draft and confirming a send are separate, explicit actions. If authorization expires before submission, unsent edits can be recovered as a new letter after reconnecting the **same** account while this unlocked Mail screen remains open. Leaving or locking the app can discard this memory-only copy. Forwards are text only. Drafts containing unsupported formatting or attachments are not silently overwritten. If the result of sending is unknown, check Sent instead of sending another copy.
+Opening a readable message requests its body and marks it read. Remote images are not loaded. **Follow up** and **Remind me later** create local tasks. Pick who needs to reply and a due day; add a time for a task alert. In **Today → Today's mail**, complete or snooze due and overdue follow-ups without connecting Gmail. Tracking is manual: a new reply does not silently complete a task.
+
+Choose **Keep a conversation link on this device** to reopen the same task from the thread, or its latest non-draft message from Today or Tasks. An expired mailbox must be reconnected; a different account is never searched. The link is off by default and can be removed in Task details. Portable backups can contain the approved task and its reminder, but never the Gmail routing IDs, body, or addresses from the message.
+
+In the reader's **More actions**, an **unpaid bill** creates a timed task without changing your balance. A **paid receipt** opens an editable draft: check the amount, date and matching-currency wallet and confirm you have paid before saving to Money. Opening or cancelling the draft records nothing. Full mail contents are not copied to the ledger.
+
+Compose always shows the sender; saving a draft and confirming a send are separate, explicit actions. If authorization expires before submission, unsent edits can be recovered as a new letter after reconnecting the **same** account while this unlocked Mail screen remains open. Leaving or locking the app can discard this memory-only copy. Forwards are text only. Drafts containing unsupported formatting or attachments are not silently overwritten. If the result of sending is unknown, check Sent instead of sending another copy.
 
 Tap the subject to read; use the checkbox to select. Review a single message beside its subject, check multiple rows on the same page, or review a preset such as Spam. Confirm the **mailbox, single subject or eligible count** before moving to Trash. Starred, Important, protected senders, sent mail and drafts are excluded. If an older cleanup stopped while verifying its Undo label, use **Recovery ledger → Retry remaining** in the same mailbox. Do not clear app data. Gmail normally empties Trash after 30 days. SelfSync never issues permanent-delete requests.
 
@@ -41,6 +47,8 @@ The browser suites serve **the production export** on localhost and use fresh pr
 
 ## Build an APK
 
+The Android launcher uses `slogo.jpeg`. Run `npm run icons -- --android-only` to regenerate the legacy, round and adaptive resources without changing the web icons.
+
 ```sh
 npm run build
 npm run cap:sync
@@ -48,7 +56,7 @@ npm run cap:sync
 
 From `android/`, run `bash gradlew :app:testDebugUnitTest :app:assemblePreview` on Linux/macOS or `.\gradlew.bat :app:testDebugUnitTest :app:assemblePreview` on Windows. The output is `android/app/build/outputs/apk/preview/app-preview.apk`.
 
-**Preview** is optimized and signed with a development key under `com.selfsync.app.preview`. It installs beside the original and **does not upgrade it or copy its data**. Development keys may differ between machines or CI runs. Do not uninstall an existing app to fix a signature mismatch. To bring portable records across, export and verify a backup in the original app first.
+**Preview** is optimized and signed with a development key under `com.selfsync.app.preview`. It installs beside the original and **does not upgrade it or copy its data**. This package is not the registered Android Gmail client: live Gmail sign-in requires the registered production package and signer. Development keys may differ between machines or CI runs. Do not uninstall an existing app to fix a signature mismatch. To bring portable records across, export and verify a backup in the original app first.
 
 **Production** retains `com.selfsync.app` and uses version code `4` (`1.2.1`). Set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` privately, then run `:app:assembleRelease :app:bundleRelease`. Use the same signing identity as the previously distributed app (or the existing Play App Signing/upload arrangement). The production build rejects missing signing configuration; it never substitutes a debug key. In GitHub Actions pushes build a preview; production requires an explicit workflow dispatch with `production` selected and signing secrets configured.
 

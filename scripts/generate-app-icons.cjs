@@ -2,9 +2,10 @@ const fs = require('fs')
 const path = require('path')
 const { PNG } = require('pngjs')
 
-const ROOT = process.cwd()
+const ROOT = path.resolve(__dirname, '..')
 const SOURCE_ICON = path.join(ROOT, 'public', 'icons', 'app-icon.png')
 const PUBLIC_ICONS = path.join(ROOT, 'public', 'icons')
+const ANDROID_SOURCE = path.join(ROOT, 'slogo.jpeg')
 const ANDROID_RES = path.join(ROOT, 'android', 'app', 'src', 'main', 'res')
 
 const WEB_SIZES = [192, 512]
@@ -93,7 +94,7 @@ function makeIconSvg() {
 `
 }
 
-function writeIcons() {
+function writeWebIcons() {
   const source = loadSourcePng()
   ensureDir(PUBLIC_ICONS)
   fs.writeFileSync(path.join(PUBLIC_ICONS, 'icon.svg'), makeIconSvg())
@@ -101,16 +102,47 @@ function writeIcons() {
   for (const size of WEB_SIZES) {
     writePng(path.join(PUBLIC_ICONS, `icon-${size}.png`), resizeSquare(source, size))
   }
+}
 
-  if (!fs.existsSync(ANDROID_RES)) return
+async function writeAndroidIcons() {
+  const sharp = require('sharp')
+  const source = sharp(ANDROID_SOURCE)
+  const { format, width, height } = await source.metadata()
+  if (format !== 'jpeg' || width !== 1024 || height !== 1024) {
+    throw new Error(`Expected the original 1024x1024 JPEG at ${ANDROID_SOURCE}`)
+  }
+
+  // The supplied JPEG is flattened. In the central crop, isolate its blue ribbon
+  // and silver highlights from the dark tile; keep the original RGB, including its glow.
+  const crop = { left: 128, top: 128, width: 768, height: 768 }
+  const pixels = await source.clone().extract(crop).ensureAlpha().raw().toBuffer()
+  for (let i = 0; i < pixels.length; i += 4) {
+    const blue = pixels[i + 2]
+    const contrast = Math.max(blue - pixels[i] - 28, blue - 70)
+    pixels[i + 3] = Math.round(255 * clamp(contrast / 32, 0, 1))
+  }
+  const foreground = sharp(pixels, { raw: { width: crop.width, height: crop.height, channels: 4 } })
+  const masks = [
+    ['ic_launcher', '<rect x="37" y="28" width="950" height="968" rx="230"/>'],
+    ['ic_launcher_round', '<circle cx="512" cy="512" r="464"/>'],
+  ]
 
   for (const [dir, size] of ANDROID_SIZES) {
     const outDir = path.join(ANDROID_RES, dir)
     ensureDir(outDir)
-    const icon = resizeSquare(source, size)
-    writePng(path.join(outDir, 'ic_launcher.png'), icon)
-    writePng(path.join(outDir, 'ic_launcher_round.png'), icon)
-    writePng(path.join(outDir, 'ic_launcher_foreground.png'), icon)
+    for (const [name, shape] of masks) {
+      const mask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 1024 1024">${shape}</svg>`)
+      await source.clone().resize(size).composite([{ input: mask, blend: 'dest-in' }])
+        .png().toFile(path.join(outDir, `${name}.png`))
+    }
+
+    // Center the 64dp crop on a 108dp layer. The isolated ribbon fits inside
+    // Android's guaranteed 66dp circular safe zone, independent of launcher mask.
+    const density = size / 48
+    const inset = 22 * density
+    await foreground.clone().resize(64 * density)
+      .extend({ top: inset, bottom: inset, left: inset, right: inset, background: '#00000000' })
+      .png().toFile(path.join(outDir, 'ic_launcher_foreground.png'))
   }
 
   const drawableV24 = path.join(ANDROID_RES, 'drawable-v24')
@@ -125,7 +157,7 @@ function writeIcons() {
   ensureDir(valuesDir)
   fs.writeFileSync(
     path.join(valuesDir, 'ic_launcher_background.xml'),
-    '<resources><color name="ic_launcher_background">#05080F</color></resources>\n'
+    '<resources><color name="ic_launcher_background">#0D121B</color></resources>\n'
   )
 
   const adaptiveDir = path.join(ANDROID_RES, 'mipmap-anydpi-v26')
@@ -139,5 +171,21 @@ function writeIcons() {
   fs.writeFileSync(path.join(adaptiveDir, 'ic_launcher_round.xml'), adaptiveXml)
 }
 
-writeIcons()
-console.log('App icons generated from public/icons/app-icon.png.')
+async function writeIcons() {
+  const androidOnly = process.argv.includes('--android-only')
+  if (!androidOnly) {
+    writeWebIcons()
+    console.log('Web icons generated from public/icons/app-icon.png.')
+  }
+  if (!fs.existsSync(ANDROID_RES)) {
+    if (androidOnly) throw new Error(`Android resource directory not found: ${ANDROID_RES}`)
+    return
+  }
+  await writeAndroidIcons()
+  console.log('Android launcher icons generated from slogo.jpeg.')
+}
+
+writeIcons().catch(error => {
+  console.error(error.message)
+  process.exitCode = 1
+})

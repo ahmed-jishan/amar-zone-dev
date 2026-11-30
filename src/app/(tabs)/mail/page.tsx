@@ -1,15 +1,18 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import dynamic from 'next/dynamic'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { Archive, ArrowUpRight, Check, ChevronDown, FilePenLine, Inbox, Mail, MailPlus, PenLine, Send, ShieldAlert, SlidersHorizontal, Star, Trash2, UsersRound, X } from 'lucide-react'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import { gmailAuth, gmailUnavailable, type MailAccount } from '@/lib/mail/gmailAuth'
 import type { MailFolder } from '@/lib/mail/mailbox'
+import type { MailSource } from '@/app/(tabs)/tasks/types'
+import { useTaskStore } from '@/lib/store/taskStore'
 import type { LetterFields } from '@/lib/mail/gmailCompose'
 import type { ComposeSeed } from '@/features/mail/MailComposer'
 import MailAccounts from '@/features/mail/MailAccounts'
-import MailboxList, { type MailHeading, type MailSelection } from '@/features/mail/MailboxList'
+import MailboxList, { type MailSelection } from '@/features/mail/MailboxList'
 import MailDock from '@/features/mail/MailDock'
 import { problem } from '@/features/mail/mailFormat'
 import '@/features/mail/postroom.css'
@@ -48,15 +51,16 @@ function EnvelopeArt() {
   </svg>
 }
 
-function Workspace({ account, bn, initial, remember, recovery, onAccounts }: { account: MailAccount; bn: boolean; initial: View; remember: (v: View) => void; recovery: RecoveryBook; onAccounts: () => void }) {
+function Workspace({ account, bn, initial, remember, recovery, onAccounts, linked, clearRequest }: { account: MailAccount; bn: boolean; initial: View; remember: (v: View) => void; recovery: RecoveryBook; onAccounts: () => void; linked?: MailSource; clearRequest: () => void }) {
   const [view, setView] = useState(initial), [mode, setMode] = useState<'mailbox' | 'cleanup'>('mailbox')
-  const [selection, setSelection] = useState<MailSelection>(), [reader, setReader] = useState<MailHeading | null>(null), [seed, setSeed] = useState<ComposeSeed | null>(null)
+  const [selection, setSelection] = useState<MailSelection>(), [reader, setReader] = useState<{ id: string; source?: MailSource } | null>(null), [seed, setSeed] = useState<ComposeSeed | null>(null)
   const [initialPreset, setInitialPreset] = useState<'spam'>()
   const [unsent, setUnsent] = useState(() => { const copy = recovery.get(account.id); return copy?.email === account.email ? copy.fields : undefined })
   const [restoring, setRestoring] = useState(false), [discarding, setDiscarding] = useState(false)
   const [notice, setNotice] = useState(''), [revision, setRevision] = useState(0)
   const refresh = useCallback(() => setRevision(n => n + 1), [])
   const folder = folders.find(f => f.id === view.folder) || folders[0]
+  useEffect(() => { if (linked?.accountId === account.id) setReader({ id: linked.messageId, source: linked }) }, [account.id, linked])
   function update(next: View) { setView(next); remember(next); setNotice('') }
   function openFolder(id: Folder) { setMode('mailbox'); setSelection(undefined); setReader(null); update({ ...inbox, folder: id }) }
   function cleanup(selected?: MailSelection, preset?: 'spam') { setReader(null); setSelection(selected); setInitialPreset(preset); setMode('cleanup'); setNotice('') }
@@ -114,7 +118,7 @@ function Workspace({ account, bn, initial, remember, recovery, onAccounts }: { a
                 onSearch={query => update({...view, query})} onUnread={() => update({...view, unread:!view.unread})} onOpen={setReader} onReview={cleanup} />}
         </section>
       </div>}
-    {reader && <MailReader key={reader.id} bn={bn} account={account} id={reader.id} onClose={() => setReader(null)} onChange={refresh} onCompose={(kind, message) => openEditor({kind, message})} onTrash={id => { if (id === reader.id) cleanup({ ids: [id], single: reader }) }}
+    {reader && <MailReader key={reader.id} bn={bn} account={account} id={reader.id} source={reader.source} onLinkedOpen={clearRequest} onClose={() => { setReader(null); if (linked) clearRequest() }} onChange={refresh} onCompose={(kind, message) => openEditor({kind, message})} onTrash={({id, from, subject}) => cleanup({ ids: [id], single: {id, from, subject} })}
       onMoved={msg => { setReader(null); refresh(); setNotice(msg) }} />}
     {seed && <MailComposer bn={bn} account={account} seed={seed} initialFields={restoring ? unsent : undefined} onInterrupted={interrupted}
       onDiscard={() => { if (restoring) clearCopy() }} onWriteStart={() => { if (restoring) clearCopy() }} onClose={() => setSeed(null)}
@@ -124,7 +128,7 @@ function Workspace({ account, bn, initial, remember, recovery, onAccounts }: { a
   </>
 }
 
-export default function PostroomPage() {
+function Postroom() {
   const bn = useSettingsStore(s => s.language === 'bn')
   const state = useSyncExternalStore(subscribe, snapshot, () => empty)
   const [accountsOpen, setAccountsOpen] = useState(false), [support, setSupport] = useState<string | null>('…')
@@ -132,6 +136,14 @@ export default function PostroomPage() {
   const connecting = useRef<object | null>(null), views = useRef(new Map<string, View>())
   const recovery = useRef<RecoveryBook>(new Map())
   const active = state.active
+  const request = useSearchParams().get('followUp'), router = useRouter()
+  const linked = useTaskStore(s => request ? s.tasks.find(t => t.id === request)?.mailFollowUp?.source : undefined)
+  const target = linked && state.accounts.find(entry => entry.account.id === linked.accountId)
+  const clearRequest = useCallback(() => router.replace('/mail/', { scroll: false }), [router])
+
+  useEffect(() => {
+    if (target?.connected && target.account.id !== active?.id) gmailAuth.switchAccount(target.account.id)
+  }, [target, active?.id])
 
   useEffect(() => {
     gmailAuth.hydrate(); setSupport(gmailUnavailable())
@@ -176,7 +188,16 @@ export default function PostroomPage() {
           <span className="post-account-type"><small>{bn ? 'সক্রিয় মেইলবক্স' : 'Active mailbox'}</small><b dir="ltr">{active.email}</b></span><ChevronDown size={17} aria-hidden="true" />
         </button> : <Seal />}
       </header>
-      {active ? <Workspace key={`${state.epoch}:${active.id}`} account={active} bn={bn} initial={views.current.get(accountKey(active)) || inbox} remember={view => views.current.set(accountKey(active), view)} recovery={recovery.current} onAccounts={accounts} />
+      {request !== null && (!linked || linked.accountId !== active?.id) ? <section className="post-recovery" aria-live="polite">
+        <h2>{bn ? 'ফলো-আপের কথোপকথন' : 'Follow-up conversation'}</h2>
+        <p>{!linked ? (bn ? 'এই ডিভাইসে কাজটির কোনো মেইল লিংক নেই।' : 'This task has no conversation link on this device.')
+          : target ? (bn ? `চিঠিটি ${target.account.email} মেইলবক্সে।` : `This conversation belongs to ${target.account.email}.`)
+          : (bn ? 'মূল Gmail অ্যাকাউন্টটি ডাকঘরে যুক্ত করে কাজটি থেকে আবার খুলুন। অন্য মেইলবক্সে চিঠিটি খোঁজা হবে না।' : 'Add the original Gmail account in Postroom, then reopen the task. No other mailbox will be searched.')}</p>
+        {support && support !== '…' && <p role="status">{support}</p>}
+        {error && <p role="alert" className="post-notice post-notice--error">{error}</p>}
+        <div className="post-tool-row">{target && !target.connected && <button type="button" className="post-btn post-btn--ink" disabled={busy || !!support} onClick={() => void connect(target.account)}>{bn ? 'এই মেইলবক্স আবার যুক্ত করুন' : 'Reconnect this mailbox'}</button>}
+          <button type="button" className="post-btn" onClick={() => { cancel(); clearRequest() }}>{bn ? 'মেইলবক্সে ফিরুন' : 'Back to mailbox'}</button></div></section>
+      : active ? <Workspace key={`${state.epoch}:${active.id}`} account={active} bn={bn} initial={views.current.get(accountKey(active)) || inbox} remember={view => views.current.set(accountKey(active), view)} recovery={recovery.current} onAccounts={accounts} linked={linked} clearRequest={clearRequest} />
         : <>
           <div className="post-welcome"><div className="post-intro"><span className="post-eyebrow">{bn ? 'নিজস্ব মেইল ডেস্ক' : 'Your mail desk'}</span>
             <h2>{bn ? 'এক ডেস্কে, আলাদা মেইলবক্স।' : 'One desk. Separate mailboxes.'}</h2>
@@ -200,4 +221,8 @@ export default function PostroomPage() {
     </div>
     {accountsOpen && <MailAccounts bn={bn} accounts={state.accounts} active={active} onClose={cancel} pending={busy} blocked={support} error={error} onAdd={() => void connect()} onSwitch={switchTo} onRemove={forget} />}
   </section>
+}
+
+export default function PostroomPage() {
+  return <Suspense fallback={<p role="status">Postroom / ডাকঘর</p>}><Postroom /></Suspense>
 }

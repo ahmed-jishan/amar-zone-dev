@@ -88,6 +88,12 @@ export function applyRestore(payload: BackupPayload, options: RestoreOptions): R
           return { ...n, linkedNoteIds: [...(Array.isArray(n.linkedNoteIds) ? n.linkedNoteIds.filter(id => !privateIds.has(id)) : []), ...retained] }
         })
         next = [...publicRows, ...privateRows]
+      } else if (b.key === K.tasks && options.strategy === 'merge' && isObject(existing?.state) && Array.isArray(existing.state.tasks) && isObject(next)) {
+        // A merge keeps links already on this device. Never accept a source from the portable payload.
+        const sources = new Map(existing.state.tasks.filter(isObject).flatMap(t => isObject(t.mailFollowUp) && isObject(t.mailFollowUp.source) ? [[t.id, t.mailFollowUp.source] as const] : []))
+        const keepSource = (t: unknown) => isObject(t) && isObject(t.mailFollowUp) && sources.has(t.id) ? { ...t, mailFollowUp: { ...t.mailFollowUp, source: sources.get(t.id) } } : t
+        if (Array.isArray(next.tasks)) next.tasks = next.tasks.map(keepSource)
+        if (next.focusedTask) next.focusedTask = keepSource(next.focusedTask)
       } else if (b.key === K.money && !existing && !has(next as Fields, 'wallets')) {
         next = normalizeMoneyCollection(next as NonNullable<BackupPayload['money']>)
       }
