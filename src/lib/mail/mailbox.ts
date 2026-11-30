@@ -87,6 +87,9 @@ function pageCursor(value: unknown) {
   return value
 }
 
+export { validId as validMailId, pageCursor as mailPageToken, rowOf as mailRowOf }
+export type MailboxMetadata = Omit<Message, 'payload'> & { payload?: Pick<Part, 'headers'> }
+
 export async function listMailbox(account: MailAccount, { folder, query = '', unreadOnly, pageToken, signal }: ListOptions): Promise<{ rows: MailRow[]; nextPageToken: string | null }> {
   const { check } = gmailGuard(account, signal)
   if (!Object.prototype.hasOwnProperty.call(folders, folder)) throw new Error('Unknown Gmail folder.')

@@ -214,7 +214,8 @@
   .post-reader-actions { gap: .4rem; }
 }
 @media (max-width: 839px) {
-  .app-shell:has(.shell-mail-host:not(:empty)) .post-workbar { display: none; }
+  .app-shell:has(.shell-mail-host:not(:empty)) .post-workbar { margin-block: .5rem .8rem; }
+  .app-shell:has(.shell-mail-host:not(:empty)) .post-workbar :is(.post-top-compose,.post-toolbar-cleanup) { display: none; }
 }
 @media (max-width: 400px) {
   .post-masthead--active .post-identity .post-avatar { display: none; }

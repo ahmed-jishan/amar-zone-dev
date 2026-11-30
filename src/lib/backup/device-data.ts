@@ -12,7 +12,7 @@ export function getDeviceDataKeys(storage: Storage): string[] {
   const keys = []
   for (let i = 0; i < storage.length; i++) {
     const k = storage.key(i)
-    if (k && (exact.has(k) || k.startsWith(BACKUP_META_KEYS.snapshotPrefix) || k.startsWith('selfsync-gmail-op-v1:') || k.startsWith('selfsync-gmail-senders-v1:'))) keys.push(k)
+    if (k && (exact.has(k) || k.startsWith(BACKUP_META_KEYS.snapshotPrefix) || k.startsWith('selfsync-gmail-op-v1:') || k.startsWith('selfsync-gmail-senders-v1:') || k.startsWith('selfsync-gmail-jobs-v1:'))) keys.push(k)
   }
   return keys
 }

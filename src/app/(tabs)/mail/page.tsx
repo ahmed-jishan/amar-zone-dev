@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Archive, ArrowUpRight, Check, ChevronDown, FilePenLine, Inbox, Mail, MailPlus, PenLine, Send, ShieldAlert, SlidersHorizontal, Star, Trash2, UsersRound, X } from 'lucide-react'
+import { Archive, ArrowUpRight, BriefcaseBusiness, Check, ChevronDown, FilePenLine, Inbox, Mail, MailPlus, PenLine, Send, ShieldAlert, SlidersHorizontal, Star, Trash2, UsersRound, X } from 'lucide-react'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import { gmailAuth, gmailUnavailable, type MailAccount } from '@/lib/mail/gmailAuth'
 import type { MailFolder } from '@/lib/mail/mailbox'
@@ -15,12 +15,15 @@ import MailAccounts from '@/features/mail/MailAccounts'
 import MailboxList, { type MailSelection } from '@/features/mail/MailboxList'
 import MailDock from '@/features/mail/MailDock'
 import { problem } from '@/features/mail/mailFormat'
+import useJobTracker from '@/features/mail/jobs/useJobTracker'
+import { currentJob, editJob, eraseJobs, readJobs, remindJob, trackJobMail } from '@/features/mail/jobs/jobStore'
 import '@/features/mail/postroom.css'
 
 const MailReader = dynamic(() => import('@/features/mail/MailReader'), { ssr: false })
 const MailComposer = dynamic(() => import('@/features/mail/MailComposer'), { ssr: false })
 const MailDrafts = dynamic(() => import('@/features/mail/MailDrafts'), { ssr: false })
 const TriagePanel = dynamic(() => import('@/features/mail/TriagePanel'), { ssr: false })
+const JobsPanel = dynamic(() => import('@/features/mail/jobs/JobsPanel'), { ssr: false })
 
 type Folder = MailFolder | 'drafts'
 type View = { folder: Folder; query: string; unread: boolean }
@@ -52,7 +55,8 @@ function EnvelopeArt() {
 }
 
 function Workspace({ account, bn, initial, remember, recovery, onAccounts, linked, clearRequest }: { account: MailAccount; bn: boolean; initial: View; remember: (v: View) => void; recovery: RecoveryBook; onAccounts: () => void; linked?: MailSource; clearRequest: () => void }) {
-  const [view, setView] = useState(initial), [mode, setMode] = useState<'mailbox' | 'cleanup'>('mailbox')
+  const [view, setView] = useState(initial), [mode, setMode] = useState<'mailbox' | 'cleanup' | 'jobs'>('mailbox')
+  const jobs = useJobTracker(account,bn)
   const [selection, setSelection] = useState<MailSelection>(), [reader, setReader] = useState<{ id: string; source?: MailSource } | null>(null), [seed, setSeed] = useState<ComposeSeed | null>(null)
   const [initialPreset, setInitialPreset] = useState<'spam'>()
   const [unsent, setUnsent] = useState(() => { const copy = recovery.get(account.id); return copy?.email === account.email ? copy.fields : undefined })
@@ -64,6 +68,7 @@ function Workspace({ account, bn, initial, remember, recovery, onAccounts, linke
   function update(next: View) { setView(next); remember(next); setNotice('') }
   function openFolder(id: Folder) { setMode('mailbox'); setSelection(undefined); setReader(null); update({ ...inbox, folder: id }) }
   function cleanup(selected?: MailSelection, preset?: 'spam') { setReader(null); setSelection(selected); setInitialPreset(preset); setMode('cleanup'); setNotice('') }
+  function openJobs() { setReader(null); setSelection(undefined); setNotice(''); setMode('jobs'); if (mode !== 'jobs') void jobs.sync() }
   function compose() { openEditor({kind:'new'}) }
   function resume() { if (unsent) { setReader(null); setRestoring(true); setSeed({kind:'new'}); setNotice('') } }
   function openEditor(next: ComposeSeed) {
@@ -78,8 +83,8 @@ function Workspace({ account, bn, initial, remember, recovery, onAccounts, linke
     }
   }
   useEffect(() => {
-    if (mode !== 'cleanup') return
-    const back = (e: Event) => { e.preventDefault(); setMode('mailbox'); setSelection(undefined); refresh() }
+    if (mode === 'mailbox') return
+    const back = (e: Event) => { if (document.querySelector('dialog[open]')) return; e.preventDefault(); setMode('mailbox'); setSelection(undefined); refresh() }
     window.addEventListener('selfsync:back', back)
     return () => window.removeEventListener('selfsync:back', back)
   }, [mode, refresh])
@@ -88,7 +93,8 @@ function Workspace({ account, bn, initial, remember, recovery, onAccounts, linke
     <div className="post-workbar">
       <div className="post-mode" aria-label={bn ? 'ডাকঘরের অংশ' : 'Postroom sections'}>
         <button type="button" aria-pressed={mode === 'mailbox'} onClick={() => { setMode('mailbox'); setSelection(undefined) }}><Mail size={16} aria-hidden="true" />{bn ? 'মেইলবক্স' : 'Mailbox'}</button>
-        <button type="button" aria-pressed={mode === 'cleanup'} onClick={() => cleanup()}><SlidersHorizontal size={16} aria-hidden="true" />{bn ? 'পরিষ্কার' : 'Cleanup'}</button>
+        <button type="button" aria-pressed={mode === 'jobs'} onClick={openJobs}><BriefcaseBusiness size={16} aria-hidden="true" />{bn ? 'চাকরির আবেদন' : 'Job applications'}</button>
+        <button type="button" className="post-toolbar-cleanup" aria-pressed={mode === 'cleanup'} onClick={() => cleanup()}><SlidersHorizontal size={16} aria-hidden="true" />{bn ? 'পরিষ্কার' : 'Cleanup'}</button>
       </div>
       <button type="button" className="post-btn post-btn--ink post-top-compose" onClick={compose}><PenLine size={17} aria-hidden="true" />{bn ? 'চিঠি লিখুন' : 'Compose'}</button>
     </div>
@@ -100,6 +106,16 @@ function Workspace({ account, bn, initial, remember, recovery, onAccounts, linke
         {discarding ? <><button type="button" className="post-btn post-btn--danger" onClick={clearCopy}>{bn ? 'স্থানীয় কপি বাদ দেওয়া নিশ্চিত করুন' : 'Confirm discard local copy'}</button><button type="button" className="post-btn" onClick={() => setDiscarding(false)}>{bn ? 'রাখুন' : 'Keep copy'}</button></> : <button type="button" className="post-btn" onClick={() => setDiscarding(true)}>{bn ? 'স্থানীয় কপি বাদ দিন' : 'Discard local copy'}</button>}
       </div></section>}
     {mode === 'cleanup' ? <TriagePanel account={account} bn={bn} selection={selection?.ids} listedMessage={selection?.single} initialPreset={initialPreset} reviewOnEntry={selection !== undefined || initialPreset === 'spam'} onRefresh={refresh} onBack={() => { setMode('mailbox'); setSelection(undefined); refresh() }} />
+      : mode === 'jobs' ? <JobsPanel email={account.email} bn={bn} enabled={jobs.enabled} cards={jobs.cards} lastSync={jobs.lastSync} busy={jobs.busy} progress={jobs.progress} error={jobs.error}
+          onEnable={jobs.enable} onDisable={jobs.disable} onSync={() => void jobs.sync()} onCancel={jobs.cancel}
+          onOpen={(card, messageId?: string) => { try {
+            const c = currentJob(readJobs(account),card)
+            if (messageId !== undefined) {
+              if (!c.messages.some(m => m.id === messageId)) throw new Error('This message is no longer part of the application.')
+              setReader({id:messageId})
+            } else setReader({id:c.messageId,source:{accountId:account.id,messageId:c.messageId,threadId:c.threadId}})
+          } catch (err) { jobs.setError(problem(err,bn)) } }}
+          onEdit={(card,edit) => jobs.setBook(editJob(account,card,edit))} onRemind={(card,title,link) => remindJob(account,card,title,link,bn)} />
       : <div className="post-desk">
         <nav className="post-folders" aria-label={bn ? 'মেইল ফোল্ডার' : 'Mail folders'}><p className="post-eyebrow">{bn ? 'চিঠির খোপ' : 'Pigeonholes'}</p>
           {folders.map(({id,en,bn:label,Icon}) => <button key={id} type="button" aria-pressed={view.folder === id} onClick={() => openFolder(id)}><Icon size={17} aria-hidden="true" />{bn ? label : en}</button>)}
@@ -119,6 +135,7 @@ function Workspace({ account, bn, initial, remember, recovery, onAccounts, linke
         </section>
       </div>}
     {reader && <MailReader key={reader.id} bn={bn} account={account} id={reader.id} source={reader.source} onLinkedOpen={clearRequest} onClose={() => { setReader(null); if (linked) clearRequest() }} onChange={refresh} onCompose={(kind, message) => openEditor({kind, message})} onTrash={({id, from, subject}) => cleanup({ ids: [id], single: {id, from, subject} })}
+      jobCards={jobs.cards} onJobs={openJobs} onTrackJob={(mail,input) => jobs.setBook(trackJobMail(account,mail,input))}
       onMoved={msg => { setReader(null); refresh(); setNotice(msg) }} />}
     {seed && <MailComposer bn={bn} account={account} seed={seed} initialFields={restoring ? unsent : undefined} onInterrupted={interrupted}
       onDiscard={() => { if (restoring) clearCopy() }} onWriteStart={() => { if (restoring) clearCopy() }} onClose={() => setSeed(null)}
@@ -139,7 +156,7 @@ function Postroom() {
   const request = useSearchParams().get('followUp'), router = useRouter()
   const linked = useTaskStore(s => request ? s.tasks.find(t => t.id === request)?.mailFollowUp?.source : undefined)
   const target = linked && state.accounts.find(entry => entry.account.id === linked.accountId)
-  const clearRequest = useCallback(() => router.replace('/mail/', { scroll: false }), [router])
+  const clearRequest = useCallback(() => { if (new URLSearchParams(window.location.search).has('followUp')) router.replace('/mail/', { scroll: false }) }, [router])
 
   useEffect(() => {
     if (target?.connected && target.account.id !== active?.id) gmailAuth.switchAccount(target.account.id)
@@ -176,7 +193,10 @@ function Postroom() {
   }
   function forget(account: MailAccount) {
     views.current.delete(accountKey(account)); recovery.current.delete(account.id)
-    try { gmailAuth.disconnect(account.id); setError('') }
+    try {
+      try { eraseJobs(account) } finally { gmailAuth.disconnect(account.id) }
+      setError('')
+    }
     catch (err) { setError(problem(err, bn)) }
   }
   return <section className="post-theme postroom" lang={bn ? 'bn' : 'en'} aria-labelledby="postroom-title">

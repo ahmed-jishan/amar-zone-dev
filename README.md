@@ -28,6 +28,14 @@ Compose always shows the sender; saving a draft and confirming a send are separa
 
 Tap the subject to read; use the checkbox to select. Review a single message beside its subject, check multiple rows on the same page, or review a preset such as Spam. Confirm the **mailbox, single subject or eligible count** before moving to Trash. Starred, Important, protected senders, sent mail and drafts are excluded. If an older cleanup stopped while verifying its Undo label, use **Recovery ledger → Retry remaining** in the same mailbox. Do not clear app data. Gmail normally empties Trash after 30 days. SelfSync never issues permanent-delete requests.
 
+### Job applications
+
+Open **Postroom → Job applications → Enable job tracking** for each mailbox you want to track. The first sync checks the last 90 days, including Sent and archived mail. Applying from the Gmail app or web works because both write to the same mailbox. Later syncs use [Gmail history](https://developers.google.com/workspace/gmail/api/guides/sync) when opening Postroom or returning to it; use **Sync applications** to refresh immediately. There is no tracking while the app is closed. An expired Gmail session must reconnect. An interrupted scan keeps the last successful results.
+
+English and Bengali rules use message direction, headers and a short Gmail preview on-device. Scans never mark messages read, open CVs, move messages, or contact an AI service. Each application gets a card with its evidence, dates and stages; **Application received** means the employer got it, not that you were hired. A reply in the same thread belongs to that card. Separate threads need unambiguous matching details; neither a sender nor an employer alone merges two roles. Unknown details stay blank. Review recruiter outreach under **Needs review**. Confirm, dismiss or edit a card locally; sync respects those decisions.
+
+For a missed application, open the message and choose **More actions → Track as job application**. This does not enable automatic scanning. **Follow up in 5 days** creates a local waiting task for 09:00 on the chosen relative day, not an email to the recruiter. The tracker stays out of portable backups; actual Tasks have their usual backup and optional device-link rules. Disabling and erasing tracking, or forgetting the mailbox, removes its local index without deleting Gmail messages or your saved Tasks.
+
 ## Develop and verify
 
 Use Node 22 or newer, npm and the committed lockfile. Android builds need the Android SDK (platform 34) and a compatible JDK (CI uses 17). The project uses Next.js static export and Capacitor, not Flutter. `npm run dev` starts the development server; `npm run build` produces the self-contained `out/` directory.

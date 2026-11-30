@@ -23,7 +23,7 @@ export const reminderTime = (instant: string) => {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
-function reminderFor(day: string, time: string, bn: boolean, id = generateId()): TaskReminder {
+export function reminderFor(day: string, time: string, bn: boolean, id = generateId()): TaskReminder {
   const at = new Date(`${day}T${time}:00`)
   if (!calendarDay(day) || !/^\d{2}:\d{2}$/.test(time) || !(at.getTime() > Date.now()) || localDayKey(at) !== day || reminderTime(at.toISOString()) !== time) {
     throw new Error(bn ? 'রিমাইন্ডারের জন্য ভবিষ্যতের একটি বৈধ স্থানীয় তারিখ ও সময় দিন।' : 'Choose a future reminder date and time in your local time zone.')

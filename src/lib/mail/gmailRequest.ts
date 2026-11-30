@@ -3,11 +3,12 @@ import { GMAIL_BASE, gmailAuth, type MailAccount } from './gmailAuth'
 type RequestOptions = { method?: 'GET' | 'POST' | 'PUT'; body?: object; signal?: AbortSignal }
 const id = '[A-Za-z0-9_-]{1,200}'
 const routes = {
-  GET: new RegExp(`^/(?:messages(?:/${id}(?:/attachments/[A-Za-z0-9_-]{1,2048})?)?|drafts(?:/${id})?|threads/${id})$`),
+  GET: new RegExp(`^/(?:messages(?:/${id}(?:/attachments/[A-Za-z0-9_-]{1,2048})?)?|drafts(?:/${id})?|threads/${id}|profile|history)$`),
   POST: new RegExp(`^/(?:messages/(?:send|${id}/(?:modify|untrash))|drafts(?:/send)?)$`),
   PUT: new RegExp(`^/drafts/${id}$`),
 }
 const readParams = new Set(['fields', 'q', 'labelIds', 'includeSpamTrash', 'maxResults', 'pageToken', 'format', 'metadataHeaders'])
+const historyParams = new Set(['fields', 'startHistoryId', 'maxResults', 'pageToken'])
 
 export class GmailRequestError extends Error {
   constructor(message: string, readonly status: number | null, readonly ambiguous: boolean) { super(message) }
@@ -29,13 +30,15 @@ export function gmailGuard(account: MailAccount, signal?: AbortSignal) {
 export async function gmailRequest<T>(account: MailAccount, path: string, { method = 'GET', body, signal }: RequestOptions = {}): Promise<T> {
   const { check, lease, token } = gmailGuard(account, signal)
   const write = method !== 'GET'
-  if (typeof path !== 'string' || path.length > 20_000 || /[\s\\#\u0000-\u001f\u007f]/u.test(path)
-    || typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(routes, method) || !routes[method].test(path.split('?', 1)[0]) || (!write && body !== undefined)) {
+  const endpoint = typeof path === 'string' && path.length <= 20_000 ? path.split('?', 1)[0] : ''
+  if (!endpoint || /[\s\\#\u0000-\u001f\u007f]/u.test(path)
+    || typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(routes, method) || !routes[method].test(endpoint) || (!write && body !== undefined)) {
     throw new Error('Unsupported Gmail request.')
   }
   const url = new URL(`${GMAIL_BASE}${path}`)
+  const params = endpoint === '/history' ? historyParams : readParams
   for (const key of url.searchParams.keys()) {
-    if (write ? key !== 'fields' : !readParams.has(key)) throw new Error('Unsupported Gmail request parameter.')
+    if ((write || endpoint === '/profile') ? key !== 'fields' : !params.has(key)) throw new Error('Unsupported Gmail request parameter.')
   }
   const data = body === undefined ? undefined : JSON.stringify(body)
   const controller = new AbortController(), abort = () => controller.abort()

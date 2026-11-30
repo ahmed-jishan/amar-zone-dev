@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { Archive, Bell, CheckSquare, Clock, ExternalLink, Forward, Inbox, Mail, MailOpen, Paperclip, ReceiptText, Reply, Star, Trash2 } from 'lucide-react'
+import { Archive, Bell, BriefcaseBusiness, CheckSquare, Clock, ExternalLink, Forward, Inbox, Mail, MailOpen, Paperclip, ReceiptText, Reply, Star, Trash2 } from 'lucide-react'
 import type { MailSource } from '@/app/(tabs)/tasks/types'
 import type { MailAccount } from '@/lib/mail/gmailAuth'
 import { GmailRequestError } from '@/lib/mail/gmailRequest'
@@ -13,17 +13,20 @@ import { cleanable, correspondent, mailDate, problem, subjectLine } from './mail
 import PostDialog from './PostDialog'
 import MailFollowUpForm from './MailFollowUpForm'
 import { linkedFollowUp, type FollowUpDraft } from './followUp'
+import type { JobCard, JobStage } from './jobs/types'
 
 const MailReceipt = dynamic(() => import('./MailReceipt'), { ssr: false })
+const ManualJobForm = dynamic(() => import('./jobs/ManualJobForm'), { ssr: false })
 
-export default function MailReader({ account, id, source, bn, onClose, onChange, onCompose, onTrash, onMoved, onLinkedOpen }: {
+export default function MailReader({ account, id, source, bn, onClose, onChange, onCompose, onTrash, onMoved, onLinkedOpen, jobCards, onJobs, onTrackJob }: {
   account: MailAccount; id: string; source?: MailSource; bn: boolean; onClose: () => void; onChange: () => void; onLinkedOpen: () => void
   onCompose: (kind: 'reply' | 'forward', message: MailDetail) => void; onTrash: (mail: MailDetail) => void; onMoved: (notice: string) => void
+  jobCards:JobCard[]; onJobs:()=>void; onTrackJob:(mail:MailDetail,input:{company:string;role:string;stage:JobStage})=>void
 }) {
   const [mail, setMail] = useState<MailDetail | null>(null), [labels, setLabels] = useState<readonly string[]>([])
   const [loadError, setLoadError] = useState<'missing' | 'offline' | 'failed' | null>(null), [markReadFailed, setMarkReadFailed] = useState(false)
   const [error, setError] = useState(''), [attempt, setAttempt] = useState(0), [working, setWorking] = useState(false)
-  const [panel, setPanel] = useState<FollowUpDraft['kind'] | 'receipt' | null>(null), [savedId, setSavedId] = useState('')
+  const [panel, setPanel] = useState<FollowUpDraft['kind'] | 'receipt' | 'job' | null>(null), [savedId, setSavedId] = useState(''), [jobSaved,setJobSaved] = useState(false)
   const actionMenu = useRef<HTMLDetailsElement>(null)
   const task = useTaskStore(s => mail ? linkedFollowUp(s.tasks, account.id, mail) ?? s.tasks.find(t => t.id === savedId && t.status !== 'archived') : undefined)
   const live = useRef<AbortController | null>(null), writing = useRef(false)
@@ -71,6 +74,7 @@ export default function MailReader({ account, id, source, bn, onClose, onChange,
   }
 
   const unread = labels.includes('UNREAD'), starred = labels.includes('STARRED'), spam = labels.includes('SPAM'), trash = labels.includes('TRASH')
+  const tracked = mail && jobCards.some(c => c.threadKeys.includes(mail.threadId || mail.id))
   const originalId = mail ?? (source?.threadId || id)
   const original = source || mail?.truncated || (loadError && loadError !== 'missing') ? originalMailUrl(account, originalId) : null
   const originalLink = original && <a className="post-btn" href={original} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
@@ -95,12 +99,15 @@ export default function MailReader({ account, id, source, bn, onClose, onChange,
         <details ref={actionMenu} className="post-more"><summary>{bn ? 'আরও' : 'More actions'}</summary><div className="post-tool-row">
           <button type="button" className="post-btn" disabled={task?.completed} onClick={() => show('bill')}><Bell size={16} />{bn ? 'অপরিশোধিত বিলের রিমাইন্ডার' : 'Remind me to pay a bill'}</button>
           <button type="button" className="post-btn" onClick={() => show('receipt')}><ReceiptText size={16} />{bn ? 'পরিশোধের রসিদ থেকে খরচ' : 'Record a paid receipt'}</button>
+          {!spam && !trash && !labels.includes('DRAFT') && <button type="button" className="post-btn" onClick={() => tracked ? onJobs() : show('job')}><BriefcaseBusiness size={16} />{tracked ? (bn ? 'চাকরির আবেদন দেখুন' : 'View job application') : (bn ? 'চাকরির আবেদন হিসেবে রাখুন' : 'Track as job application')}</button>}
           <button type="button" className="post-btn" onClick={() => onCompose('forward', mail)}><Forward size={16} />{bn ? 'ফরওয়ার্ড' : 'Forward'}</button>
           {cleanable({ labelIds: labels }) ? <button type="button" className="post-btn post-btn--danger" disabled={working} onClick={() => onTrash(mail)}><Trash2 size={16} />{bn ? 'ট্র্যাশে পাঠানোর আগে যাচাই করুন' : 'Review this message for Trash'}</button>
             : <span className="post-smallprint">{trash ? (bn ? 'চিঠিটি ইতিমধ্যে ট্র্যাশে আছে।' : 'This message is already in Trash.') : (bn ? 'এই চিঠিটি ট্র্যাশ পর্যালোচনা থেকে সুরক্ষিত।' : 'This message is protected from Trash review.')}</span>}
         </div></details>
         {panel === 'receipt' ? <MailReceipt account={account} mail={mail} bn={bn} onClose={() => setPanel(null)} />
+          : panel === 'job' ? <ManualJobForm account={account} mail={mail} bn={bn} onClose={() => setPanel(null)} onSave={input => { onTrackJob(mail,input); setPanel(null); setJobSaved(true) }} />
           : panel && <MailFollowUpForm key={panel} account={account} mail={mail} task={task} kind={panel} bn={bn} onClose={() => setPanel(null)} onSave={taskId => { setSavedId(taskId); setPanel(null) }} />}
+        {jobSaved && <p role="status" className="post-smallprint">{bn ? 'চাকরির আবেদন সংরক্ষিত।' : 'Job application saved.'}</p>}
         {savedId && !panel && <p role="status" className="post-smallprint">{bn ? 'ফলো-আপ সংরক্ষিত।' : 'Follow-up saved.'}</p>}
         {markReadFailed && <p className="post-notice post-notice--error" role="alert">{bn ? 'চিঠিটি পঠিত হিসেবে চিহ্নিত হয়েছে কি না Gmail নিশ্চিত করতে পারেনি।' : 'Gmail could not confirm that this message was marked as read.'}</p>}
         <div className="post-from"><span className="post-avatar" aria-hidden="true">{correspondent(mail.from, bn).slice(0,1).toLocaleUpperCase()}</span><div><strong dir="auto">{correspondent(mail.from, bn)}</strong><span>{mailDate(mail.date, bn, true)}</span></div></div>

@@ -23,6 +23,8 @@ const draftBody = 'Private draft from the Aster desk.'
 const sentSubject = 'Birch approved dispatch'
 const sentBody = 'One explicit send from the Birch desk.'
 const recipient = 'recipient@example.test'
+const jobMetadata = 'id,threadId,internalDate,labelIds,snippet,payload(headers(name,value))'
+const jobHistory = 'history(id,messages(id),messagesAdded(message(id)),messagesDeleted(message(id)),labelsAdded(message(id)),labelsRemoved(message(id))),nextPageToken,historyId'
 
 async function serveExport() {
   assert.ok(fs.existsSync(path.join(root, 'mail/index.html')), 'Missing out/mail/index.html; run npm run build first')
@@ -52,15 +54,21 @@ async function serveExport() {
 
 function mailbox(name) {
   const email = `${name.toLowerCase()}@example.test`
-  const messages = new Map()
+  const messages = new Map(), history = []
+  let cursor = name === 'Aster' ? 90071992547410000n : 90071992547420000n
   const labels = new Map(['INBOX', 'SENT', 'DRAFT', 'SPAM', 'TRASH', 'STARRED', 'IMPORTANT', 'UNREAD'].map(id => [id, { id, name: id, type: 'system' }]))
   labels.set('Label_keep', { id: 'Label_keep', name: 'Keep', type: 'user' })
   labels.set('Label_proofs', { id: 'Label_proofs', name: 'Proofs', type: 'user' })
   const subject = name === 'Aster' ? 'Saturday at the reading room' : 'The winter issue is ready for review'
   const body = name === 'Aster' ? 'The reading circle will meet by the reference desk at four. Bring the edition with the blue cover.' : 'The corrected proof is ready. Please check the final paragraph before Thursday.'
-  function add(id, title, labels, content = `${name} fixture text.`, type = 'text/plain') {
-    const row = { id, title, labels, content, type, from: 'Correspondent <writer@example.test>', to: email, history: 100 + messages.size }
+  function record(row, ...events) {
+    row.history = String(++cursor)
+    history.push({ id: row.history, ...Object.fromEntries(events.map(event => [event, [{ message: { id: row.id } }]])) })
+  }
+  function add(id, title, labels, content = `${name} fixture text.`, type = 'text/plain', extra = {}) {
+    const row = { id, threadId: `thread-${id}`, title, labels, content, type, from: 'Correspondent <writer@example.test>', to: email, ...extra }
     messages.set(id, row)
+    record(row, 'messagesAdded')
     return row
   }
   // IDs are intentionally reused between accounts. A message ID is not a cache key by itself.
@@ -81,14 +89,13 @@ function mailbox(name) {
     row.preview = ['We have a seat for you at the next discussion.', 'Here are the marked pages for the next edition.', 'শুক্রবার বিকেলের আলোচনায় আপনাকে আমন্ত্রণ।', 'Thank you for joining the workshop. The reference is below.'][i % 4]
   })
   if (name === 'Aster') add('late-a', lateSubject, ['INBOX'])
-  return { email, name, subject, body, messages, labels, add, drafts: new Map() }
+  return { email, name, subject, body, messages, labels, add, record, history, get historyId() { return String(cursor) }, drafts: new Map() }
 }
 
 function messageData(row, format, requestedHeaders = []) {
-  const threadId = `thread-${row.id}`
-  const result = { id: row.id, threadId, historyId: String(row.history), labelIds: [...row.labels], internalDate: '1795770000000', snippet: row.preview || row.title }
+  const result = { id: row.id, threadId: row.threadId, historyId: row.history, labelIds: [...row.labels], internalDate: String(row.date ?? 1795770000000), snippet: row.preview || row.title }
   if (format === 'minimal') return result
-  let headers = Object.entries({ From: row.from, To: row.to, Subject: row.title, Date: 'Thu, 28 May 2026 20:26:40 +0000', 'Message-ID': `<${row.id}@example.test>`, 'Content-Type': `${row.type}; charset=utf-8` }).map(([name, value]) => ({ name, value }))
+  let headers = Object.entries({ From: row.from, To: row.to, Subject: row.title, Date: row.date ? new Date(row.date).toUTCString() : 'Thu, 28 May 2026 20:26:40 +0000', 'Message-ID': `<${row.id}@example.test>`, 'Content-Type': `${row.type}; charset=utf-8` }).map(([name, value]) => ({ name, value }))
   if (format === 'metadata' && requestedHeaders.length) headers = headers.filter(h => requestedHeaders.some(n => n.toLowerCase() === h.name.toLowerCase()))
   result.payload = { mimeType: row.type, partId: '', filename: '', headers }
   if (format === 'full') {
@@ -120,7 +127,7 @@ function outgoing(raw) {
 
 function fixture() {
   const boxes = { a: mailbox('Aster'), b: mailbox('Birch') }
-  const f = { boxes, grants: [], tokens: new Map(), reads: [], writes: [], errors: [], nextGrant: null, permission: null, gisLoads: 0 }
+  const f = { boxes, grants: [], tokens: new Map(), reads: [], writes: [], errors: [], nextGrant: null, permission: null, scanOwner: null, gisLoads: 0 }
   f.grant = config => {
     try {
       assert.deepEqual(config.scope.split(/\s+/).sort(), ['openid', 'email', scope].sort(), 'Only separate Gmail + identity scopes may be requested')
@@ -142,10 +149,24 @@ function fixture() {
     if (url.href === identity && method === 'GET') return { sub: `synthetic-sub-${owner}`, email: box.email, email_verified: true }
     assert.ok(url.href.startsWith(gmail), `Unrecognized API origin/path: ${url.origin}${url.pathname}`)
     const endpoint = url.pathname.slice(new URL(gmail).pathname.length)
-    const format = params.get('format')
+    const format = params.get('format'), fields = params.get('fields')
     if (method === 'GET') {
-      f.reads.push({ owner, endpoint, format, q: params.get('q') })
-      if (endpoint === 'profile') return { emailAddress: box.email }
+      const q = params.get('q'), start = params.get('startHistoryId')
+      const job = endpoint === 'history' || endpoint === 'profile' && fields !== 'emailAddress' || /newer_than:/.test(q || '') || fields === jobMetadata || fields === 'id,snippet'
+      f.reads.push({ owner, endpoint, format, fields, q, start, job })
+      if (job) assert.equal(owner, f.scanOwner, `Job scan without this mailbox's opt-in: ${owner} ${endpoint}`)
+      if (endpoint === 'profile') {
+        if (!job) return { emailAddress: box.email }
+        assert.deepEqual([...params], [['fields', 'historyId']]); return { historyId: box.historyId }
+      }
+      if (endpoint === 'history') {
+        assert.ok(box.history.some(entry => entry.id === start), `Unknown or rounded ${owner} history cursor: ${start}`)
+        assert.equal(fields, jobHistory); assert.equal(params.get('maxResults'), '100')
+        const changes = box.history.filter(entry => BigInt(entry.id) > BigInt(start))
+        const offset = Number(params.get('pageToken') || 0)
+        // Gmail may return fewer than maxResults. Never let the first page stand in for the entire delta.
+        return { historyId: box.historyId, ...(changes.length && { history: changes.slice(offset, offset + 1) }), ...(changes.length > offset + 1 && { nextPageToken: String(offset + 1) }) }
+      }
       if (endpoint.startsWith('threads/')) {
         const id = endpoint.slice(8)
         assert.equal(format,'metadata'); assert.equal(params.get('fields'),'id,messages(id,threadId,internalDate,labelIds)')
@@ -172,15 +193,31 @@ function fixture() {
         for (const [term, label] of Object.entries({inbox:'INBOX',sent:'SENT',drafts:'DRAFT',trash:'TRASH',spam:'SPAM'})) if (q.includes(`-in:${term}`)) rows = rows.filter(row => !row.labels.includes(label))
         if (q.includes('late-only')) rows = rows.filter(row => row.title.includes('late-only'))
         if (q.includes('-is:starred')) rows = rows.filter(row => !row.labels.includes('STARRED'))
-        const offset = Number(params.get('pageToken') || 0), limit = Number(params.get('maxResults') || 100)
-        return { messages: rows.slice(offset, offset + limit).map(row => ({ id: row.id, threadId: `thread-${row.id}` })), resultSizeEstimate: rows.length, ...(rows.length > offset + limit && { nextPageToken: String(offset + limit) }) }
+        if (job) {
+          assert.equal(q, 'newer_than:90d -in:drafts'); assert.deepEqual(labels, [])
+          assert.equal(params.get('includeSpamTrash'), 'false'); assert.equal(fields, 'messages(id),nextPageToken')
+          rows = rows.filter(row => (row.date ?? 1795770000000) >= Date.now() - 90 * 86400000)
+        }
+        const offset = Number(params.get('pageToken') || 0), limit = Math.min(job ? 5 : Infinity, Number(params.get('maxResults') || 100))
+        return { messages: rows.slice(offset, offset + limit).map(row => ({ id: row.id, ...(!job && { threadId: row.threadId }) })), resultSizeEstimate: rows.length, ...(rows.length > offset + limit && { nextPageToken: String(offset + limit) }) }
       }
-      if (endpoint === 'drafts') return { drafts: [...box.drafts].map(([id, row]) => ({ id, message: { id: row.id, threadId: `thread-${row.id}` } })), resultSizeEstimate: box.drafts.size }
+      if (endpoint === 'drafts') return { drafts: [...box.drafts].map(([id, row]) => ({ id, message: { id: row.id, threadId: row.threadId } })), resultSizeEstimate: box.drafts.size }
       const [kind, id] = endpoint.split('/')
       assert.ok(id && ['messages', 'drafts'].includes(kind) && endpoint === `${kind}/${id}`, `Unexpected GET ${endpoint}`)
       assert.ok(['metadata', 'minimal', 'full'].includes(format), `Unexpected message format ${format}`)
       const row = (kind === 'messages' ? box.messages : box.drafts).get(id)
       assert.ok(row, `Unknown ${kind}/${id} in mailbox ${owner}`)
+      if (job) {
+        assert.equal(kind, 'messages')
+        if (fields === 'id,snippet') {
+          assert.equal(format, 'full'); assert.ok(row.omitMetadataSnippet, 'Unnecessary snippet fallback')
+          return { id, snippet: row.preview }
+        }
+        assert.equal(format, 'metadata'); assert.equal(fields, jobMetadata)
+        assert.deepEqual(params.getAll('metadataHeaders').sort(), ['Date', 'From', 'Subject', 'To'])
+        const { threadId, internalDate, labelIds, snippet, payload } = messageData(row, format, params.getAll('metadataHeaders'))
+        return { id, threadId, internalDate, labelIds, ...(!row.omitMetadataSnippet && { snippet }), payload: { headers: payload.headers } }
+      }
       const data = messageData(row, format, params.getAll('metadataHeaders'))
       return kind === 'drafts' ? { id, message: data } : data
     }
@@ -236,7 +273,7 @@ function fixture() {
     for (const id of body.ids) {
       const row = box.messages.get(id)
       row.labels = [...new Set([...row.labels.filter(l => !body.removeLabelIds.includes(l)), ...body.addLabelIds])]
-      row.history++; remaining.delete(id)
+      box.record(row, 'labelsAdded', 'labelsRemoved'); remaining.delete(id)
     }
     if (!remaining.size) f.permission = null
     return undefined
@@ -547,11 +584,10 @@ async function reviewedTrash(page, f, source) {
 
 // Hold responses whose bytes have already arrived. Aborting pending network I/O alone
 // cannot win this race: the account must still be checked before results enter the UI.
-async function lateSearch(page, f) {
-  const { a, b } = f.boxes
-  await page.evaluate(base => {
+async function holdMessageReads(page, keys) {
+  await page.evaluate(({ base, keys }) => {
     const fetchNow = window.fetch
-    const needed = new Set(['shared-letter/full', 'late-a/metadata'])
+    const needed = new Set(keys)
     window.__latePostroom = { gates: [], delivered: 0 }
     window.fetch = async (...args) => {
       const response = await fetchNow(...args)
@@ -565,7 +601,35 @@ async function lateSearch(page, f) {
       window.__latePostroom.delivered++
       return completed
     }
-  }, gmail + 'messages/')
+  }, { base: gmail + 'messages/', keys })
+}
+
+async function releaseMessageReads(page, count) {
+  await page.evaluate(() => window.__latePostroom.gates.forEach(release => release()))
+  await page.waitForFunction(n => window.__latePostroom.delivered === n, count)
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+}
+
+async function watchMailbox(page, email, forbidden, identity = '.postroom') {
+  await page.evaluate(({ email, forbidden, identity }) => {
+    window.__latePostroomLeak = false
+    const watch = () => {
+      if (!document.querySelector(identity)?.innerText.includes(email)) return
+      const text = document.body.innerText
+      if (forbidden.some(s => text.includes(s))) window.__latePostroomLeak = true
+    }
+    window.__postroomObserver = new MutationObserver(watch)
+    window.__postroomObserver.observe(document.body, { childList: true, subtree: true, characterData: true })
+  }, { email, forbidden, identity })
+}
+
+async function assertNoMailboxLeak(page) {
+  assert.equal(await page.evaluate(() => { window.__postroomObserver.disconnect(); return Boolean(window.__latePostroomLeak) }), false, 'Another account\'s content rendered in the active mailbox')
+}
+
+async function lateSearch(page, f) {
+  const { a, b } = f.boxes
+  await holdMessageReads(page, ['shared-letter/full', 'late-a/metadata'])
   await readRow(page, a.subject).press('Enter')
   await page.waitForFunction(() => window.__latePostroom.gates.length === 1)
   await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'hidden' })
@@ -573,26 +637,13 @@ async function lateSearch(page, f) {
   await search.fill('late-only'); await search.press('Enter')
   await page.waitForFunction(() => window.__latePostroom.gates.length === 2)
   assert.ok(f.reads.some(r => r.owner === 'a' && r.endpoint === 'messages' && r.q === 'late-only'))
-  await page.evaluate(({ email, forbidden }) => {
-    const watch = () => {
-      const room = document.querySelector('.postroom')
-      if (!room?.innerText.includes(email)) return
-      const text = document.body.innerText
-      if (forbidden.some(s => text.includes(s))) window.__latePostroomLeak = true
-    }
-    window.__postroomObserver = new MutationObserver(watch)
-    window.__postroomObserver.observe(document.body, { childList: true, subtree: true, characterData: true })
-  }, { email: b.email, forbidden: [lateSubject, a.subject, a.body, draftSubject, draftBody] })
+  await watchMailbox(page, b.email, [lateSubject, a.subject, a.body, draftSubject, draftBody])
   await switchTo(page, b)
   await readRow(page, b.subject).waitFor()
   assert.equal(await search.inputValue(), '', 'A search leaked into B')
-  await readLetter(page, b, { whileOpen: async () => {
-    await page.evaluate(() => window.__latePostroom.gates.forEach(release => release()))
-    await page.waitForFunction(() => window.__latePostroom.delivered === 2)
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-  } })
+  await readLetter(page, b, { whileOpen: () => releaseMessageReads(page, 2) })
   await readRow(page, b.subject).waitFor()
-  assert.equal(await page.evaluate(() => { window.__postroomObserver.disconnect(); return Boolean(window.__latePostroomLeak) }), false, 'A content rendered while B was active')
+  await assertNoMailboxLeak(page)
   assert.equal(await readRow(page, lateSubject).count(), 0)
 }
 
@@ -686,6 +737,157 @@ async function journey(page, f) {
   console.log('PASS: expiry preserves an unsent RAM copy for A only; reconnect and discard cause no provider writes or persistent content')
 }
 
+async function jobJourney(page, f) {
+  const { a, b } = f.boxes, start = f.reads.length, writes = f.writes.length, grants = [...f.grants], letters = []
+  const room = workspace(page), entry = button(room, 'Job applications'), panel = room.getByRole('region', { name: 'Job Applications', exact: true })
+  const enable = button(panel, 'Enable job tracking'), sync = button(panel, 'Sync applications'), cards = panel.getByRole('article')
+  const primary = panel.getByRole('article', { name: 'Canopy Press Software Engineer', exact: true })
+  const sibling = panel.getByRole('article', { name: 'Canopy Press Production Editor', exact: true })
+  const manual = panel.getByRole('article', { name: 'Northshore Archive Catalogue Editor', exact: true })
+  const corrected = panel.getByRole('article', { name: 'Canopy Press Press Systems Engineer', exact: true })
+  const reader = page.getByRole('dialog', { name: 'Message', exact: true }), contact = 'Canopy Press <hiring@canopypress.example.test>'
+  const key = owner => `selfsync-gmail-jobs-v1:synthetic-sub-${owner}`
+  const book = owner => page.evaluate(k => JSON.parse(localStorage.getItem(k)), key(owner))
+  const synced = () => page.waitForFunction(([k, cursor]) => JSON.parse(localStorage.getItem(k))?.historyId === cursor, [key('a'), a.historyId])
+  function deliver(box, id, threadId, hoursAgo, labels, title, excerpt, correspondent = contact) {
+    const sent = labels.includes('SENT')
+    const row = box.add(id, title, labels, `Private ${box.name} MIME body for ${id}.`, 'text/plain', {
+      threadId, date: Date.now() - hoursAgo * 3600000, from: sent ? box.email : correspondent, to: sent ? correspondent : box.email,
+      preview: `${excerpt} Private ${box.name} excerpt for ${id}.`,
+    })
+    letters.push(row); return row
+  }
+  async function stages(card, expected) {
+    const disclosure = card.getByText('Stage history', { exact: true })
+    await disclosure.click()
+    const items = card.getByRole('listitem')
+    assert.equal(await items.count(), expected.length, 'One chronological entry per stage on the same card')
+    for (const [i, label] of expected.entries()) await items.nth(i).getByText(label, { exact: true }).waitFor()
+    await disclosure.click()
+  }
+
+  // None of these letters went through Postroom's composer. The acknowledgement is archived but still unread.
+  const thread = 'thread-canopy-role', other = 'thread-canopy-editor'
+  deliver(a, 'job-sent', thread, 96, ['SENT'], 'Application for Software Engineer at Canopy Press', 'I am applying for the Software Engineer role at Canopy Press.')
+  const ack = deliver(a, 'job-ack', thread, 72, ['UNREAD'], 'Application received: Software Engineer at Canopy Press', 'We have received your application.')
+  deliver(a, 'job-editor', other, 48, ['SENT'], 'Application for Production Editor at Canopy Press', 'Please consider my application for the Production Editor role.')
+  const alert = deliver(a, 'job-alert', 'thread-alert', 30, ['INBOX', 'UNREAD'], 'Weekly job alert: 12 recommended jobs', 'Your weekly job digest is ready.', 'Job Alerts <alerts@board.example.test>')
+  const recruiter = deliver(a, 'job-recruiter', 'thread-recruiter', 24, ['INBOX', 'UNREAD'], 'A note about your profile', 'I came across your profile and would love to discuss an opening on our team.', 'Juniper Search <recruiter@juniper.example.test>')
+  recruiter.omitMetadataSnippet = true
+  // The exact Gmail message AND thread IDs denote unrelated correspondence in B.
+  const birch = deliver(b, ack.id, thread, 2, ['INBOX'], 'Birch catalogue discussion', 'Here is the revised circulation list.', 'Archive Desk <desk@archive.example.test>')
+
+  await switchTo(page, b); await readRow(page, birch.title).waitFor(); await entry.click(); await enable.waitFor()
+  assert.equal(await cards.count(), 0)
+  await button(dock(page), 'Mailbox').click(); await readRow(page, birch.title).click()
+  await reader.getByText(birch.content, { exact: true }).waitFor(); await reader.getByText('More actions', { exact: true }).click()
+  await button(reader, 'Track as job application').click()
+  const form = reader.getByRole('form', { name: 'Track this conversation', exact: true })
+  await form.getByLabel('Company (optional)').fill('Northshore Archive'); await form.getByLabel('Role (optional)').fill('Catalogue Editor')
+  await form.getByLabel('Application stage').selectOption('applied')
+  assert.equal(await book('b'), null, 'Reviewing manual tracking is not consent to store or scan')
+  await button(form, 'Save application').click(); await reader.getByText('Job application saved.', { exact: true }).waitFor()
+  await button(reader, 'Close').click(); await entry.click(); await manual.waitFor(); await enable.waitFor()
+  const manualBook = await book('b')
+  assert.equal(manualBook.enabled, false); assert.equal(manualBook.historyId, null)
+  await switchTo(page, a); await readRow(page, a.subject).waitFor(); await entry.click(); await enable.waitFor()
+  assert.equal(await cards.count(), 0, 'B\'s manual card must not appear in A')
+  assert.equal(f.reads.filter(r => r.job).length, 0, 'Connecting, visiting the tab and manually adding must never scan either account')
+
+  const initial = f.reads.length, baseline = a.historyId
+  f.scanOwner = 'a'; await enable.click(); await synced(); await primary.waitFor(); await sibling.waitFor()
+  const cold = f.reads.slice(initial)
+  assert.ok(cold.every(r => r.job && r.owner === 'a'), 'A scan must not open a reader, fetch MIME, or touch B')
+  assert.ok(cold[0].endpoint === 'profile' && cold.some(r => r.endpoint === 'messages') && cold.some(r => r.endpoint === 'history' && r.start === baseline))
+  assert.deepEqual(cold.filter(r => r.format === 'full').map(r => [r.endpoint, r.fields]), [[`messages/${recruiter.id}`, 'id,snippet']], 'Only the omitted preview may be fetched, never a MIME payload')
+  assert.equal(await cards.count(), 3, 'One card per application plus one uncertain recruiter, never a job-alert card')
+  await stages(primary, ['Applied', 'Application received'])
+  await primary.getByText('Application received', { exact: true }).filter({ visible: true }).waitFor()
+  const related = primary.locator('summary').filter({hasText:'Related messages'})
+  await related.click(); await primary.getByRole('button',{name:/^Sent message/}).click()
+  await reader.getByText(a.messages.get('job-sent').content,{exact:true}).waitFor(); await button(reader,'Close').click(); await related.click()
+  await button(panel, 'Waiting for reply').click(); assert.equal(await cards.count(), 2)
+  await button(panel, 'Needs review').click(); assert.equal(await cards.count(), 1)
+  assert.match(await cards.innerText(), /recruiter got in touch/i); await button(cards, 'Confirm application').waitFor()
+  const rows = (await book('a')).rows
+  assert.ok(rows.some(r => r.id === recruiter.id && r.decision === 'review')); assert.ok(!rows.some(r => r.id === alert.id))
+  await button(panel, 'All').click(); await noOverflow(page)
+
+  await button(sibling, 'Dismiss').click()
+  await button(page.getByRole('dialog', { name: 'Dismiss this application?' }), 'Dismiss application').click(); await sibling.waitFor({ state: 'hidden' })
+  await button(primary, 'Edit details').click()
+  const edit = page.getByRole('dialog', { name: 'Edit details', exact: true })
+  await edit.getByLabel('Role', { exact: true }).fill('Press Systems Engineer'); await button(edit, 'Save changes').click(); await corrected.waitFor()
+  const interview = deliver(a, 'job-interview', thread, 6, ['INBOX', 'UNREAD'], 'Interview invitation: Software Engineer at Canopy Press', 'We would like to invite you to interview for the Software Engineer role at Canopy Press.')
+  const dismissedReply = deliver(a, 'job-editor-reply', other, 4, ['INBOX', 'UNREAD'], 'Application received: Production Editor at Canopy Press', 'Thank you for applying for the Production Editor role.')
+  const deltaStart = f.reads.length
+  await sync.click(); await synced(); await corrected.getByText('Interview', { exact: true }).filter({ visible: true }).waitFor()
+  const delta = f.reads.slice(deltaStart)
+  assert.ok(delta.every(r => r.job && r.owner === 'a' && (r.endpoint === 'history' || r.format === 'metadata')), 'Delta must not re-run the cold search or fetch a body')
+  assert.deepEqual(delta.filter(r => r.endpoint === 'history').map(r => r.start), [baseline, baseline], 'Consume both history pages at the previous opaque cursor')
+  assert.deepEqual(delta.filter(r => r.format === 'metadata').map(r => r.endpoint).sort(), [dismissedReply, interview].map(r => `messages/${r.id}`).sort())
+  await stages(corrected, ['Applied', 'Application received', 'Interview'])
+  assert.equal(await cards.count(), 2); assert.equal(await sibling.count(), 0, 'New mail on a dismissed thread must not resurrect it')
+
+  const taskTitle = 'Prepare for the press interview'
+  await button(corrected, 'Follow up in 5 days').click()
+  const reminder = page.getByRole('dialog', { name: 'Follow up in 5 days', exact: true })
+  await reminder.getByLabel('Task title').fill(taskTitle)
+  assert.ok(!await reminder.getByLabel('Keep a conversation link on this device').isChecked())
+  await button(reminder, 'Save follow-up task').click(); await corrected.getByRole('link', { name: 'Open task', exact: true }).waitFor()
+  const { task, due, noon } = await page.evaluate(title => {
+    const day = new Date(); day.setDate(day.getDate() + 5); day.setHours(12, 0, 0, 0)
+    return { task: JSON.parse(localStorage.getItem('selfsync-tasks')).state.tasks.find(t => t.title === title),
+      due: [day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-'), noon: day.getTime() }
+  }, taskTitle)
+  assert.equal(task.dueDate, due); assert.equal(task.mailFollowUp.lane, 'waiting'); assert.equal(task.mailFollowUp.source, undefined)
+  assert.equal(task.reminders.length, 1); assert.equal(task.mailFollowUp.reminderId, task.reminders[0].id)
+
+  const beforeRace = await book('a')
+  const offer = deliver(a, 'job-late-offer', thread, 1, ['INBOX', 'UNREAD'], 'Job offer: Software Engineer at Canopy Press', 'We are pleased to offer you the Software Engineer position.')
+  await holdMessageReads(page, [`${offer.id}/metadata`]); await sync.click()
+  await page.waitForFunction(() => window.__latePostroom.gates.length === 1)
+  await watchMailbox(page, b.email, ['Canopy Press', 'Press Systems Engineer', offer.content], '.post-identity')
+  await switchTo(page, b); await readRow(page, birch.title).waitFor(); await entry.click(); await manual.waitFor(); await enable.waitFor()
+  await releaseMessageReads(page, 1)
+  assert.equal(await cards.count(), 1); assert.deepEqual(await book('a'), beforeRace, 'A stale scan must not publish a checkpoint after switching to B')
+  assert.deepEqual(await book('b'), manualBook, 'A stale scan must not replace B\'s same-ID manual record')
+  const source = f.reads.length
+  await button(manual, 'Open source').click(); await reader.getByText(birch.content, { exact: true }).waitFor()
+  assert.deepEqual(f.reads.slice(source).filter(r => r.endpoint.startsWith('threads/') || r.format === 'full').map(r => [r.owner, r.endpoint]), [['b', `threads/${thread}`], ['b', `messages/${birch.id}`]])
+  await button(reader, 'Close').click(); await assertNoMailboxLeak(page)
+
+  const reload = f.reads.length
+  await page.reload({ waitUntil: 'domcontentloaded' }); await button(room, 'Connect Gmail').waitFor()
+  assert.equal(f.reads.length, reload); assert.deepEqual(f.grants, grants, 'A persisted opt-in is not a Gmail grant')
+  await button(room, 'Manage accounts').click(); f.nextGrant = 'a'
+  await button(page.getByRole('dialog', { name: 'Mail accounts' }), `Reconnect ${a.email}`).click()
+  await synced(); await entry.click(); await corrected.waitFor(); await sync.waitFor()
+  assert.deepEqual(f.grants, [...grants, 'a']); assert.equal(await manual.count() + await sibling.count() + await primary.count(), 0)
+  await stages(corrected, ['Applied', 'Application received', 'Interview', 'Offer'])
+  const resumed = f.reads.slice(reload).filter(r => r.job)
+  assert.ok(resumed.some(r => r.endpoint === 'history' && r.start === beforeRace.historyId) && !resumed.some(r => r.endpoint === 'messages' || r.endpoint === 'profile'), 'Reconnect must resume the persisted cursor, not rescan')
+  assert.ok(f.reads.filter(r => r.job).every(r => r.owner === 'a')); assert.deepEqual(await book('b'), manualBook)
+  assert.deepEqual(f.reads.slice(start).filter(r => r.format === 'full' && r.fields !== 'id,snippet').map(r => [r.owner, r.endpoint]), [['b', `messages/${birch.id}`],['a','messages/job-sent'],['b', `messages/${birch.id}`]], 'Only explicitly selected A/B letters may fetch MIME')
+  for (const row of [ack, recruiter, alert, interview, dismissedReply, offer]) assert.ok(row.labels.includes('UNREAD'), `Job scanning marked ${row.id} as read`)
+  const privateValues = [...letters.flatMap(row => [row.title, row.preview, row.content]), 'hiring@canopypress.example.test', ...[...f.tokens.keys()].map(h => h.slice('Bearer '.length))]
+  assert.ok(await page.evaluate(values => {
+    const data = JSON.stringify([localStorage, sessionStorage]); return values.every(value => !data.includes(value))
+  }, privateValues), 'Raw subjects, previews, bodies, correspondents and grants must not be persisted')
+
+  const homeStart = f.reads.length
+  await dock(page).getByRole('link', { name: 'Home', exact: true }).click()
+  const today = page.getByRole('region', { name: 'Today’s mail', exact: true })
+  const dueRow = today.getByRole('region', { name: /^Waiting for reply/ }).getByRole('listitem').filter({ hasText: taskTitle })
+  await today.waitFor(); assert.equal(await dueRow.count(), 0, 'A five-day follow-up is not due yet')
+  await page.clock.setSystemTime(new Date(noon)); await page.reload({ waitUntil: 'domcontentloaded' })
+  await dueRow.getByRole('link', { name: 'Task details', exact: true }).waitFor()
+  assert.equal(await dueRow.locator('time').getAttribute('datetime'), due); assert.equal(await dueRow.getByRole('link', { name: 'Open conversation' }).count(), 0)
+  assert.equal(f.reads.length, homeStart, 'Today must use the saved reminder without checking Gmail')
+  assert.equal(f.writes.length, writes, 'All job scanning, corrections and reminders must leave Gmail untouched')
+  console.log('PASS: A-only opt-in, grouped external application and interview, two-page delta, persistent corrections, B-only manual source, late-scan isolation and five-day Today reminder; no Gmail writes')
+}
+
 async function checkProfile(browser, origin, width, height, language, theme) {
   const { context, page, f } = await open(browser, origin, width, height, language, theme)
   const bn = language === 'bn', room = workspace(page)
@@ -722,8 +924,12 @@ async function checkProfile(browser, origin, width, height, language, theme) {
       await page.emulateMedia({reducedMotion:'reduce'})
       console.log(`Screenshot: ${file}`)
     }
-    if (configured && width === 390 && !bn && theme === 'dark') await journey(page, f)
-    else if (configured && (width === 320 || width === 1366)) await readLetter(page, f.boxes.a, { bn })
+    if (configured && width === 390 && !bn && theme === 'dark') { await journey(page, f); await jobJourney(page, f) }
+    else if (configured && (width === 320 || width === 1366)) {
+      await readLetter(page, f.boxes.a, { bn }); await button(room, bn ? 'চাকরির আবেদন' : 'Job applications').click()
+      await button(room, bn ? 'আবেদন ট্র্যাকিং চালু করুন' : 'Enable job tracking').waitFor(); await noOverflow(page)
+      assert.equal(f.reads.filter(r => r.job).length, 0, 'Visiting Job Applications without opt-in must be read-free')
+    }
   } catch (err) {
     const alerts = await page.getByRole('alert').allTextContents().catch(() => [])
     throw new Error(`${language}/${theme} ${width}px: ${[...f.errors, ...alerts, err.message].join('\n')}`, { cause: err })
