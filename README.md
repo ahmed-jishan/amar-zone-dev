@@ -18,7 +18,7 @@ See the [Bengali audit and verification notes](SELFSYNC_AUDIT_BN.md). The origin
 
 Open **Mail → Connect Gmail**. Use the active address or **Accounts → Add Gmail account** to add another mailbox. Switching between valid sessions does not prompt Google again. SelfSync remembers verified identities on this device, not bearer tokens; expired sessions or a reload require reconnecting. Removing a remembered address is not Google-wide revocation.
 
-Opening a readable message requests its body and marks it read. Remote images are not loaded. **Follow up** and **Remind me later** create local tasks. Pick who needs to reply and a due day; add a time for a task alert. In **Today → Today's mail**, complete or snooze due and overdue follow-ups without connecting Gmail. Tracking is manual: a new reply does not silently complete a task.
+Opening a readable message requests its body and marks it read. Remote images are not loaded. **Follow up** and **Remind me later** create local tasks. Pick who needs to reply and a due day; add a time for a task alert. In **Today → Today's mail**, complete or snooze due and overdue follow-ups without connecting Gmail. A new reply does not silently complete a task.
 
 Choose **Keep a conversation link on this device** to reopen the same task from the thread, or its latest non-draft message from Today or Tasks. An expired mailbox must be reconnected; a different account is never searched. The link is off by default and can be removed in Task details. Portable backups can contain the approved task and its reminder, but never the Gmail routing IDs, body, or addresses from the message.
 
@@ -27,6 +27,12 @@ In the reader's **More actions**, an **unpaid bill** creates a timed task withou
 Compose always shows the sender; saving a draft and confirming a send are separate, explicit actions. If authorization expires before submission, unsent edits can be recovered as a new letter after reconnecting the **same** account while this unlocked Mail screen remains open. Leaving or locking the app can discard this memory-only copy. Forwards are text only. Drafts containing unsupported formatting or attachments are not silently overwritten. If the result of sending is unknown, check Sent instead of sending another copy.
 
 Tap the subject to read; use the checkbox to select. Review a single message beside its subject, check multiple rows on the same page, or review a preset such as Spam. Confirm the **mailbox, single subject or eligible count** before moving to Trash. Starred, Important, protected senders, sent mail and drafts are excluded. If an older cleanup stopped while verifying its Undo label, use **Recovery ledger → Retry remaining** in the same mailbox. Do not clear app data. Gmail normally empties Trash after 30 days. SelfSync never issues permanent-delete requests.
+
+### Replies received
+
+Open **Postroom → Replies received → Enable reply checks** for the active Gmail account. The check reads headers only, and only for active **Waiting for reply** tasks that have a saved conversation link, even if their reminder is still in the future. It looks for incoming messages after the linked mail or a newer Sent message. Known auto-replies, delivery reports and your own messages are excluded. There is no inbox-wide scan, background polling, message-body download or read-marking during the check. Use **Check replies now**, or return to Postroom while the account is connected.
+
+**Open reply** opens the newest detected message, not a later out-of-office message in the same conversation. **Keep waiting** acknowledges the replies shown without moving or rescheduling the task. **My reply is due** moves it to the other lane of Today's mail and leaves its due date and reminder alone. **Finish follow-up** requires confirmation and follows the normal Task dependency rules. Reviewed message routing stays on this device, not in portable backups. Turning checks off clears the displayed results without deleting tasks or their links.
 
 ### Job applications
 

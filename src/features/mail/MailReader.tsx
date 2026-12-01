@@ -18,8 +18,8 @@ import type { JobCard, JobStage } from './jobs/types'
 const MailReceipt = dynamic(() => import('./MailReceipt'), { ssr: false })
 const ManualJobForm = dynamic(() => import('./jobs/ManualJobForm'), { ssr: false })
 
-export default function MailReader({ account, id, source, bn, onClose, onChange, onCompose, onTrash, onMoved, onLinkedOpen, jobCards, onJobs, onTrackJob }: {
-  account: MailAccount; id: string; source?: MailSource; bn: boolean; onClose: () => void; onChange: () => void; onLinkedOpen: () => void
+export default function MailReader({ account, id, source, expectedThread, bn, onClose, onChange, onCompose, onTrash, onMoved, onLinkedOpen, jobCards, onJobs, onTrackJob }: {
+  account: MailAccount; id: string; source?: MailSource; expectedThread?: string; bn: boolean; onClose: () => void; onChange: () => void; onLinkedOpen: () => void
   onCompose: (kind: 'reply' | 'forward', message: MailDetail) => void; onTrash: (mail: MailDetail) => void; onMoved: (notice: string) => void
   jobCards:JobCard[]; onJobs:()=>void; onTrackJob:(mail:MailDetail,input:{company:string;role:string;stage:JobStage})=>void
 }) {
@@ -36,7 +36,7 @@ export default function MailReader({ account, id, source, bn, onClose, onChange,
     setMail(null); setLoadError(null); setMarkReadFailed(false); setError(''); setWorking(false)
     void (async () => {
       let detail: MailDetail
-      try { detail = source ? await openLinkedMail(account, source, { signal: c.signal }) : await openMail(account, id, { signal: c.signal }) }
+      try { detail = source ? await openLinkedMail(account, source, { signal: c.signal }) : await openMail(account, id, { signal: c.signal, expectedThread }) }
       catch (err) {
         if (!c.signal.aborted) setLoadError(err instanceof GmailRequestError && err.status === 404 ? 'missing' : navigator.onLine === false ? 'offline' : 'failed')
         return
@@ -53,7 +53,7 @@ export default function MailReader({ account, id, source, bn, onClose, onChange,
       finally { if (!c.signal.aborted) { writing.current = false; setWorking(false) } }
     })()
     return () => { c.abort(); live.current = null; writing.current = false }
-  }, [account, id, source, attempt, onChange, onLinkedOpen])
+  }, [account, id, source, expectedThread, attempt, onChange, onLinkedOpen])
 
   async function label(action: Parameters<typeof changeMail>[2], moved?: string) {
     const c = live.current
@@ -75,8 +75,8 @@ export default function MailReader({ account, id, source, bn, onClose, onChange,
 
   const unread = labels.includes('UNREAD'), starred = labels.includes('STARRED'), spam = labels.includes('SPAM'), trash = labels.includes('TRASH')
   const tracked = mail && jobCards.some(c => c.threadKeys.includes(mail.threadId || mail.id))
-  const originalId = mail ?? (source?.threadId || id)
-  const original = source || mail?.truncated || (loadError && loadError !== 'missing') ? originalMailUrl(account, originalId) : null
+  const originalId = mail ?? (source?.threadId || expectedThread || id)
+  const original = source || expectedThread || mail?.truncated || (loadError && loadError !== 'missing') ? originalMailUrl(account, originalId) : null
   const originalLink = original && <a className="post-btn" href={original} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
     onClick={e => { if (originalMailUrl(account, originalId) !== original) e.preventDefault() }}>
     {bn ? 'মূল চিঠি Gmail-এ খুলুন' : 'Open original in Gmail'}<ExternalLink size={15} aria-hidden="true" /></a>
@@ -118,7 +118,7 @@ export default function MailReader({ account, id, source, bn, onClose, onChange,
           {mail.cc && <><dt>Cc</dt><dd dir="auto">{mail.cc}</dd></>}
         </dl></details>
         {mail.truncated && <div className="post-notice"><p role="status">{bn ? 'সম্পূর্ণ চিঠিটি এখানে দেখানো যায়নি।' : 'The full message could not be displayed here.'}</p>{originalLink}</div>}
-        {source && !mail.truncated && <div className="post-thread-note">{source.threadId ? (bn ? 'কথোপকথনের সর্বশেষ চিঠি' : 'Latest message in the linked conversation') : (bn ? 'ফলো-আপের চিঠি' : 'Linked message')} {originalLink}</div>}
+        {(source || expectedThread) && !mail.truncated && <div className="post-thread-note">{expectedThread ? (bn ? 'ফলো-আপে আসা উত্তর' : 'Reply received for this follow-up') : source?.threadId ? (bn ? 'কথোপকথনের সর্বশেষ চিঠি' : 'Latest message in the linked conversation') : (bn ? 'ফলো-আপের চিঠি' : 'Linked message')} {originalLink}</div>}
         <div className="post-letter-body" dir="auto">{mail.body || (!mail.truncated ? (bn ? 'এই চিঠিতে কোনো লেখা নেই।' : 'This message has no text.')
           : mail.snippet.trim() ? <><small className="post-eyebrow">{bn ? 'শুধু Gmail প্রিভিউ' : 'Gmail preview only'}</small>{'\n'}{mail.snippet}</>
           : (bn ? 'এখানে দেখানোর মতো লেখা পাওয়া যায়নি।' : 'No readable text is available here.'))}</div>

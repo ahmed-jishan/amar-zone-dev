@@ -8,7 +8,7 @@ import { MailDockHost } from '@/components/shared/TabsShell'
 
 interface MailDockProps {
   bn: boolean
-  active: 'mailbox' | 'cleanup' | 'jobs'
+  active: 'mailbox' | 'cleanup' | 'jobs' | 'replies'
   connected: boolean
   onInbox: () => void
   onCompose: () => void

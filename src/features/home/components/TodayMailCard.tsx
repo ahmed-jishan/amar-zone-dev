@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useMemo, useRef, useState } from 'react'
 import { Clock3, Mail, Reply } from 'lucide-react'
 import type { Task } from '@/app/(tabs)/tasks/types'
-import { snoozeMailFollowUp } from '@/features/mail/followUp'
+import { snoozeMailFollowUp, waitingMailSource } from '@/features/mail/followUp'
 import { DurableStorageError } from '@/lib/store/durablePersist'
 import { useTaskStore } from '@/lib/store/taskStore'
 import { offsetDay } from '@/lib/utils/helpers'
@@ -63,6 +63,7 @@ export default function TodayMailCard({ today, bn }: DayProps) {
   const tasks = useTaskStore(s => s.tasks)
   const lanes = useMemo(() => selectTodayMail(tasks, today), [tasks, today])
   const hasDue = lanes.reply.length > 0 || lanes.waiting.length > 0
+  const hasTracked = tasks.some(t => waitingMailSource(t))
   const heading = useRef<HTMLHeadingElement>(null)
   const [notice, setNotice] = useState('')
   function onFinish(message: string) {
@@ -75,6 +76,7 @@ export default function TodayMailCard({ today, bn }: DayProps) {
       <h2 id="today-mail-heading" ref={heading} tabIndex={-1}><Mail size={19} aria-hidden="true" />{bn ? 'আজকের ডাক' : 'Today’s mail'}</h2>
       <Link className="today-link" href="/mail/" prefetch={false}>{bn ? 'ডাকঘর খুলুন' : 'Open Postroom'} <span aria-hidden="true">→</span></Link>
     </div>
+    {hasTracked && <div className="today-mail-links"><Link className="today-link" href="/mail/?view=replies" prefetch={false}>{bn ? 'নতুন উত্তর দেখুন' : 'Review new replies'} <span aria-hidden="true">→</span></Link></div>}
     {!hasDue && <p className="today-empty">{bn ? 'আজ কোনো মেইল ফলো-আপ বাকি নেই।' : 'No mail follow-ups due.'}</p>}
     {hasDue && <div className="today-mail-lanes">
       {(['reply', 'waiting'] as const).map(lane => <section key={lane} aria-labelledby={`today-mail-${lane}`}>

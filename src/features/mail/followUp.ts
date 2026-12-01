@@ -17,6 +17,13 @@ export function linkedFollowUp(tasks: Task[], accountId: string, mail: Pick<Mail
   })
 }
 
+export function waitingMailSource(task: Task, accountId?: string) {
+  const source = task.mailFollowUp?.source
+  if (task.completed || task.status === 'completed' || task.status === 'archived' || task.mailFollowUp?.lane !== 'waiting' ||
+    !source || ![source.threadId,source.messageId,source.accountId].every(v => typeof v === 'string' && v) || (accountId !== undefined && source.accountId !== accountId)) return
+  return source
+}
+
 const calendarDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && localDayKey(day) === day
 export const reminderTime = (instant: string) => {
   const date = new Date(instant)
@@ -60,8 +67,10 @@ export async function saveMailFollowUp(account: MailAccount, mail: MailDetail, d
   }
   const oldId = existing?.mailFollowUp?.reminderId
   const reminder = draft.time ? reminderFor(due, draft.time, bn, oldId) : undefined
+  const previousSource = existing?.mailFollowUp?.source
+  const reviewedReply = previousSource?.accountId === account.id && previousSource.threadId === mail.threadId ? previousSource.reviewedReply : undefined
   const mailFollowUp: MailFollowUp = { lane: draft.lane,
-    ...(draft.keepLink && { source: { accountId: account.id, messageId: mail.id, threadId: mail.threadId } }),
+    ...(draft.keepLink && { source: { accountId: account.id, messageId: mail.id, threadId: mail.threadId, ...(reviewedReply && { reviewedReply }) } }),
     ...(reminder && { reminderId: reminder.id }) }
   const reminders = (existing?.reminders ?? []).filter(r => r.id !== oldId)
   if (reminder) reminders.push(reminder)

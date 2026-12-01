@@ -36,7 +36,7 @@ export type TaskReminder = {
   dismissed?: boolean; // in-app dismissal, independent of confirmed device delivery
 };
 
-export type MailSource = { accountId: string; messageId: string; threadId: string };
+export type MailSource = { accountId: string; messageId: string; threadId: string; reviewedReply?: { id: string; date: number } };
 export type MailFollowUp = { lane: 'reply' | 'waiting'; source?: MailSource; reminderId?: string };
 
 export type TaskDependency = {

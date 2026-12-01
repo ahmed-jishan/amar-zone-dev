@@ -77,6 +77,20 @@ test('both mail queue languages offer local actions and expose only encoded task
   }
 })
 
+test('Today links to Replies even when its only linked waiting task is in the future, without exposing mail IDs', t => {
+  const React = require('react'), { renderToStaticMarkup } = require('react-dom/server')
+  const MailCard = require('@/features/home/components/TodayMailCard').default
+  const source = { accountId:'private-box', messageId:'private-letter', threadId:'private-thread' }
+  const tasks = [task('future', {dueDate:'2026-12-01',mailFollowUp:{lane:'waiting',source}})]
+  t.mock.method(require('@/lib/store/taskStore'), 'useTaskStore', selector => selector({tasks}))
+  for (const bn of [false,true]) {
+    const html = renderToStaticMarkup(React.createElement(MailCard,{today:day,bn}))
+    assert.match(html,/href="\/mail\/?\?view=replies"/)
+    assert.match(html,bn ? /নতুন উত্তর দেখুন/ : /Review new replies/)
+    assert.doesNotMatch(html,/private-(box|letter|thread)|Task future/)
+  }
+})
+
 test('a timestamp just after local midnight is today, not overdue', () => {
   const previous = process.env.TZ
   try {

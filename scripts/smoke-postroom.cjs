@@ -25,6 +25,8 @@ const sentBody = 'One explicit send from the Birch desk.'
 const recipient = 'recipient@example.test'
 const jobMetadata = 'id,threadId,internalDate,labelIds,snippet,payload(headers(name,value))'
 const jobHistory = 'history(id,messages(id),messagesAdded(message(id)),messagesDeleted(message(id)),labelsAdded(message(id)),labelsRemoved(message(id))),nextPageToken,historyId'
+const replyMetadata = 'id,messages(id,threadId,internalDate,labelIds,payload(headers(name,value)))'
+const replyHeaders = ['From', 'Subject', 'Auto-Submitted', 'X-Autoreply', 'X-Autorespond', 'Precedence', 'Content-Type', 'Return-Path']
 
 async function serveExport() {
   assert.ok(fs.existsSync(path.join(root, 'mail/index.html')), 'Missing out/mail/index.html; run npm run build first')
@@ -95,7 +97,7 @@ function mailbox(name) {
 function messageData(row, format, requestedHeaders = []) {
   const result = { id: row.id, threadId: row.threadId, historyId: row.history, labelIds: [...row.labels], internalDate: String(row.date ?? 1795770000000), snippet: row.preview || row.title }
   if (format === 'minimal') return result
-  let headers = Object.entries({ From: row.from, To: row.to, Subject: row.title, Date: row.date ? new Date(row.date).toUTCString() : 'Thu, 28 May 2026 20:26:40 +0000', 'Message-ID': `<${row.id}@example.test>`, 'Content-Type': `${row.type}; charset=utf-8` }).map(([name, value]) => ({ name, value }))
+  let headers = Object.entries({ From: row.from, To: row.to, Subject: row.title, Date: row.date ? new Date(row.date).toUTCString() : 'Thu, 28 May 2026 20:26:40 +0000', 'Message-ID': `<${row.id}@example.test>`, 'Content-Type': `${row.type}; charset=utf-8`, ...row.headers }).map(([name, value]) => ({ name, value }))
   if (format === 'metadata' && requestedHeaders.length) headers = headers.filter(h => requestedHeaders.some(n => n.toLowerCase() === h.name.toLowerCase()))
   result.payload = { mimeType: row.type, partId: '', filename: '', headers }
   if (format === 'full') {
@@ -127,7 +129,7 @@ function outgoing(raw) {
 
 function fixture() {
   const boxes = { a: mailbox('Aster'), b: mailbox('Birch') }
-  const f = { boxes, grants: [], tokens: new Map(), reads: [], writes: [], errors: [], nextGrant: null, permission: null, scanOwner: null, gisLoads: 0 }
+  const f = { boxes, grants: [], tokens: new Map(), reads: [], writes: [], errors: [], nextGrant: null, permission: null, scanOwner: null, replyScanOwner: null, gisLoads: 0 }
   f.grant = config => {
     try {
       assert.deepEqual(config.scope.split(/\s+/).sort(), ['openid', 'email', scope].sort(), 'Only separate Gmail + identity scopes may be requested')
@@ -153,7 +155,8 @@ function fixture() {
     if (method === 'GET') {
       const q = params.get('q'), start = params.get('startHistoryId')
       const job = endpoint === 'history' || endpoint === 'profile' && fields !== 'emailAddress' || /newer_than:/.test(q || '') || fields === jobMetadata || fields === 'id,snippet'
-      f.reads.push({ owner, endpoint, format, fields, q, start, job })
+      const reply = endpoint.startsWith('threads/') && fields === replyMetadata
+      f.reads.push({ owner, endpoint, format, fields, q, start, job, reply })
       if (job) assert.equal(owner, f.scanOwner, `Job scan without this mailbox's opt-in: ${owner} ${endpoint}`)
       if (endpoint === 'profile') {
         if (!job) return { emailAddress: box.email }
@@ -169,8 +172,19 @@ function fixture() {
       }
       if (endpoint.startsWith('threads/')) {
         const id = endpoint.slice(8)
-        assert.equal(format,'metadata'); assert.equal(params.get('fields'),'id,messages(id,threadId,internalDate,labelIds)')
-        return { id, messages: [...box.messages.values()].map(row => messageData(row,'minimal')).filter(row => row.threadId === id) }
+        assert.equal(format, 'metadata')
+        const rows = [...box.messages.values()].filter(row => row.threadId === id)
+        if (reply) {
+          assert.equal(owner, f.replyScanOwner, `Reply check outside the active opted-in mailbox: ${owner} ${endpoint}`)
+          assert.equal(params.size, 2 + replyHeaders.length)
+          assert.deepEqual(params.getAll('metadataHeaders'), replyHeaders)
+          return { id, messages: rows.map(row => {
+            const { threadId, internalDate, labelIds, payload: { headers } } = messageData(row, format, replyHeaders)
+            return { id: row.id, threadId, internalDate, labelIds, payload: { headers } }
+          }) }
+        }
+        assert.equal(fields, 'id,messages(id,threadId,internalDate,labelIds)')
+        return { id, messages: rows.map(row => messageData(row, 'minimal')) }
       }
       if (endpoint === 'labels') {
         assert.deepEqual([...params], [['fields', 'labels(id,name,type)']])
@@ -584,7 +598,7 @@ async function reviewedTrash(page, f, source) {
 
 // Hold responses whose bytes have already arrived. Aborting pending network I/O alone
 // cannot win this race: the account must still be checked before results enter the UI.
-async function holdMessageReads(page, keys) {
+async function holdMessageReads(page, keys, base = gmail + 'messages/') {
   await page.evaluate(({ base, keys }) => {
     const fetchNow = window.fetch
     const needed = new Set(keys)
@@ -601,7 +615,7 @@ async function holdMessageReads(page, keys) {
       window.__latePostroom.delivered++
       return completed
     }
-  }, { base: gmail + 'messages/', keys })
+  }, { base, keys })
 }
 
 async function releaseMessageReads(page, count) {
@@ -888,6 +902,202 @@ async function jobJourney(page, f) {
   console.log('PASS: A-only opt-in, grouped external application and interview, two-page delta, persistent corrections, B-only manual source, late-scan isolation and five-day Today reminder; no Gmail writes')
 }
 
+async function replyJourney(browser, origin) {
+  const { context, page, f } = await open(browser, origin, 320, 640, 'en', 'dark')
+  const { a, b } = f.boxes, room = workspace(page), manage = button(room, 'Manage accounts')
+  const entry = button(room, 'Replies received'), panel = room.getByRole('region', { name: 'Reply Tracker', exact: true })
+  const enable = button(panel, 'Enable reply checks'), check = button(panel, 'Check replies now'), cards = panel.getByRole('article')
+  const empty = panel.getByText('No new replies to review', { exact: true }), checked = panel.getByText(/^Last check:/).locator('time')
+  const reader = page.getByRole('dialog', { name: 'Message', exact: true }), menu = page.getByRole('dialog', { name: 'Mail accounts' })
+  const title = 'Confirm north gallery proof', thread = 'thread-reply-tracker-proof', firstId = 'reply-tracker-answer-1'
+  const card = panel.getByRole('article', { name: title, exact: true }), due = '2026-12-09', reminderTime = '09:25'
+  const at = minute => Date.UTC(2026, 11, 1, 4, minute)
+  const tasks = () => page.evaluate(() => JSON.parse(localStorage.getItem('selfsync-tasks')).state.tasks)
+  const task = async () => (await tasks()).find(t => t.title === title)
+  const taskDetails = ({ id, dueDate, status, completed, reminders, mailFollowUp: { reminderId, source } }) => ({
+    id, dueDate, status, completed, reminders, reminderId, link: [source.accountId, source.threadId, source.messageId],
+  })
+  const lookup = read => [read.owner, read.endpoint, read.format, read.fields]
+  const expectedThread = ['a', `threads/${thread}`, 'metadata', replyMetadata]
+
+  function deliver(box, id, subject, minute, labels, extra = {}) {
+    const sent = labels.includes('SENT'), contact = 'North Gallery <proofs@northgallery.example.test>'
+    return box.add(id, subject, labels, `Private ${box.name} text for ${id}.`, 'text/plain', {
+      threadId: thread, date: at(minute), from: sent ? box.email : contact, to: sent ? contact : box.email, ...extra,
+    })
+  }
+  async function enterReplies() {
+    if (!await panel.isVisible()) await entry.click()
+    await panel.waitFor()
+  }
+  async function expectCards(found) {
+    await (found ? card : empty).waitFor()
+    assert.equal(await cards.count(), Number(found), 'Only the waiting, linked task can have a new reply')
+    if (found) assert.equal(await card.getByText('1 reply', { exact: true }).count(), 1, 'Count only the new human reply')
+  }
+  async function beginCheck(control = check) {
+    const start = f.reads.length
+    await holdMessageReads(page, [`${thread}/metadata`], gmail + 'threads/')
+    await control.click()
+    await page.waitForFunction(() => window.__latePostroom.gates.length === 1)
+    await button(panel, 'Cancel check').waitFor()
+    return start
+  }
+  function expectThread(start) {
+    assert.deepEqual(f.reads.slice(start).map(lookup), [expectedThread], 'Check only the linked waiting thread, not the mailbox or MIME')
+  }
+  async function scan(found, control) {
+    const start = await beginCheck(control)
+    await releaseMessageReads(page, 1)
+    await check.waitFor(); await expectCards(found)
+    expectThread(start)
+    assert.equal(f.writes.length, 0, 'Checking for replies must not write to Gmail')
+  }
+
+  try {
+    // Same Gmail IDs in B, plus linked-but-closed, reply-lane, and unlinked waiting controls.
+    const sent = deliver(a, 'reply-tracker-sent', 'North gallery proof', -5, ['SENT'])
+    const old = deliver(a, 'reply-tracker-old', 'Re: North gallery draft', -10, ['INBOX', 'UNREAD'])
+    const decoys = [
+      ['a', 'closed', 'Filed gallery proof', 'completed', 'waiting'],
+      ['a', 'my-turn', 'Send the gallery my notes', 'inbox', 'reply'],
+      ['a', 'unlinked', 'Ask about the south gallery', 'inbox', 'waiting'],
+      ['b', 'birch', 'Confirm birch archive proofs', 'inbox', 'waiting'],
+    ].map(([owner, key, title, status, lane], position) => {
+      let source
+      if (key !== 'unlinked') {
+        const box = f.boxes[owner], threadId = owner === 'b' ? thread : `${thread}-${key}`
+        const id = owner === 'b' ? sent.id : `reply-tracker-${key}`
+        deliver(box, id, `${title} request`, -5, ['SENT'], { threadId })
+        deliver(box, owner === 'b' ? firstId : `${id}-answer`, `${title} answer`, 2, ['INBOX', 'UNREAD'], { threadId })
+        source = { accountId: `synthetic-sub-${owner}`, threadId, messageId: id }
+      }
+      const createdAt = new Date(at(-2)).toISOString()
+      return { id: `reply-task-${key}`, title, status, completed: status === 'completed', dueDate: due, createdAt, updatedAt: createdAt,
+        category: 'personal', priority: 'medium', recurring: 'none', position, completedDates: [], reminders: [], sessions: [], dependencies: [],
+        mailFollowUp: { lane, source } }
+    })
+    await context.addInitScript(({ origin, decoys }) => {
+      if (location.origin === origin && !localStorage.getItem('selfsync-tasks')) {
+        localStorage.setItem('selfsync-tasks', JSON.stringify({ version: 0, state: { tasks: decoys } }))
+      }
+    }, { origin, decoys })
+    await page.clock.setFixedTime(at(0))
+    await page.goto(origin + '/mail/', { waitUntil: 'domcontentloaded' })
+    f.nextGrant = 'a'; await button(room, 'Connect Gmail').click()
+    await room.getByRole('combobox', { name: 'Mailbox folder' }).waitFor()
+    await chooseFolder(page, 'Sent'); await readRow(page, sent.title).click()
+    await button(reader, 'Follow up').click()
+    await reader.getByLabel('Task title', { exact: true }).fill(title)
+    assert.equal(await reader.getByLabel('Today’s mail list').inputValue(), 'waiting', 'An externally sent letter starts in the waiting lane')
+    await reader.getByLabel('Due date', { exact: true }).fill(due)
+    await reader.getByLabel('Reminder time (optional)', { exact: true }).fill(reminderTime)
+    await reader.getByLabel('Keep a conversation link on this device').check()
+    await button(reader, 'Save follow-up task').click(); await reader.getByRole('link', { name: 'View follow-up', exact: true }).waitFor()
+    const original = await task()
+    assert.deepEqual(original.mailFollowUp.source, { accountId: 'synthetic-sub-a', threadId: thread, messageId: sent.id })
+    assert.equal(original.dueDate, due); assert.equal(original.reminders.length, 1)
+    assert.equal(original.mailFollowUp.reminderId, original.reminders[0].id)
+    assert.equal(original.reminders[0].remindAt, `${due}T03:25:00.000Z`)
+    await button(reader, 'Close').click()
+
+    await entry.scrollIntoViewIfNeeded()
+    const bounds = await entry.boundingBox(), beforeConsent = f.reads.length
+    assert.ok(bounds && bounds.height >= 44 && bounds.x >= -1 && bounds.x + bounds.width <= page.viewportSize().width + 1, 'The Replies received button must fit at 320px')
+    await entry.click(); await enable.waitFor(); await noOverflow(page)
+    assert.equal(f.reads.length, beforeConsent, 'Entering the tracker before consent must not read Gmail')
+    await dock(page).getByRole('link', { name: 'Home', exact: true }).click()
+    const today = page.getByRole('region', { name: 'Today’s mail', exact: true })
+    const shortcut = today.getByRole('link', { name: 'Review new replies', exact: true })
+    await shortcut.waitFor()
+    assert.equal(await today.getByText(title, { exact: true }).count(), 0, 'The linked task is not due today')
+    assert.equal(await shortcut.getAttribute('href'), '/mail/?view=replies')
+    assert.equal(f.reads.length, beforeConsent, 'Today must not check Gmail')
+    await shortcut.click(); await enable.waitFor()
+    assert.equal(await entry.getAttribute('aria-pressed'), 'true', 'Today opens the Reply Tracker section')
+    assert.equal(f.reads.length, beforeConsent, 'Opening the tracker from Today must also be read-free before consent')
+
+    deliver(a, 'reply-tracker-own-alias', 'Re: North gallery proof from my alias', 2, ['SENT'], { from: 'Gallery volunteer <alias@example.test>' })
+    const dsn = deliver(a, 'reply-tracker-dsn', 'Delivery status for north gallery proof', 3, ['INBOX', 'UNREAD'], { headers: { 'Auto-Submitted': 'auto-generated' } })
+    const away = deliver(a, 'reply-tracker-away', 'North gallery office hours', 4, ['INBOX', 'UNREAD'], { headers: { 'Auto-Submitted': 'auto-replied' } })
+    await page.clock.setFixedTime(at(10))
+    f.replyScanOwner = 'a'; await scan(false, enable)
+
+    // The latest Gmail message is automated, so only the earlier human reply may open.
+    const first = deliver(a, firstId, 'Re: North gallery proof confirmed', 12, ['INBOX'])
+    const laterAuto = deliver(a, 'reply-tracker-later-away', 'North gallery is now closed', 13, ['INBOX', 'UNREAD'], { headers: { 'Auto-Submitted': 'auto-replied' } })
+    await page.clock.setFixedTime(at(15)); await scan(true)
+    const openStart = f.reads.length
+    await button(card, 'Open reply').click()
+    await reader.getByRole('heading', { name: first.title, exact: true }).waitFor()
+    await reader.getByText(first.content, { exact: true }).waitFor()
+    await reader.locator('.post-dialog-cap').getByText(a.email, { exact: true }).waitFor()
+    assert.deepEqual(f.reads.slice(openStart).map(r => [r.owner, r.endpoint, r.format]), [['a', `messages/${first.id}`, 'full']], 'Open exactly the detected reply in its account, not the newest thread message')
+    await button(reader, 'Close').click()
+    await card.getByText('Review follow-up', { exact: true }).click()
+    await button(card, 'Keep waiting').click(); await expectCards(false)
+    const kept = await task()
+    assert.deepEqual(taskDetails(kept), taskDetails(original), 'Keep waiting must not edit date, alarm, state, or linked message')
+    assert.equal(kept.mailFollowUp.lane, 'waiting')
+    assert.deepEqual(kept.mailFollowUp.source.reviewedReply, { id: first.id, date: first.date })
+    await scan(false)
+
+    const reloadStart = f.reads.length
+    f.replyScanOwner = null
+    await page.reload({ waitUntil: 'domcontentloaded' }); await button(room, 'Connect Gmail').waitFor()
+    assert.equal(f.reads.length, reloadStart); assert.deepEqual(f.grants, ['a'], 'Stored reply consent cannot restore Gmail access')
+    await manage.click()
+    const reconnect = button(menu, `Reconnect ${a.email}`)
+    f.nextGrant = 'b'; await reconnect.click(); await menu.getByRole('alert').waitFor()
+    assert.equal(f.reads.length, reloadStart, 'A wrong-account grant must not activate reply checks')
+    f.replyScanOwner = 'a'; f.nextGrant = 'a'; await reconnect.click()
+    await enterReplies(); await checked.waitFor(); await expectCards(false)
+    assert.ok(f.reads.slice(reloadStart).some(r => r.reply), 'Reconnection must recheck, not just hide the previous reply')
+    assert.deepEqual(await task(), kept, 'Keep waiting must survive reload and reconnect')
+
+    f.replyScanOwner = null; await manage.click(); f.nextGrant = 'b'; await button(menu, 'Add Gmail account').click()
+    await manage.getByText(b.email, { exact: true }).waitFor()
+    await enterReplies(); await enable.waitFor()
+    assert.equal(await cards.count() + await check.count(), 0, 'An account with its own eligible thread cannot scan without its own consent')
+    f.replyScanOwner = 'a'; await switchTo(page, a); await enterReplies(); await checked.waitFor(); await expectCards(false)
+
+    const second = deliver(a, 'reply-tracker-answer-2', 'Re: North gallery final date confirmed', 18, ['INBOX', 'UNREAD'])
+    await page.clock.setFixedTime(at(20))
+    const raceStart = await beginCheck(); expectThread(raceStart)
+    const beforeRace = await tasks()
+    await watchMailbox(page, b.email, [title, second.title, second.content], '.post-identity')
+    f.replyScanOwner = null; await switchTo(page, b); await enterReplies(); await enable.waitFor()
+    await releaseMessageReads(page, 1); await assertNoMailboxLeak(page)
+    assert.equal(await cards.count(), 0, 'A response arriving after a switch must not enter B')
+    assert.deepEqual(await tasks(), beforeRace, 'A stale check must not change any saved follow-ups')
+
+    const resumeStart = f.reads.length
+    f.replyScanOwner = 'a'; await switchTo(page, a); await enterReplies(); await checked.waitFor(); await expectCards(true)
+    assert.ok(f.reads.slice(resumeStart).some(r => r.reply), 'A fresh activation must check again before showing the new reply')
+    assert.equal(await card.locator('time').first().getAttribute('datetime'), new Date(second.date).toISOString())
+    await card.getByText('Review follow-up', { exact: true }).click()
+    const finish = page.getByRole('dialog', { name: 'Finish this follow-up?', exact: true })
+    await button(card, 'Finish follow-up').click(); await finish.waitFor(); await noOverflow(page)
+    await button(finish, 'Cancel').click(); await finish.waitFor({ state: 'hidden' })
+    assert.deepEqual(await task(), kept, 'Canceling finish must leave the waiting task unchanged')
+    await button(card, 'My reply is due').click(); await card.waitFor({ state: 'hidden' })
+    const changed = await task()
+    assert.equal(changed.mailFollowUp.lane, 'reply')
+    assert.deepEqual(taskDetails(changed), taskDetails(original), 'Changing lane must retain date, alarm, state, and linked message')
+    assert.deepEqual(changed.mailFollowUp.source.reviewedReply, { id: second.id, date: second.date })
+    await panel.getByText('No linked follow-ups yet', { exact: true }).waitFor()
+    assert.ok(await check.isDisabled(), 'The reply lane should no longer be eligible for checks')
+    assert.ok(f.reads.filter(r => r.reply).every(r => r.owner === 'a' && r.endpoint === `threads/${thread}`), 'All tracker reads belong to the opted-in linked thread')
+    assert.ok([old, dsn, away, laterAuto, second, b.messages.get(firstId)].every(row => row.labels.includes('UNREAD')), 'Scanning must not change read status in either mailbox')
+    assert.deepEqual(f.writes, [], 'Scanning and local review must never write to Gmail')
+    assert.deepEqual(f.errors, [], 'Unexpected browser, fixture or network activity')
+    console.log('PASS: Reply Tracker, Today entry at 320px, per-account opt-in, exact human reply, persistent Keep waiting, later reply and lane change, stale/wrong-account isolation; no Gmail writes')
+  } catch (err) {
+    const alerts = await page.getByRole('alert').allTextContents().catch(() => [])
+    throw new Error(`Reply Tracker at 320px: ${[...f.errors, ...alerts, err.message].join('\n')}`, { cause: err })
+  } finally { await context.close() }
+}
+
 async function checkProfile(browser, origin, width, height, language, theme) {
   const { context, page, f } = await open(browser, origin, width, height, language, theme)
   const bn = language === 'bn', room = workspace(page)
@@ -955,7 +1165,8 @@ async function main() {
       }
       console.log(`PASS: ${width}x${height} ${webAvailable ? 'connected' : 'offline'}, English/Bengali in light/dark`)
     }
-    if (!webAvailable) {
+    if (webAvailable) await replyJourney(browser, origin)
+    else {
       const reason = 'Connected journeys not run: this production export has no Web client. Set NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID to android/gmail-registration.json web.clientId before npm run build.'
       if (process.argv.includes('--require-connected')) throw new Error(reason)
       console.log('SKIP:', reason)

@@ -87,7 +87,7 @@ function pageCursor(value: unknown) {
   return value
 }
 
-export { validId as validMailId, pageCursor as mailPageToken, rowOf as mailRowOf }
+export { validId as validMailId, pageCursor as mailPageToken, rowOf as mailRowOf, decodedHeader as decodeMailHeader }
 export type MailboxMetadata = Omit<Message, 'payload'> & { payload?: Pick<Part, 'headers'> }
 
 export async function listMailbox(account: MailAccount, { folder, query = '', unreadOnly, pageToken, signal }: ListOptions): Promise<{ rows: MailRow[]; nextPageToken: string | null }> {
@@ -204,8 +204,9 @@ function plainText(data: string, size: number | undefined, charset: string, rema
   return { text: text.replace(/\r\n?/g, '\n'), bytes: bytes.length, truncated: cut || (size !== undefined && size !== bytes.length) }
 }
 
-export async function openMail(account: MailAccount, id: string, { signal }: Options = {}): Promise<MailDetail> {
+export async function openMail(account: MailAccount, id: string, { signal, expectedThread }: Options & { expectedThread?: string } = {}): Promise<MailDetail> {
   const { lease, check } = gmailGuard(account, signal), path = messagePath(id)
+  if (expectedThread !== undefined && !validId(expectedThread)) throw new Error('Invalid reply conversation.')
   let message: Message, headersOnly = false
   try { message = await gmailRequest<Message>(account, `${path}?format=full&fields=${ROW_FIELDS},payload`, { signal }) }
   catch (error) {
@@ -216,7 +217,11 @@ export async function openMail(account: MailAccount, id: string, { signal }: Opt
     message = await gmailRequest<Message>(account, `${path}?${params}`, { signal })
   }
   check()
-  const row = rowOf(message, id), mime = inspectMime(headersOnly ? undefined : message.payload)
+  const row = rowOf(message, id)
+  if (expectedThread !== undefined && (row.threadId !== expectedThread || row.labelIds.some(label => ['SENT','DRAFT','SPAM','TRASH'].includes(label)))) {
+    throw new GmailRequestError('This reply is no longer available in the linked conversation.', 404, false)
+  }
+  const mime = inspectMime(headersOnly ? undefined : message.payload)
   const unavailable = { text: '', truncated: true }
   let remaining = TEXT_BYTES, fetched = false
   async function read(node: BodyNode): Promise<typeof unavailable> {

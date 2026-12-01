@@ -26,7 +26,7 @@ export default function MailAccounts({ bn, accounts, active, pending, blocked, e
           <button type="button" className="post-icon" disabled={pending} aria-label={`${bn ? 'ডিভাইস থেকে সরান' : 'Remove'} ${account.email}`} onClick={() => setRemoving(account.id)}><LogOut size={16} aria-hidden="true" /></button>
         </div>
         {removing === account.id && <div className="post-remove-review">
-          <p>{bn ? 'এই ডিভাইস থেকে ঠিকানা ও এর চাকরির ট্র্যাকার মুছবেন? Gmail-এর চিঠি বা Tasks মুছবে না। একই ঠিকানা আবার যুক্ত করলে আগের Cleanup ইতিহাস পাবেন।' : 'Remove this address and its local job tracker? Gmail messages and Tasks are not deleted. Reconnect this address to access its existing cleanup history.'}</p>
+          <p>{bn ? 'এই ডিভাইস থেকে ঠিকানা ও এর চাকরির ট্র্যাকার মুছবেন? এই ঠিকানায় উত্তর যাচাইও বন্ধ হবে। Gmail-এর চিঠি বা Tasks মুছবে না। একই ঠিকানা আবার যুক্ত করলে আগের Cleanup ইতিহাস পাবেন।' : 'Remove this address and its local job tracker? Reply checks for this address will also stop. Gmail messages and Tasks are not deleted. Reconnect this address to access its existing cleanup history.'}</p>
           <div className="post-tool-row"><button type="button" className="post-btn post-btn--danger" disabled={pending} onClick={() => { onRemove(account); setRemoving(null) }}>{bn ? 'ডিভাইস থেকে সরান' : 'Remove from device'}</button><button type="button" className="post-btn" onClick={() => setRemoving(null)}>{bn ? 'রাখুন' : 'Keep account'}</button></div>
         </div>}
       </li>)}</ul>
