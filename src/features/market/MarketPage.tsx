@@ -1,23 +1,25 @@
 'use client'
 
-import { useState } from 'react'
-import { ArrowUpRight, Gem, ListChecks, RefreshCw, Search, ShoppingBasket, Star } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ArrowUpRight, Gem, ListChecks, RefreshCw, Search, ShoppingBasket, Star, Store } from 'lucide-react'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
-import { BAJUS_PRICE_URL, DAM_REPORT_URL, formatDay, formatDhakaTime, formatMoney, formatRange, GRAMS_PER_VORI, METALS, METAL_IDS, PRODUCTS, PRODUCT_IDS, UNITS, type Language, type ProductId, type WatchId } from './catalog'
-import { isOlderRetail, latestRetail, needsMetalReview, retailComparison } from './feed'
+import { BAJUS_PRICE_URL, DAM_REPORT_URL, formatDay, formatDhakaTime, formatMoney, GRAMS_PER_VORI, isMetal, METALS, METAL_IDS, type Language, type ProductId, type WatchId } from './catalog'
+import { isDamSource, isOlderRetail, latestRetail, marketCatalog, needsMetalReview } from './feed'
 import { useMarketFeed, useMarketPreferences } from './useMarket'
 import type { BasketEntry } from './basket'
 import MarketBasket from './MarketBasket'
+import MarketProductCard, { reportStamp } from './MarketProductCard'
 import JewelleryTools from './JewelleryTools'
 import './market.css'
 
 const PANELS = {
-  essentials: { bn: 'নিত্যপণ্য', en: 'Essentials', icon: ShoppingBasket },
-  metals: { bn: 'সোনা ও রুপা', en: 'Gold & silver', icon: Star },
-  basket: { bn: 'কেনাকাটার তালিকা', en: 'Shopping list', icon: ListChecks },
-  quotes: { bn: 'গয়নার কোটেশন', en: 'Jewellery quotes', icon: Gem },
+  essentials: { bn: 'নিত্যপণ্য', en: 'Essentials', shortBn: 'পণ্য', shortEn: 'Goods', icon: ShoppingBasket },
+  metals: { bn: 'সোনা ও রুপা', en: 'Gold & silver', shortBn: 'ধাতু', shortEn: 'Metals', icon: Star },
+  basket: { bn: 'কেনাকাটার তালিকা', en: 'Shopping list', shortBn: 'তালিকা', shortEn: 'List', icon: ListChecks },
+  quotes: { bn: 'গয়নার কোটেশন', en: 'Jewellery quotes', shortBn: 'গয়না', shortEn: 'Quotes', icon: Gem },
 } as const
 const PANEL_IDS = Object.keys(PANELS) as (keyof typeof PANELS)[]
+const PAGE_SIZE = 24
 
 function SourceLink({ href, children }: { href: string; children: string }) {
   return <a className="market-source" href={href} target="_blank" rel="noopener noreferrer">{children}<ArrowUpRight size={15} aria-hidden="true" /></a>
@@ -35,10 +37,13 @@ export default function MarketPage() {
   const bn = useSettingsStore(s => s.language === 'bn')
   const lang = bn ? 'bn' : 'en'
   const { preferences, ready, saveFailed, update } = useMarketPreferences()
-  const { feed, state, now, refresh } = useMarketFeed()
+  const { feed, state, now, refresh, checking, checkedAt, priorFeed } = useMarketFeed()
   const [panel, setPanel] = useState<keyof typeof PANELS>('essentials')
   const [query, setQuery] = useState('')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [pricedOnly, setPricedOnly] = useState(false)
+  const [category, setCategory] = useState<string | null>(null)
+  const [limit, setLimit] = useState(PAGE_SIZE)
   const [selectionNotice, setSelectionNotice] = useState('')
   const markets = feed?.markets ?? []
   const market = markets.find(item => item.id === preferences.marketId)
@@ -47,10 +52,32 @@ export default function MarketPage() {
   const oldReport = !!report && (state === 'saved' || isOlderRetail(report, now))
   const metals = feed?.metals
   const needsReview = !!metals && (state === 'saved' || needsMetalReview(metals, now))
-  const products = PRODUCT_IDS.filter(id => (!favoritesOnly || preferences.favorites.includes(id)) &&
-    `${PRODUCTS[id].bn} ${PRODUCTS[id].en}`.normalize('NFKC').toLowerCase().includes(query.normalize('NFKC').toLowerCase().trim()))
+  const { products, categories } = useMemo(() => marketCatalog(feed), [feed])
+  const prices = useMemo(() => new Map(report?.prices.map(row => [row.id, row])), [report])
+  const categoryNames = useMemo(() => new Map(categories.map(entry => [entry.id, entry])), [categories])
+  const activeCategory = category && categoryNames.has(category) ? category : null
+  const notListed = useMemo(() => {
+    if (!favoritesOnly) return []
+    const current = new Set(products.map(product => product.id))
+    return preferences.favorites.filter(id => !isMetal(id) && !current.has(id))
+  }, [favoritesOnly, preferences.favorites, products])
+  const matching = useMemo(() => {
+    const needle = query.normalize('NFKC').toLowerCase().trim()
+    const marked = new Set(preferences.favorites)
+    return products.filter(product => (!activeCategory || product.categoryId === activeCategory) && (!favoritesOnly || marked.has(product.id)) &&
+      (!pricedOnly || prices.has(product.id)) && `${product.bn} ${product.en}`.normalize('NFKC').toLowerCase().includes(needle))
+      .sort((a, b) => Number(prices.has(b.id)) - Number(prices.has(a.id)))
+  }, [activeCategory, favoritesOnly, preferences.favorites, pricedOnly, prices, products, query])
+  const visible = matching.slice(0, limit)
   const basketCount = Object.keys(preferences.basket).length
   const noRate = bn ? 'দর পাওয়া যায়নি' : 'Price unavailable'
+  const published = Boolean(feed?.publishedAt)
+  const noCoverage = state === 'ready' && !published && markets.length === 0
+  const number = (value: number) => value.toLocaleString(bn ? 'bn-BD' : 'en-BD')
+  const retailSource = report?.sourceUrl ?? DAM_REPORT_URL
+  const sourceLabel = isDamSource(retailSource) ? (bn ? 'কৃষি বিপণন অধিদপ্তর' : 'DAM source report') : (bn ? 'প্রকাশকের প্রতিবেদন' : 'Publisher report')
+
+  function chooseCategory(id: string | null) { setCategory(id); setLimit(PAGE_SIZE) }
 
   function watch(id: WatchId) {
     const favorites = preferences.favorites.includes(id)
@@ -66,12 +93,13 @@ export default function MarketPage() {
   }
 
   return (
-    <div className="market-page">
+    <div className="market-scene"><div className="market-page">
       <header className="market-banner">
-        <div className="market-masthead"><ShoppingBasket size={20} aria-hidden="true" />{bn ? 'বাংলাদেশ · টাকা (BDT)' : 'Bangladesh · BDT'}</div>
+        <div className="market-masthead"><Store size={18} aria-hidden="true" />{bn ? 'বাংলাদেশ · খুচরা বাজার' : 'Bangladesh · retail prices'}</div>
         <h1>{bn ? 'আজকের বাজার' : 'Market prices'}</h1>
-        <p>{bn ? 'এলাকার খুচরা দর দেখুন, বাজারের বাজেট করুন, গয়নার কোটেশন মিলিয়ে নিন।' : 'Check local retail prices, plan your shopping budget and compare jewellery quotes.'}</p>
+        <p>{bn ? 'এলাকার প্রকাশিত দর, পণ্যের ছবি ও কেনাকাটার তালিকা এক জায়গায়।' : 'Browse published local prices, products and your shopping list in one place.'}</p>
         <div className="market-network">
+          <div className="market-network-copy">
           <span role="status">
             {state === 'loading' ? (bn ? 'দর খোঁজা হচ্ছে…' : 'Checking for prices…')
               : state === 'saved' ? (bn ? 'নতুন তথ্য যাচাই হয়নি। শেষ সংরক্ষিত তথ্য দেখানো হচ্ছে।' : 'Could not verify an update. Showing the last saved report.')
@@ -79,14 +107,17 @@ export default function MarketPage() {
               : !feed?.retailReports.length && !metals ? (bn ? 'প্রকাশিত দরের ফিড এখনও সংযুক্ত নেই।' : 'No published price feed is connected yet.')
               : (bn ? 'উৎস ও তারিখ প্রতিটি প্রতিবেদনে দেওয়া আছে।' : 'Sources and dates are shown with each report.')}
           </span>
-          <button type="button" className="market-button" onClick={refresh} disabled={state === 'loading'}><RefreshCw size={16} aria-hidden="true" />{bn ? 'আবার দেখুন' : 'Refresh prices'}</button>
+          {published && <p>{bn ? 'পেজ খোলা ও অনলাইনে থাকলে সাধারণত প্রতি ৫ মিনিটে ফিড মিলিয়ে দেখা হয়।' : 'Checks normally run every 5 minutes while this page is open and online.'}</p>}
+          {checkedAt != null && published && <p>{bn ? 'অ্যাপ শেষ মিলিয়েছে:' : 'App last checked:'} <time dateTime={new Date(checkedAt).toISOString()}>{formatDhakaTime(new Date(checkedAt).toISOString(), lang)}</time></p>}
+          </div>
+          <button type="button" className="market-button" onClick={refresh} disabled={checking} aria-busy={checking}><RefreshCw size={16} aria-hidden="true" />{bn ? 'আবার দেখুন' : 'Refresh prices'}</button>
         </div>
       </header>
       <nav className="market-tabs" aria-label={bn ? 'বাজারের বিভাগ' : 'Market sections'}>
         {PANEL_IDS.map(id => {
           const Icon = PANELS[id].icon
-          return <button type="button" key={id} aria-pressed={id === panel} onClick={() => { setPanel(id); setSelectionNotice('') }}>
-            <Icon size={17} aria-hidden="true" />{PANELS[id][lang]}
+          return <button type="button" key={id} aria-label={PANELS[id][lang]} aria-pressed={id === panel} onClick={() => { setPanel(id); setSelectionNotice('') }}>
+            <Icon size={17} aria-hidden="true" /><span>{bn ? PANELS[id].shortBn : PANELS[id].shortEn}</span>
             {id === 'basket' && basketCount > 0 && <span className="market-count" aria-hidden="true">{basketCount.toLocaleString(bn ? 'bn-BD' : 'en-BD')}</span>}
           </button>
         })}
@@ -96,59 +127,69 @@ export default function MarketPage() {
 
       {panel === 'essentials' && <section className="market-panel" aria-labelledby="market-essentials">
         <div className="market-panel-head">
-          <div><h2 id="market-essentials">{bn ? 'এলাকার খুচরা দর' : 'Local retail prices'}</h2><p>{bn ? 'দোকানের চূড়ান্ত মূল্য আলাদা হতে পারে।' : 'A shop may charge a different price.'}</p></div>
-          <SourceLink href={report?.sourceUrl ?? DAM_REPORT_URL}>{bn ? 'কৃষি বিপণন অধিদপ্তর' : 'DAM source report'}</SourceLink>
+          <div><h2 id="market-essentials">{bn ? 'এলাকার খুচরা দর' : 'Local retail prices'}</h2><p>{noCoverage
+            ? (bn ? 'মূল রিপোর্ট খুলুন বা কেনাকাটার তালিকায় দোকানের দর লিখুন।' : 'Open the source report or enter a shop price in your list.')
+            : (bn ? 'প্রকাশিত দর দোকানের মজুত বা চূড়ান্ত দাম নিশ্চিত করে না।' : 'Published prices do not confirm a shop’s stock or checkout price.')}</p></div>
+          <SourceLink href={retailSource}>{sourceLabel}</SourceLink>
         </div>
-        <div className="market-controls">
-          <label>{bn ? 'বাজার নির্বাচন করুন' : 'Choose a market'}
-            <select className="market-input" disabled={!ready || !markets.length} value={market?.id ?? ''} onChange={e => update({ ...preferences, marketId: e.currentTarget.value || null })}>
+        <div className="market-filter-bar">
+          <div className="market-controls">
+          {!!markets.length && <label>{bn ? 'বাজার নির্বাচন করুন' : 'Choose a market'}
+            <select className="market-input" disabled={!ready || !markets.length} value={market?.id ?? ''} onChange={e => { update({ ...preferences, marketId: e.currentTarget.value || null }); setLimit(PAGE_SIZE) }}>
               <option value="">{markets.length ? (bn ? 'একটি বাজার বেছে নিন' : 'Select a market') : (bn ? 'দরসহ বাজার যোগ হয়নি' : 'No market coverage yet')}</option>
               {markets.map(item => <option key={item.id} value={item.id}>{marketLabel(item)}</option>)}
             </select>
-          </label>
+          </label>}
           <label>{bn ? 'পণ্য খুঁজুন' : 'Find a product'}
-            <span className="market-search"><Search size={17} aria-hidden="true" /><input className="market-input" type="search" value={query} maxLength={100} onChange={e => setQuery(e.currentTarget.value)} /></span>
+            <span className="market-search"><Search size={17} aria-hidden="true" /><input className="market-input" type="search" value={query} maxLength={100} onChange={e => { setQuery(e.currentTarget.value); setLimit(PAGE_SIZE) }} /></span>
           </label>
-          <button type="button" className="market-button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(!favoritesOnly)}><Star size={16} aria-hidden="true" />{bn ? 'শুধু পছন্দের' : 'Watchlist only'}</button>
+          </div>
+          {categories.length <= 8 ? <div className="market-category-list" role="group" aria-label={bn ? 'পণ্যের ক্যাটাগরি' : 'Product categories'}>
+            <button type="button" className="market-category" aria-pressed={!activeCategory} onClick={() => chooseCategory(null)}>{bn ? 'সব পণ্য' : 'All products'}</button>
+            {categories.map(item => <button type="button" className="market-category" key={item.id} aria-pressed={activeCategory === item.id} onClick={() => chooseCategory(item.id)}>{item[lang]}</button>)}
+          </div> : <label className="market-category-field">{bn ? 'পণ্যের ক্যাটাগরি' : 'Product categories'}
+            <select className="market-input" value={activeCategory ?? ''} onChange={e => chooseCategory(e.currentTarget.value || null)}>
+              <option value="">{bn ? 'সব পণ্য' : 'All products'}</option>{categories.map(item => <option key={item.id} value={item.id}>{item[lang]}</option>)}
+            </select>
+          </label>}
+          <details className="market-extra-filters">
+            <summary>{bn ? 'দেখার ফিল্টার' : 'Display filters'}{(favoritesOnly || pricedOnly) && (bn ? ' · চালু' : ' · active')}</summary>
+            <div className="market-filter-switches">
+            <button type="button" className="market-button" aria-pressed={favoritesOnly} onClick={() => { setFavoritesOnly(!favoritesOnly); setLimit(PAGE_SIZE) }}><Star size={16} aria-hidden="true" />{bn ? 'শুধু পছন্দের' : 'Watchlist only'}</button>
+            <button type="button" className="market-button" aria-pressed={pricedOnly} onClick={() => { setPricedOnly(!pricedOnly); setLimit(PAGE_SIZE) }}>{bn ? 'শুধু প্রকাশিত দর' : 'Reported prices only'}</button>
+            </div>
+          </details>
         </div>
         {report ? <p className="market-notice">
           <span className="market-tag" data-older={oldReport}>{oldReport ? (bn ? 'আগের দর' : 'Older report') : (bn ? 'প্রকাশিত খুচরা দর' : 'Published retail prices')}</span>{' '}
-          {bn ? 'দর নেওয়ার তারিখ:' : 'Observed on:'} <time dateTime={report.observedOn}>{formatDay(report.observedOn, lang)}</time>
-        </p> : <p className="market-notice">{markets.length && !market ? (bn ? 'স্থানীয় দর দেখতে বাজার বেছে নিন।' : 'Select a market to see local prices.') :
+          {bn ? 'দর নেওয়ার সময়:' : 'Observed on:'} <time dateTime={report.observedAt ?? report.observedOn}>{reportStamp(report, lang)}</time>
+        </p> : !noCoverage && <p className="market-notice">{markets.length && !market ? (bn ? 'স্থানীয় দর দেখতে বাজার বেছে নিন।' : 'Select a market to see local prices.') :
           (bn ? 'এই মুহূর্তে যাচাইকৃত স্থানীয় দর নেই। মূল রিপোর্ট খুলুন বা তালিকায় নিজের দোকানের দর দিন।' : 'No verified local prices are available. Open the source report or enter your shop price in the shopping list.')}</p>}
 
-        {!products.length && <p className="market-empty">{bn ? 'মিলে এমন কোনো পণ্য নেই।' : 'No matching products.'}</p>}
-        <ul className="market-grid">
-          {products.map(id => {
-            const name = PRODUCTS[id][lang]
-            const row = report?.prices.find(price => price.id === id)
+        <p className="market-results">{bn ? `${number(matching.length)}টি পণ্যের মধ্যে ${number(visible.length)}টি দেখানো হচ্ছে` : `Showing ${number(visible.length)} of ${number(matching.length)} products`}</p>
+        {!matching.length && !notListed.length && <div className="market-empty"><p>{bn ? 'মিলে এমন কোনো পণ্য নেই।' : 'No matching products.'}</p>
+          <button className="market-quiet" type="button" onClick={() => { chooseCategory(null); setQuery(''); setFavoritesOnly(false); setPricedOnly(false) }}>{bn ? 'ফিল্টার মুছুন' : 'Clear filters'}</button></div>}
+        <ul className="market-grid market-product-grid">
+          {visible.map(product => {
+            const id = product.id, name = product[lang], row = prices.get(id)
             const inBasket = !!preferences.basket[id]
-            const history = row && report ? ([7, 30] as const).flatMap(days => {
-              const previous = retailComparison(feed, report, row, days)
-              return previous ? [{ days, ...previous }] : []
-            }) : []
-            return (
-              <li className="market-row" key={id}>
-                <div className="market-row-head">
-                  <div><h3>{name}</h3><p className="market-quote">{row ? <><strong>{formatRange(row.lowPaisa, row.highPaisa, lang)}</strong><span> / {UNITS[row.unit][lang]}</span></> : noRate}</p></div>
-                  <WatchButton label={name} lang={lang} active={preferences.favorites.includes(id)} disabled={!ready} onClick={() => watch(id)} />
-                </div>
-                {!!history.length && <details className="market-history">
-                  <summary>{bn ? 'আগের দরের তুলনা' : 'Compare previous prices'}</summary>
-                  {history.map(({ days, price, report: prior }) => <p key={days}>
-                    {bn ? `${days.toLocaleString('bn-BD')} দিন আগে:` : `${days} days earlier:`} {formatRange(price.lowPaisa, price.highPaisa, lang)}{' '}
-                    <a className="market-source" href={prior.sourceUrl} target="_blank" rel="noopener noreferrer">{formatDay(prior.observedOn, lang)}</a>
-                  </p>)}
-                </details>}
-                <button className="market-quiet" type="button" disabled={!ready} aria-label={`${inBasket ? (bn ? 'তালিকা দেখুন' : 'Open shopping list') : (bn ? 'তালিকায় যোগ করুন' : 'Add to shopping list')}: ${name}`} onClick={() => {
-                  if (inBasket) { setSelectionNotice(''); setPanel('basket'); return }
-                  changeEntry(id, { quantity: '1', unit: row?.unit ?? PRODUCTS[id].units[0], shopPrice: '' })
-                  setSelectionNotice(bn ? `${name} তালিকায় যোগ হয়েছে।` : `${name} added to the shopping list.`)
-                }}>{inBasket ? (bn ? 'তালিকায় আছে' : 'In your list') : (bn ? '+ তালিকায় যোগ' : '+ Add to list')}</button>
-              </li>
-            )
+            return <MarketProductCard key={id} product={product} category={categoryNames.get(product.categoryId)?.[lang]} report={report} row={row} feed={feed} priorFeed={priorFeed} lang={lang}
+              addLabel={inBasket ? (bn ? 'তালিকা দেখুন' : 'Open shopping list') : (bn ? 'তালিকায় যোগ করুন' : 'Add to shopping list')} ready={ready} inBasket={inBasket}
+              favorite={<WatchButton label={name} lang={lang} active={preferences.favorites.includes(id)} disabled={!ready} onClick={() => watch(id)} />}
+              onInclude={() => {
+                if (inBasket) { setSelectionNotice(''); setPanel('basket'); return }
+                changeEntry(id, { quantity: '1', unit: row?.unit ?? product.units[0], shopPrice: '' })
+                setSelectionNotice(bn ? `${name} তালিকায় যোগ হয়েছে।` : `${name} added to the shopping list.`)
+              }} />
           })}
         </ul>
+        {!!notListed.length && <section className="market-notice" aria-label={bn ? 'প্রকাশকের তালিকায় না থাকা পছন্দের পণ্য' : 'Saved products not in this catalogue'}>
+          <h3>{bn ? 'প্রকাশকের বর্তমান তালিকায় নেই' : 'Not in the publisher’s current catalogue'}</h3>
+          <ul>{notListed.map(id => <li key={id} className="market-unlisted">
+            <code>{id}</code><button type="button" className="market-quiet" aria-label={`${bn ? 'পছন্দ থেকে সরান' : 'Remove from watchlist'}: ${id}`} onClick={() => watch(id)}>{bn ? 'সরান' : 'Remove'}</button>
+          </li>)}</ul>
+        </section>}
+        {matching.length > visible.length && <button type="button" className="market-button market-more" onClick={() => setLimit(current => current + PAGE_SIZE)}>{bn ? 'আরও পণ্য দেখুন' : 'Show more products'}</button>}
       </section>}
 
       {panel === 'metals' && <section className="market-panel" aria-labelledby="market-metals">
@@ -181,8 +222,8 @@ export default function MarketPage() {
         </ul>
       </section>}
 
-      {panel === 'basket' && <MarketBasket lang={lang} basket={preferences.basket} report={report} marketName={market && marketLabel(market)} previous={oldReport} onChange={changeEntry} onBrowse={() => setPanel('essentials')} />}
+      {panel === 'basket' && <MarketBasket lang={lang} basket={preferences.basket} catalog={products} report={report} marketName={market && marketLabel(market)} previous={oldReport} onChange={changeEntry} onBrowse={() => setPanel('essentials')} />}
       <div hidden={panel !== 'quotes'}><JewelleryTools lang={lang} /></div>
-    </div>
+    </div></div>
   )
 }

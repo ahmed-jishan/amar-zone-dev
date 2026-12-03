@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240">
+  <title>Medium-grain Aman rice in a celadon bowl</title>
+  <defs>
+    <radialGradient id="paper" cx="43%" cy="36%" r="77%">
+      <stop stop-color="#fffaf0"/><stop offset="1" stop-color="#eee2ce"/>
+    </radialGradient>
+    <radialGradient id="shadow">
+      <stop stop-color="#584638" stop-opacity=".32"/><stop offset="1" stop-color="#584638" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glaze" x2=".85" y2="1">
+      <stop stop-color="#9bb5a1"/><stop offset=".55" stop-color="#618477"/><stop offset="1" stop-color="#3e645b"/>
+    </linearGradient>
+    <linearGradient id="rice" x2=".3" y2="1">
+      <stop stop-color="#f9edcf"/><stop offset="1" stop-color="#cfb68c"/>
+    </linearGradient>
+    <path id="grain" d="M0 0c3-2 8-2.6 11-1C9 1.8 4.4 3.3 1 2.5-.4 2.2-.8.8 0 0Z"/>
+    <path id="mound" d="M71 129c10-9 24-16 39-21 17-7 29-20 49-22 21-2 37 11 52 18 14 7 27 14 35 25-11 15-48 24-87 24-41 0-76-9-88-24Z"/>
+    <pattern id="kernels" width="35" height="23" patternUnits="userSpaceOnUse">
+      <g fill="#fff2d6">
+        <use href="#grain" transform="translate(4 4) rotate(-17)"/>
+        <use href="#grain" transform="translate(19 11) rotate(17) scale(.88 1)"/>
+        <use href="#grain" transform="translate(8 20) rotate(-28) scale(.78 1)"/>
+      </g>
+      <g fill="#fcdfaf">
+        <use href="#grain" transform="translate(3 12) rotate(21) scale(.69 1)"/>
+        <use href="#grain" transform="translate(23 20) rotate(-12)"/>
+        <use href="#grain" transform="translate(23 3) rotate(13) scale(.78 .9)"/>
+      </g>
+    </pattern>
+  </defs>
+  <path fill="url(#paper)" d="M0 0h320v240H0z"/>
+  <ellipse cx="160" cy="193" rx="114" ry="21" fill="url(#shadow)"/>
+  <g stroke="#9a7843" stroke-width="1.5" fill="none" stroke-linecap="round">
+    <path d="M195 134c12-23 31-47 51-65m-28 34c1-10-1-19-4-25m14 14c8 0 15-3 22-8m-17 3c0-8 1-14 4-21"/>
+  </g>
+  <path fill="#b89455" d="M246 69c-1-6 5-11 13-13-2 5-5 12-13 13Zm-9-3c-4-5-1-12 4-17 1 7 0 13-4 17Zm13 18c2-7 8-9 15-8-3 5-9 9-15 8Zm-36-6c-6-3-7-10-5-16 5 5 7 10 5 16Zm12 15c1-7 6-12 11-13-1 6-5 11-11 13Zm-7 10c6-5 13-5 19-2-5 4-14 5-19 2Z"/>
+  <path d="M127 185h63v8c-9 7-53 8-63 0Z" fill="#42675d"/>
+  <path d="M62 126h193c-6 35-35 62-75 67-57 8-109-17-118-67Z" fill="url(#glaze)"/>
+  <path d="M75 152c23 30 79 47 129 26m-99 0c23 12 56 16 83 12" fill="none" stroke="#deead6" stroke-opacity=".36" stroke-width="1.5" stroke-linecap="round"/>
+  <ellipse cx="158.5" cy="126" rx="96.5" ry="30" fill="#b5c4a9"/>
+  <ellipse cx="158.5" cy="126" rx="90" ry="25.5" fill="#647e6d"/>
+  <use href="#mound" fill="url(#rice)"/>
+  <use href="#mound" fill="url(#kernels)"/>
+  <path d="M64 130c11 15 47 25 94 25 44 0 83-10 95-25" fill="none" stroke="#d3dbc1" stroke-width="2" stroke-linecap="round"/>
+  <g fill="#edd5a9" stroke="#c9ad7d" stroke-width=".65">
+    <use href="#grain" transform="translate(228 187) rotate(21)"/>
+    <use href="#grain" transform="translate(243 192) rotate(-29) scale(.84 1)"/>
+    <use href="#grain" transform="translate(259 189) rotate(8) scale(.73 1)"/>
+    <use href="#grain" transform="translate(234 202) rotate(-12) scale(.69 1)"/>
+  </g>
+</svg>

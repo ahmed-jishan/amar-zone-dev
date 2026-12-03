@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { formatDay, formatDhakaTime, formatMoney, formatRange, isMetal, METALS, PRODUCTS, UNITS } from './catalog'
-import { latestRetail, type MarketFeed } from './feed'
+import { formatDay, formatDhakaTime, formatMoney, formatRange, isMetal, METALS, UNITS } from './catalog'
+import { latestRetail, marketCatalog, type MarketFeed } from './feed'
 import { EMPTY_PREFERENCES, readCachedMarketFeed, readMarketPreferences, type MarketPreferences } from './storage'
 
 export default function TodayMarketCard({ bn }: { bn: boolean }) {
@@ -15,6 +15,7 @@ export default function TodayMarketCard({ bn }: { bn: boolean }) {
   const lang = bn ? 'bn' : 'en'
   const report = latestRetail(feed, preferences.marketId)
   const market = report && feed?.markets.find(item => item.id === report.marketId)
+  const products = new Map(marketCatalog(feed).products.map(product => [product.id, product]))
   return <section className="today-card" aria-labelledby="today-market">
     <div className="today-card-head"><h2 id="today-market">{bn ? 'আজকের বাজার' : 'Market prices'}</h2>
       <Link className="today-link" href="/market/" prefetch={false}>{bn ? 'বাজার খুলুন' : 'Open market'}</Link></div>
@@ -31,10 +32,11 @@ export default function TodayMarketCard({ bn }: { bn: boolean }) {
                 {' · '}{bn ? 'উৎস দেখা হয়েছে:' : 'Source checked:'} {formatDhakaTime(notice.verifiedAt, lang)}</span>
             </> : (bn ? 'দর নেই' : 'No price available')}</li>
           }
-          const quote = report?.prices.find(row => row.id === id)
-          return <li key={id}><strong>{PRODUCTS[id][lang]}</strong> · {report && quote && market ? <>
+          const product = products.get(id)
+          const quote = product && report?.prices.find(row => row.id === id)
+          return <li key={id}><strong>{product?.[lang] ?? `${bn ? 'সেভ করা পণ্য' : 'Saved product'} (${id})`}</strong> · {report && quote && market ? <>
             {formatRange(quote.lowPaisa, quote.highPaisa, lang)} / {UNITS[quote.unit][lang]}
-            <span className="block text-[rgb(var(--muted))]">{bn ? `${market.nameBn}, ${market.districtBn}` : `${market.nameEn}, ${market.districtEn}`} · {formatDay(report.observedOn, lang)}</span>
+            <span className="block text-[rgb(var(--muted))]">{bn ? `${market.nameBn}, ${market.districtBn}` : `${market.nameEn}, ${market.districtEn}`} · <time dateTime={report.observedAt ?? report.observedOn}>{report.observedAt ? formatDhakaTime(report.observedAt, lang) : formatDay(report.observedOn, lang)}</time></span>
           </> : (bn ? 'দর নেই' : 'No price available')}</li>
         })}
       </ul>

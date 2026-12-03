@@ -1,7 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { EMPTY_PREFERENCES, loadMarketFeed, readCachedMarketFeed, readMarketPreferences, saveMarketPreferences, type MarketLoad, type MarketPreferences } from './storage'
+import { useEffect, useRef, useState } from 'react'
+import { dhakaDay } from './catalog'
+import { needsMetalReview } from './feed'
+import { INITIAL_MARKET_SYNC, startMarketSync } from './marketSync'
+import { EMPTY_PREFERENCES, loadMarketFeed, readCachedMarketFeed, readMarketPreferences, saveMarketPreferences, type MarketPreferences } from './storage'
 
 export function useMarketPreferences() {
   const [preferences, setPreferences] = useState(EMPTY_PREFERENCES)
@@ -22,27 +25,54 @@ export function useMarketPreferences() {
 }
 
 export function useMarketFeed() {
-  const [result, setResult] = useState<MarketLoad>({ feed: null, state: 'loading' })
-  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState(INITIAL_MARKET_SYNC)
+  const refreshRef = useRef<(() => void) | null>(null)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const controller = new AbortController()
-    setResult(previous => ({ feed: previous.feed ?? readCachedMarketFeed(), state: 'loading' }))
-    void loadMarketFeed(controller.signal).then(data => {
-      if (!controller.signal.aborted) setResult(data)
+    const sync = startMarketSync({
+      cached: readCachedMarketFeed(),
+      load: loadMarketFeed,
+      available: () => document.visibilityState === 'visible' && navigator.onLine !== false,
+      onChange: setResult,
     })
-    return () => controller.abort()
-  }, [attempt])
-  useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible') setAttempt(value => value + 1) }
-    const clock = window.setInterval(() => setNow(Date.now()), 30_000)
-    document.addEventListener('visibilitychange', refresh)
-    window.addEventListener('online', refresh)
+    const { updateAvailability } = sync
+    refreshRef.current = sync.refresh
+    document.addEventListener('visibilitychange', updateAvailability)
+    window.addEventListener('online', updateAvailability)
+    window.addEventListener('offline', updateAvailability)
     return () => {
-      window.clearInterval(clock)
-      document.removeEventListener('visibilitychange', refresh)
-      window.removeEventListener('online', refresh)
+      sync.stop()
+      refreshRef.current = null
+      document.removeEventListener('visibilitychange', updateAvailability)
+      window.removeEventListener('online', updateAvailability)
+      window.removeEventListener('offline', updateAvailability)
     }
   }, [])
-  return { ...result, now: Math.max(now, Date.now()), refresh: () => setAttempt(value => value + 1) }
+
+  const hasRetail = !!result.feed?.retailReports.length
+  const metals = result.feed?.metals
+  useEffect(() => {
+    if (!hasRetail && !metals) return
+    let clock: number | undefined
+    function tick() {
+      const current = Date.now()
+      setNow(previous => (
+        (hasRetail && dhakaDay(previous) !== dhakaDay(current)) ||
+        (metals && needsMetalReview(metals, previous) !== needsMetalReview(metals, current))
+      ) ? current : previous)
+    }
+    function syncClock() {
+      window.clearInterval(clock)
+      if (document.visibilityState !== 'visible') return
+      tick()
+      clock = window.setInterval(tick, 30_000)
+    }
+    syncClock()
+    document.addEventListener('visibilitychange', syncClock)
+    return () => {
+      window.clearInterval(clock)
+      document.removeEventListener('visibilitychange', syncClock)
+    }
+  }, [hasRetail, metals])
+  return { ...result, now: Math.max(now, Date.now()), refresh: () => refreshRef.current?.() }
 }

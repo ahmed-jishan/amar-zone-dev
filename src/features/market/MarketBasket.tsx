@@ -1,20 +1,22 @@
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { estimateBasket, type Basket, type BasketEntry } from './basket'
-import { formatDay, formatRange, PRODUCTS, UNITS, validUnit, type Language, type ProductId } from './catalog'
+import { BUILT_IN_PRODUCTS, formatDay, formatDhakaTime, formatRange, UNITS, type CatalogProduct, type Language, type ProductId } from './catalog'
 import type { RetailReport } from './feed'
 
-export default function MarketBasket({ lang, basket, report, marketName, previous, onChange, onBrowse }: {
+export default function MarketBasket({ lang, basket, report, marketName, previous, catalog, onChange, onBrowse }: {
   lang: Language
   basket: Basket
   report: RetailReport | null
   marketName: string | undefined
   previous: boolean
+  catalog?: CatalogProduct[]
   onChange: (id: ProductId, entry: BasketEntry | null) => void
   onBrowse: () => void
 }) {
   const bn = lang === 'bn'
   const { lines, lowPaisa, highPaisa, priced, personal, missing } = estimateBasket(basket, report?.prices ?? [])
+  const products = new Map([...BUILT_IN_PRODUCTS, ...(catalog ?? [])].map(product => [product.id, product]))
   const count = (value: number) => value.toLocaleString(bn ? 'bn-BD' : 'en-BD')
   const status = {
     'invalid-quantity': bn ? 'এই এককে সঠিক পরিমাণ দিন।' : 'Enter a valid quantity for this unit.',
@@ -37,16 +39,20 @@ export default function MarketBasket({ lang, basket, report, marketName, previou
           <p>{bn ? `${count(priced)}/${count(lines.length)} পণ্যের হিসাব${personal ? `; ${count(personal)}টি নিজের দর` : ''}` : `${priced}/${lines.length} items priced${personal ? `; ${personal} using your prices` : ''}`}</p>
         </div>
         {priced > personal && report && <p>{bn ? 'প্রকাশিত দরের উৎস:' : 'Published prices:'} <span>{marketName}</span>{' '}
-          <a className="market-source" href={report.sourceUrl} target="_blank" rel="noopener noreferrer">{formatDay(report.observedOn, lang)}{previous && (bn ? ' (আগের দর)' : ' (older report)')}</a>
+          <a className="market-source" href={report.sourceUrl} target="_blank" rel="noopener noreferrer">{report.observedAt ? formatDhakaTime(report.observedAt, lang) : formatDay(report.observedOn, lang)}{previous && (bn ? ' (আগের দর)' : ' (older report)')}</a>
         </p>}
       </div>}
       {!lines.length && <p className="market-empty">{bn ? 'তালিকা খালি। নিত্যপণ্য থেকে নিয়মিত কেনা পণ্য যোগ করুন।' : 'Your list is empty. Start with an item you buy regularly.'}</p>}
       <ul className="market-stack">
-        {lines.map(({ id, entry, status: rowStatus, low, high }) => (
-          <li key={id} className="market-row market-basket-row">
+        {lines.map(({ id, entry, status: rowStatus, low, high }) => {
+          const product = products.get(id)
+          const name = product?.[lang] ?? id
+          const allowedUnits = product?.units ?? []
+          const units = allowedUnits.includes(entry.unit) ? allowedUnits : [entry.unit, ...allowedUnits]
+          return <li key={id} className="market-row market-basket-row">
             <div className="market-row-head">
-              <h3>{PRODUCTS[id][lang]}</h3>
-              <button type="button" className="market-quiet" aria-label={`${bn ? 'তালিকা থেকে বাদ দিন' : 'Remove'}: ${PRODUCTS[id][lang]}`} onClick={() => onChange(id, null)}>{bn ? 'বাদ দিন' : 'Remove'}</button>
+              <h3>{name}</h3>
+              <button type="button" className="market-quiet" aria-label={`${bn ? 'তালিকা থেকে বাদ দিন' : 'Remove'}: ${name}`} onClick={() => onChange(id, null)}>{bn ? 'বাদ দিন' : 'Remove'}</button>
             </div>
             <div className="market-fields">
               <label>{bn ? 'পরিমাণ' : 'Quantity'}
@@ -54,10 +60,10 @@ export default function MarketBasket({ lang, basket, report, marketName, previou
               </label>
               <label>{bn ? 'একক' : 'Unit'}
                 <select className="market-input" value={entry.unit} onChange={e => {
-                  const unit = e.currentTarget.value
-                  if (validUnit(id, unit)) onChange(id, { ...entry, unit, shopPrice: '' })
+                  const unit = allowedUnits.find(unit => unit === e.currentTarget.value)
+                  if (unit && unit !== entry.unit) onChange(id, { ...entry, unit, shopPrice: '' })
                 }}>
-                  {PRODUCTS[id].units.map(unit => <option key={unit} value={unit}>{UNITS[unit][lang]}</option>)}
+                  {units.map(unit => <option key={unit} value={unit}>{UNITS[unit][lang]}</option>)}
                 </select>
               </label>
               <label>{bn ? 'নিজের দোকানের একক দর (৳)' : 'Your shop price per unit (BDT)'}
@@ -66,7 +72,7 @@ export default function MarketBasket({ lang, basket, report, marketName, previou
             </div>
             <p className="market-row-note">{status[rowStatus]}{(rowStatus === 'published' || rowStatus === 'personal') && <> · <strong>{formatRange(low, high, lang)}</strong></>}</p>
           </li>
-        ))}
+        })}
       </ul>
       {!!lines.length && <div className="market-footnote">
         <p>{bn ? 'একক বদলালে নিজের লেখা দর মুছে যাবে। এই হিসাব Money-তে খরচ হিসেবে যোগ হয় না।' : 'Changing a unit clears your entered price. This estimate does not write to Money.'}</p>

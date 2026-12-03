@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240">
+  <title>Boneless beef steak and cubed cuts on a butcher board</title>
+  <defs>
+    <radialGradient id="paper" cx="43%" cy="36%" r="77%">
+      <stop stop-color="#fff8ed"/><stop offset="1" stop-color="#eee0d3"/>
+    </radialGradient>
+    <radialGradient id="shadow">
+      <stop stop-color="#604335" stop-opacity=".35"/><stop offset="1" stop-color="#604335" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="board" x2=".66" y2="1">
+      <stop stop-color="#dfb98a"/><stop offset="1" stop-color="#b48a66"/>
+    </linearGradient>
+    <linearGradient id="cut" x2=".7" y2="1">
+      <stop stop-color="#c27978"/><stop offset=".47" stop-color="#a9545d"/><stop offset="1" stop-color="#883f4b"/>
+    </linearGradient>
+    <linearGradient id="side" x2=".35" y2="1">
+      <stop stop-color="#a55a61"/><stop offset="1" stop-color="#743c47"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#paper)" d="M0 0h320v240H0z"/>
+  <ellipse cx="160" cy="183" rx="118" ry="23" fill="url(#shadow)"/>
+  <path d="M54 151c0-27 48-49 106-49s106 22 106 49v11c0 23-48 41-106 41-59 0-106-18-106-41Z" fill="#987050"/>
+  <ellipse cx="160" cy="151" rx="106" ry="43" fill="url(#board)" stroke="#986e4d" stroke-width="1.6"/>
+  <path d="M60 153c2 21 46 36 100 36s100-15 100-36m-186 4c10 10 33 15 54 17m79 8c16-4 27-9 35-14m-28-48c14 3 24 8 32 15" fill="none" stroke="#efd0a5" stroke-width="1.35" stroke-linecap="round" opacity=".8"/>
+  <path d="M81 119c4-20 40-39 66-40 19-1 31-2 45 1 19 3 42 11 46 24 8 22-33 46-65 54-23 6-51 10-70 3-19-6-26-26-22-42Z" fill="url(#side)" stroke="#793e4a" stroke-width="1.35"/>
+  <path d="M79 116c5-18 37-34 66-39 19-3 33-3 48 0 20 4 39 10 43 23 7 19-28 40-60 48-22 5-53 11-73 5-18-5-28-20-24-37Z" fill="#e6bdab" stroke="#87505a" stroke-width="1.45"/>
+  <path d="M86 118c5-16 31-31 59-35 17-2 33-3 47 0 17 3 34 8 38 20 5 15-26 33-57 41-24 6-50 10-68 4-14-5-22-17-19-30Z" fill="url(#cut)"/>
+  <path d="M93 117c18-12 41-18 64-21m-65 31c19-9 33-10 48-11m31 16c17-6 33-13 45-23m-69 31c-2-6 0-11 7-16m41-32c7 2 17 4 24 10" fill="none" stroke="#8c4452" stroke-width="1.3" stroke-linecap="round" opacity=".68"/>
+  <path d="M96 136c15 5 29 4 44-3 10-5 18-6 28-6m-26 5c2-9 9-14 19-17 16-4 25-9 31-17m-31 17c-9-3-13-7-15-10m26 21c7-1 13-4 17-8m-69 25c4 1 8 1 13 0" fill="none" stroke="#e6b1a1" stroke-width="1.45" stroke-linecap="round" opacity=".85"/>
+  <path d="m172 160 8-12 26 2 8 18-10 12-26-3Z" fill="url(#side)" stroke="#7c414e" stroke-width="1.35" stroke-linejoin="round"/>
+  <path d="m172 160 8-12 26 2 8 18-23 4Z" fill="url(#cut)"/>
+  <path d="m209 139 19-9 19 9-1 17-19 10-17-10Z" fill="url(#side)" stroke="#7c414e" stroke-width="1.35" stroke-linejoin="round"/>
+  <path d="m209 139 19-9 19 9-18 11Z" fill="url(#cut)"/>
+  <path d="m176 159 11 6 11-1m16-24 9 2 8-3m-31 35 8-4" fill="none" stroke="#e3b5a6" stroke-width="1.4" stroke-linecap="round"/>
+</svg>

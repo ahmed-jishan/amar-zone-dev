@@ -13,22 +13,44 @@ export const UNITS = {
 
 export type Unit = keyof typeof UNITS
 
+export interface MarketCategory {
+  id: string
+  bn: string
+  en: string
+}
+
+export interface CatalogProduct {
+  id: ProductId
+  bn: string
+  en: string
+  units: readonly Unit[]
+  categoryId: string
+  imageUrl?: string
+}
+
+export const BUILT_IN_CATEGORIES = [
+  { id: 'staples', bn: 'চাল, ডাল ও আটা', en: 'Rice, pulses & flour' },
+  { id: 'pantry', bn: 'তেল ও রান্নার উপকরণ', en: 'Oil & pantry' },
+  { id: 'produce', bn: 'শাকসবজি', en: 'Vegetables' },
+  { id: 'proteins', bn: 'ডিম ও মাংস', en: 'Eggs & meat' },
+] as const satisfies readonly MarketCategory[]
+
 export const PRODUCTS = {
-  'rice-aman-medium': { bn: 'আমন চাল (মাঝারি)', en: 'Aman rice (medium)', units: ['kg'] },
-  'rice-boro-coarse': { bn: 'বোরো চাল (মোটা)', en: 'Boro rice (coarse)', units: ['kg'] },
-  'mung-dal': { bn: 'মুগ ডাল', en: 'Mung dal', units: ['kg'] },
-  'wheat-flour-packaged': { bn: 'আটা (প্যাকেটজাত)', en: 'Wheat flour (packaged)', units: ['kg'] },
-  'soybean-oil': { bn: 'সয়াবিন তেল', en: 'Soybean oil', units: ['litre', 'kg'] },
-  'farm-eggs-red': { bn: 'ফার্মের ডিম (লাল)', en: 'Farm eggs (brown)', units: ['dozen', 'four', 'piece'] },
-  potato: { bn: 'আলু', en: 'Potatoes', units: ['kg'] },
-  'onion-local': { bn: 'দেশি পেঁয়াজ', en: 'Local onions', units: ['kg'] },
-  'garlic-local': { bn: 'দেশি রসুন', en: 'Local garlic', units: ['kg'] },
-  'green-chilli': { bn: 'কাঁচা মরিচ', en: 'Green chillies', units: ['kg'] },
-  'farm-chicken': { bn: 'খামারের মুরগি', en: 'Farm chicken', units: ['kg'] },
-  beef: { bn: 'গরুর মাংস', en: 'Beef', units: ['kg'] },
-  'sugar-local': { bn: 'দেশি চিনি', en: 'Local sugar', units: ['kg'] },
-  'salt-iodized-packaged': { bn: 'আয়োডিনযুক্ত লবণ (প্যাকেটজাত)', en: 'Iodized salt (packaged)', units: ['kg'] },
-} as const satisfies Record<string, { bn: string; en: string; units: readonly Unit[] }>
+  'rice-aman-medium': { bn: 'আমন চাল (মাঝারি)', en: 'Aman rice (medium)', units: ['kg'], categoryId: 'staples' },
+  'rice-boro-coarse': { bn: 'বোরো চাল (মোটা)', en: 'Boro rice (coarse)', units: ['kg'], categoryId: 'staples' },
+  'mung-dal': { bn: 'মুগ ডাল', en: 'Mung dal', units: ['kg'], categoryId: 'staples' },
+  'wheat-flour-packaged': { bn: 'আটা (প্যাকেটজাত)', en: 'Wheat flour (packaged)', units: ['kg'], categoryId: 'staples' },
+  'soybean-oil': { bn: 'সয়াবিন তেল', en: 'Soybean oil', units: ['litre', 'kg'], categoryId: 'pantry' },
+  'farm-eggs-red': { bn: 'ফার্মের ডিম (লাল)', en: 'Farm eggs (brown)', units: ['dozen', 'four', 'piece'], categoryId: 'proteins' },
+  potato: { bn: 'আলু', en: 'Potatoes', units: ['kg'], categoryId: 'produce' },
+  'onion-local': { bn: 'দেশি পেঁয়াজ', en: 'Local onions', units: ['kg'], categoryId: 'produce' },
+  'garlic-local': { bn: 'দেশি রসুন', en: 'Local garlic', units: ['kg'], categoryId: 'produce' },
+  'green-chilli': { bn: 'কাঁচা মরিচ', en: 'Green chillies', units: ['kg'], categoryId: 'produce' },
+  'farm-chicken': { bn: 'খামারের মুরগি', en: 'Farm chicken', units: ['kg'], categoryId: 'proteins' },
+  beef: { bn: 'গরুর মাংস', en: 'Beef', units: ['kg'], categoryId: 'proteins' },
+  'sugar-local': { bn: 'দেশি চিনি', en: 'Local sugar', units: ['kg'], categoryId: 'pantry' },
+  'salt-iodized-packaged': { bn: 'আয়োডিনযুক্ত লবণ (প্যাকেটজাত)', en: 'Iodized salt (packaged)', units: ['kg'], categoryId: 'pantry' },
+} as const satisfies Record<string, Omit<CatalogProduct, 'id' | 'categoryId'> & { categoryId: (typeof BUILT_IN_CATEGORIES)[number]['id'] }>
 
 export const METALS = {
   'gold-22': { bn: 'সোনা · ২২ ক্যারেট', en: 'Gold · 22 karat' },
@@ -41,17 +63,22 @@ export const METALS = {
   'silver-traditional': { bn: 'রুপা · সনাতন', en: 'Silver · traditional' },
 } as const
 
-export type ProductId = keyof typeof PRODUCTS
+export type BuiltInProductId = keyof typeof PRODUCTS
+export type ProductId = BuiltInProductId | `item-${string}`
 export type MetalId = keyof typeof METALS
 export type WatchId = ProductId | MetalId
 export type Language = 'bn' | 'en'
 
-export const PRODUCT_IDS = Object.keys(PRODUCTS) as ProductId[]
+export const PRODUCT_IDS = Object.keys(PRODUCTS) as BuiltInProductId[]
 export const METAL_IDS = Object.keys(METALS) as MetalId[]
+export const BUILT_IN_PRODUCTS: readonly CatalogProduct[] = PRODUCT_IDS.map(id => ({ id, ...PRODUCTS[id] }))
 
-export const isProduct = (value: unknown): value is ProductId => typeof value === 'string' && Object.prototype.hasOwnProperty.call(PRODUCTS, value)
+export const isBuiltInProduct = (value: unknown): value is BuiltInProductId => typeof value === 'string' && Object.prototype.hasOwnProperty.call(PRODUCTS, value)
+export const isFeedProduct = (value: unknown): value is `item-${string}` => typeof value === 'string' && value.length <= 64 && /^item-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)
+export const isProduct = (value: unknown): value is ProductId => isBuiltInProduct(value) || isFeedProduct(value)
 export const isMetal = (value: unknown): value is MetalId => typeof value === 'string' && Object.prototype.hasOwnProperty.call(METALS, value)
-export const validUnit = (id: ProductId, unit: unknown): unit is Unit => (PRODUCTS[id].units as readonly unknown[]).includes(unit)
+export const isUnit = (value: unknown): value is Unit => typeof value === 'string' && Object.prototype.hasOwnProperty.call(UNITS, value)
+export const validUnit = (id: ProductId, unit: unknown): unit is Unit => isBuiltInProduct(id) && isUnit(unit) && (PRODUCTS[id].units as readonly Unit[]).includes(unit)
 
 const dayParts = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' })
 

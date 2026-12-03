@@ -205,6 +205,61 @@ async function main() {
     assert.equal(feedRequests, readsBeforeToday, 'Today must not refresh market data')
     console.log('PASS: market sources, partial basket, no ledger writes, exact history, saved watchlist, jewellery and failed-refresh fallback')
 
+    const catalogProfile = await open(390, base)
+    const cataloguePage = catalogProfile.page
+    await cataloguePage.clock.install({ time: new Date('2026-12-03T06:00:00Z') })
+    const image = await require('sharp')({ create: { width: 8, height: 6, channels: 3, background: '#8f9e5d' } }).png().toBuffer()
+    await cataloguePage.route('**/market-images/proof-photo.png', route => route.fulfill({ contentType: 'image/png', body: image }))
+    const makeCatalogue = (paisa, minute) => ({
+      version: 2, publishedAt: `2026-12-03T05:${minute + 1}:00Z`, markets: snapshot.markets, metals: null,
+      categories: [{ id: 'seasonal', bn: 'মৌসুমি ফসল', en: 'Seasonal harvest' }],
+      products: [{ id: 'item-field-okra', bn: 'মাঠের ঢেঁড়স', en: 'Field okra', categoryId: 'seasonal', units: ['kg'], imageUrl: '/market-images/proof-photo.png' }],
+      retailReports: [{ ...daily, observedOn: '2026-12-03', observedAt: `2026-12-03T05:${minute}:00Z`,
+        prices: [{ id: 'item-field-okra', unit: 'kg', lowPaisa: paisa, highPaisa: paisa }] }],
+    })
+    let cataloguePayload = makeCatalogue(2000, 20)
+    let catalogueRequests = 0
+    await cataloguePage.route(url => url.href === marketUrl, route => {
+      catalogueRequests++
+      return route.fulfill({ json: cataloguePayload, headers: { 'Access-Control-Allow-Origin': '*' } })
+    })
+    await cataloguePage.goto(`${origin}/market/`)
+    await cataloguePage.getByLabel('Choose a market').selectOption('test-market')
+    await cataloguePage.getByRole('button', { name: 'Seasonal harvest', exact: true }).click()
+    const okra = cataloguePage.locator('.market-product').filter({ has: cataloguePage.getByRole('heading', { name: 'Field okra', exact: true }) })
+    await okra.getByText('৳20', { exact: true }).waitFor()
+    await okra.getByText('Publisher image', { exact: true }).waitFor()
+    await cataloguePage.waitForFunction(() => [...document.querySelectorAll('.market-product-image img')].some(img => img.complete && img.naturalWidth === 8))
+    assert.equal(await okra.locator('img').getAttribute('referrerpolicy'), 'no-referrer')
+    const checks = catalogueRequests
+    cataloguePayload = makeCatalogue(2500, 30)
+    await cataloguePage.clock.fastForward(301_000)
+    await okra.getByText('৳25', { exact: true }).waitFor()
+    await okra.getByText('Price rose', { exact: true }).waitFor()
+    assert.equal(catalogueRequests, checks + 1, 'One automatic foreground check per interval')
+    cataloguePayload = makeCatalogue(1800, 40)
+    await cataloguePage.clock.fastForward(301_000)
+    await okra.getByText('৳18', { exact: true }).waitFor()
+    await okra.getByText('Price fell', { exact: true }).waitFor()
+    await okra.getByRole('button', { name: 'Watch: Field okra', exact: true }).click()
+    await okra.getByRole('button', { name: 'Add to shopping list: Field okra', exact: true }).click()
+    await cataloguePage.getByRole('button', { name: 'Shopping list', exact: true }).click()
+    assert.equal(await cataloguePage.locator('.market-total strong').textContent(), '৳18')
+    await cataloguePage.getByRole('button', { name: 'Essentials', exact: true }).click()
+    await cataloguePage.getByLabel('Choose a market').selectOption('unreported-market')
+    await okra.getByText('Price unavailable', { exact: true }).waitFor()
+    assert.equal(await okra.locator('.market-move').count(), 0, 'Never reuse the previous market’s change')
+    cataloguePayload = { ...makeCatalogue(1800, 50), products: [], retailReports: [] }
+    await cataloguePage.getByRole('button', { name: 'Refresh prices', exact: true }).click()
+    await okra.waitFor({ state: 'hidden' })
+    await cataloguePage.getByText('Display filters', { exact: true }).click()
+    await cataloguePage.getByRole('button', { name: 'Watchlist only', exact: true }).click()
+    const absent = cataloguePage.getByRole('region', { name: 'Saved products not in this catalogue' })
+    await absent.getByRole('button', { name: 'Remove from watchlist: item-field-okra', exact: true }).click()
+    await absent.waitFor({ state: 'hidden' })
+    await catalogProfile.context.close()
+    console.log('PASS: publisher catalogue, labelled image, timed up/down sync, new item in basket, and exact market isolation')
+
     await p.goto(origin + '/habits/')
     await p.getByLabel('Habit name').fill('Evening reading')
     await p.getByRole('button', { name:'Add habit', exact:true }).click()

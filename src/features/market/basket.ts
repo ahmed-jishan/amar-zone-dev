@@ -1,4 +1,4 @@
-import { MAX_PRICE_PAISA, PRODUCT_IDS, type ProductId, type Unit } from './catalog'
+import { isBuiltInProduct, isProduct, MAX_PRICE_PAISA, PRODUCT_IDS, type ProductId, type Unit } from './catalog'
 import type { RetailPrice } from './feed'
 
 export interface BasketEntry {
@@ -26,12 +26,15 @@ export function estimateBasket(basket: Basket, prices: RetailPrice[]) {
   let highPaisa = 0
   let priced = 0
   let personal = 0
-  const lines = PRODUCT_IDS.flatMap(id => {
+  const ids = [...PRODUCT_IDS, ...Object.keys(basket).filter((id): id is ProductId => isProduct(id) && !isBuiltInProduct(id))]
+  const byProduct = new Map(prices.map(price => [price.id, price]))
+  const lines = ids.flatMap(id => {
+    if (!Object.prototype.hasOwnProperty.call(basket, id)) return []
     const entry = basket[id]
     if (!entry) return []
     const quantity = scaledDecimal(entry.quantity, 3, 1_000_000)
     const pack = COUNT_UNITS[entry.unit]
-    const official = prices.find(price => price.id === id)
+    const official = byProduct.get(id)
     const officialPack = official && COUNT_UNITS[official.unit]
     const hasPersonal = !!entry.shopPrice.trim()
     const manual = hasPersonal ? scaledDecimal(entry.shopPrice, 2, MAX_PRICE_PAISA) : null

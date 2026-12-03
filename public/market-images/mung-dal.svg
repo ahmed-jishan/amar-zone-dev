@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240">
+  <title>Yellow split mung dal in a wooden scoop</title>
+  <defs>
+    <radialGradient id="paper" cx="43%" cy="36%" r="77%">
+      <stop stop-color="#fff9e9"/><stop offset="1" stop-color="#ede0c9"/>
+    </radialGradient>
+    <radialGradient id="shadow">
+      <stop stop-color="#65462e" stop-opacity=".31"/><stop offset="1" stop-color="#65462e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wood" x2=".63" y2="1">
+      <stop stop-color="#cf995f"/><stop offset=".65" stop-color="#a56c41"/><stop offset="1" stop-color="#764934"/>
+    </linearGradient>
+    <linearGradient id="dal" x2=".27" y2="1">
+      <stop stop-color="#f5d575"/><stop offset="1" stop-color="#ce962d"/>
+    </linearGradient>
+    <path id="bean" d="M-4 1c-.7-2 1-4.2 3.4-4.6C2.1-4 4.2-2 4 .1 3.8 2.7-.1 4-2.6 2.8-3.3 2.5-3.7 1.9-4 1Z"/>
+    <path id="pile" d="M75 141c9-12 23-22 43-28 30-8 64-10 77 5 10 13-5 32-33 42-32 12-76 10-87-19Z"/>
+    <pattern id="splits" width="31" height="24" patternUnits="userSpaceOnUse">
+      <g fill="#ebbb45" stroke="#c8922c" stroke-width=".65">
+        <use href="#bean" transform="translate(6 5) rotate(-32)"/>
+        <use href="#bean" transform="translate(16 9) rotate(14) scale(.91)"/>
+        <use href="#bean" transform="translate(11 18) rotate(16)"/>
+        <use href="#bean" transform="translate(26 4) rotate(-22) scale(.9)"/>
+        <use href="#bean" transform="translate(22 19) rotate(-15)"/>
+      </g>
+      <path d="M4 4q1-2 3-1m7 6q2-2 4-1m-10 10q2-2 4-2m12-13 2-1m-6 16q1-2 3-1" fill="none" stroke="#ffe493" stroke-width="1.05" stroke-linecap="round"/>
+    </pattern>
+  </defs>
+  <path fill="url(#paper)" d="M0 0h320v240H0z"/>
+  <ellipse cx="153" cy="178" rx="111" ry="28" fill="url(#shadow)"/>
+  <path d="M171 111c17-9 37-27 58-42 11-8 23-11 30-3 7 9-2 17-16 24-20 10-39 26-50 44Z" fill="url(#wood)" stroke="#865435" stroke-width="1.6"/>
+  <path d="M193 107c17-11 37-31 54-34m-43 35c13-10 26-18 38-24" fill="none" stroke="#efd1a0" stroke-opacity=".7" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M62 151c-7-19 23-40 58-51 36-11 79-8 88 10 9 17-10 46-42 61-36 17-94 19-104-20Z" fill="url(#wood)" stroke="#865435" stroke-width="1.5"/>
+  <path d="M62 150c9 22 54 27 99 11 33-12 50-32 46-48-6-20-45-23-84-12-32 8-61 27-61 49Z" fill="#d6a167"/>
+  <path d="M68 145c0-14 27-32 58-40 36-10 72-8 76 9 4 15-15 35-44 45-35 13-84 13-90-14Z" fill="#9e673c"/>
+  <use href="#pile" fill="url(#dal)"/>
+  <use href="#pile" fill="url(#splits)"/>
+  <path d="M71 157c15 17 68 17 107-6m-94 25c11 3 23 4 36 3" fill="none" stroke="#efd1a0" stroke-opacity=".7" stroke-width="1.3" stroke-linecap="round"/>
+  <g fill="#e7b63e" stroke="#b7872c" stroke-width=".8">
+    <use href="#bean" transform="translate(210 167) rotate(-27)"/>
+    <use href="#bean" transform="translate(228 176) rotate(17)"/>
+    <use href="#bean" transform="translate(199 184) rotate(24) scale(.88)"/>
+    <use href="#bean" transform="translate(216 190) rotate(-11)"/>
+    <use href="#bean" transform="translate(240 183) rotate(-19) scale(.82)"/>
+  </g>
+</svg>
