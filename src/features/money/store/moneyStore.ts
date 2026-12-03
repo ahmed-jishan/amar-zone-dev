@@ -5,15 +5,17 @@ import type {
   CategoryLimit, RecurringTemplate, Asset, NetWorthSnapshot, SpendingPulse, ExpenseCategory
 } from '@/lib/types'
 import { generateId } from '@/lib/utils/helpers'
-import { parseLocalDate, toLocalDateISO, todayISO } from '@/features/money/utils'
-import { addInterval } from '../recurring'
+import { toLocalDateISO, todayISO } from '@/features/money/utils'
+import { getNextScheduleDate, getScheduleHead, scheduleBinding, validSchedulePlan, type ScheduleItem } from '../recurring'
 import { cents, loanPosting, makePosting, managedPosting, postWalletChanges, validDate, type MoneyResult, type NewTransaction } from '../ledger'
 import { selectBudgetUsage, selectCategoryBreakdown, selectCurrencyTransactions, selectIncomeBreakdown, selectMoneyReport, selectMonthSummary, selectNetWorth } from '../selectors'
+import { goalSupportsWallet, isGoalPosting } from '../savings'
 
 // ─── Undo Action Types ───
 type MoneyUndoAction = { rows: { txn: Transaction; fromEnd: number }[]; loan?: Loan; loanIndex?: number; floors: Map<string, number> }
 type NewLoan = Pick<Loan, 'personName' | 'amount' | 'direction' | 'date' | 'dueDate' | 'note' | 'walletId'>
 type LoanDetails = Pick<Loan, 'personName' | 'dueDate' | 'note'>
+type NewPlan<T> = Omit<T, 'id' | 'walletId' | 'updatedAt'> & { walletId: string }
 
 interface MoneyState {
   transactions: Transaction[]
@@ -62,8 +64,8 @@ interface MoneyState {
 
   // ── Actions: Savings Goals ──
   addSavingsGoal: (g: Omit<SavingsGoal, 'id' | 'createdAt'>) => MoneyResult
-  updateSavingsGoal: (id: string, updates: Partial<SavingsGoal>) => void
-  deleteSavingsGoal: (id: string) => void
+  assignSavingsGoalWallet: (id: string, walletId: string) => MoneyResult
+  deleteSavingsGoal: (id: string) => MoneyResult
   contributeToGoal: (id: string, amount: number, walletId?: string) => MoneyResult
 
   // ── Actions: Wallets ──
@@ -75,11 +77,11 @@ interface MoneyState {
   reconcileWalletBalance: (walletId: string, balance: number, note?: string) => MoneyResult
 
   // ── Actions: Subscriptions ──
-  addSubscription: (s: Omit<Subscription, 'id'>) => MoneyResult
-  updateSubscription: (id: string, updates: Partial<Subscription>) => void
-  deleteSubscription: (id: string) => void
-  pauseSubscription: (id: string) => void
-  resumeSubscription: (id: string) => void
+  addSubscription: (s: NewPlan<Subscription>) => MoneyResult
+  updateSubscription: (id: string, updates: Partial<Omit<Subscription, 'id' | 'updatedAt'>>) => MoneyResult
+  deleteSubscription: (id: string) => MoneyResult
+  pauseSubscription: (id: string) => MoneyResult
+  resumeSubscription: (id: string) => MoneyResult
 
   // ── Actions: Insights ──
   generateInsights: () => void
@@ -92,12 +94,14 @@ interface MoneyState {
   getSpendingPulse: () => SpendingPulse
 
   // Recurring Templates
-  addRecurringTemplate: (t: Omit<RecurringTemplate, 'id'>) => MoneyResult
-  updateRecurringTemplate: (id: string, updates: Partial<RecurringTemplate>) => void
-  deleteRecurringTemplate: (id: string) => void
-  pauseRecurringTemplate: (id: string) => void
-  resumeRecurringTemplate: (id: string) => void
-  processRecurringTemplates: () => MoneyResult
+  addRecurringTemplate: (t: NewPlan<RecurringTemplate>) => MoneyResult
+  updateRecurringTemplate: (id: string, updates: Partial<Omit<RecurringTemplate, 'id' | 'updatedAt'>>) => MoneyResult
+  deleteRecurringTemplate: (id: string) => MoneyResult
+  pauseRecurringTemplate: (id: string) => MoneyResult
+  resumeRecurringTemplate: (id: string) => MoneyResult
+  postScheduleItem: (item: ScheduleItem, walletId?: string) => MoneyResult
+  skipScheduleItem: (item: ScheduleItem) => MoneyResult
+  processRecurringTemplates: (items: readonly ScheduleItem[]) => MoneyResult
 
   // Assets & Net Worth
   addAsset: (a: Omit<Asset, 'id'>) => void
@@ -142,6 +146,39 @@ function reportRows(s: MoneyState) {
   return selectCurrencyTransactions(s.transactions, s.wallets, s.wallets.find(w => w.id === id)?.currency)
 }
 
+function scheduleWalletError(wallets: Wallet[], walletId?: string, reviewedCurrency?: string): MoneyResult {
+  const binding = scheduleBinding(wallets, walletId)
+  if (!binding.walletId || !binding.currency) return 'Choose an existing wallet with a known currency.'
+  if (reviewedCurrency && binding.currency !== reviewedCurrency) return `Choose a wallet in ${reviewedCurrency}. Currency is not converted.`
+  return null
+}
+
+function scheduleUpdatedAt(previous?: string) {
+  const now = new Date()
+  // The backup merger must see a newer revision even for two edits within one millisecond.
+  const afterPrevious = new Date(Date.parse(previous ?? '') + 1)
+  return (afterPrevious > now ? afterPrevious : now).toISOString()
+}
+
+function matchesScheduleReview(current: ScheduleItem, reviewed: ScheduleItem) {
+  if (reviewed.isNext !== true || current.kind !== reviewed.kind || current.id !== reviewed.id || current.date !== reviewed.date ||
+    current.title !== reviewed.title || current.amount !== reviewed.amount || current.type !== reviewed.type ||
+    current.walletId !== reviewed.walletId || current.currency !== reviewed.currency) return false
+  const a = current.source, b = reviewed.source
+  if (!b || a.id !== b.id || a.amount !== b.amount || a.category !== b.category || a.note !== b.note ||
+    a.status !== b.status || a.walletId !== b.walletId || a.dayOfMonth !== b.dayOfMonth || a.updatedAt !== b.updatedAt) return false
+  if (current.kind === 'subscription' && reviewed.kind === 'subscription') {
+    return current.source.nextBillingDate === reviewed.source.nextBillingDate && current.source.billingCycle === reviewed.source.billingCycle &&
+      current.source.name === reviewed.source.name
+  }
+  if (current.kind === 'recurring' && reviewed.kind === 'recurring') {
+    const a = current.source, b = reviewed.source
+    return a.nextDate === b.nextDate && a.interval === b.interval && a.type === b.type && a.dayOfWeek === b.dayOfWeek &&
+      (a.tags === undefined ? b.tags === undefined : Array.isArray(b.tags) && a.tags.length === b.tags.length && a.tags.every((tag, i) => tag === b.tags?.[i]))
+  }
+  return false
+}
+
 function removePostings(s: MoneyState, ids: Set<string>, loan?: Loan): Partial<MoneyState> | string {
   const rows = s.transactions.flatMap((txn, i) => ids.has(txn.id) ? [{ txn, fromEnd: s.transactions.length - i - 1 }] : [])
   if (rows.length !== ids.size) return 'The selection changed. Nothing was deleted.'
@@ -165,6 +202,63 @@ export const useMoneyStore = create<MoneyState>()(
           throw error
         }
         return null
+      }
+
+      function commitSchedule(items: readonly ScheduleItem[], mode: 'post' | 'skip', walletId?: string): MoneyResult {
+        return commit(s => {
+          if (!items?.length) return 'Review at least one scheduled occurrence first.'
+          const today = todayISO()
+          const bills = new Map(s.subscriptions.map(source => [source.id, source]))
+          const recurring = new Map(s.recurringTemplates.map(source => [source.id, source]))
+          const billUpdates = new Map<string, Subscription>()
+          const recurringUpdates = new Map<string, RecurringTemplate>()
+          const posted = new Set(s.transactions.map(t => t.id))
+          for (const action of s.undoStack) for (const { txn } of action.rows) posted.add(txn.id)
+          const transactions: Transaction[] = []
+          let wallets = s.wallets
+
+          for (const item of items) {
+            const bill = item?.kind === 'subscription' ? bills.get(item.source?.id) : undefined
+            const template = item?.kind === 'recurring' ? recurring.get(item.source?.id) : undefined
+            const current = bill ? getScheduleHead({ kind: 'subscription', source: bill }, s.wallets, today)
+              : template ? getScheduleHead({ kind: 'recurring', source: template }, s.wallets, today) : undefined
+            if (!current || !matchesScheduleReview(current, item) || (current.kind === 'subscription' ? billUpdates : recurringUpdates).has(current.source.id)) {
+              return 'The scheduled occurrence changed or is not current. Review it again. Nothing was changed.'
+            }
+            const next = getNextScheduleDate(current)
+            if (!next) return 'The next scheduled date is outside the supported calendar. Nothing was changed.'
+            let resolvedWalletId = current.source.walletId
+
+            if (mode === 'post') {
+              if (item.isDue !== true || !current.isDue) return 'Only the current due occurrence can be recorded.'
+              if (posted.has(current.id)) return 'This occurrence already has a ledger entry or is pending Undo.'
+              if (resolvedWalletId !== undefined && walletId !== undefined && resolvedWalletId !== walletId) {
+                return 'This occurrence is bound to a different wallet. Review the plan again.'
+              }
+              resolvedWalletId ??= walletId
+              const error = scheduleWalletError(s.wallets, resolvedWalletId, current.currency)
+              if (error) return error
+              const txn: Transaction = { id: current.id, type: current.type, amount: current.amount, category: current.source.category,
+                note: current.title, date: current.date, createdAt: new Date().toISOString(), isRecurring: false, status: 'completed', walletId: resolvedWalletId,
+                ...(current.kind === 'recurring' && current.source.tags ? { tags: [...current.source.tags] } : {}) }
+              const changed = postWalletChanges(wallets, [txn])
+              if (typeof changed === 'string') return `${current.title}: ${changed}`
+              wallets = changed
+              transactions.push(txn)
+            }
+
+            const fields = { updatedAt: scheduleUpdatedAt(current.source.updatedAt), ...(next.dayOfMonth === undefined ? {} : { dayOfMonth: next.dayOfMonth }),
+              ...(resolvedWalletId === undefined ? {} : { walletId: resolvedWalletId }) }
+            if (current.kind === 'subscription') billUpdates.set(current.source.id, { ...current.source, ...fields, nextBillingDate: next.date })
+            else recurringUpdates.set(current.source.id, { ...current.source, ...fields, nextDate: next.date })
+          }
+
+          return {
+            ...(transactions.length ? { wallets, transactions: [...transactions.reverse(), ...s.transactions] } : {}),
+            ...(billUpdates.size ? { subscriptions: s.subscriptions.map(b => billUpdates.get(b.id) ?? b) } : {}),
+            ...(recurringUpdates.size ? { recurringTemplates: s.recurringTemplates.map(t => recurringUpdates.get(t.id) ?? t) } : {}),
+          }
+        })
       }
       return {
       transactions: [],
@@ -316,29 +410,33 @@ export const useMoneyStore = create<MoneyState>()(
       },
 
       // ── Savings Goals ──
-      addSavingsGoal: (g) =>
-        commit((s) => ({
-          savingsGoals: [
-            ...s.savingsGoals,
-            { ...g, id: generateId(), createdAt: new Date().toISOString() },
-          ],
-        })),
+      addSavingsGoal: g => commit(s => {
+        const wallet = s.wallets.find(item => item.id === g.walletId)
+        if (!wallet || !/^[A-Z]{3}$/.test(wallet.currency)) return 'Choose a wallet to assign the goal currency.'
+        if (!g.title?.trim() || !(cents(g.targetAmount) > 0) || !(cents(g.currentAmount) >= 0) || cents(g.currentAmount) > cents(g.targetAmount) || (g.deadline && !validDate(g.deadline))) {
+          return 'Enter a valid goal name, target, opening savings and optional deadline.'
+        }
+        return { savingsGoals: [...s.savingsGoals, { ...g, title: g.title.trim(), id: generateId(), createdAt: new Date().toISOString() }] }
+      }),
 
-      updateSavingsGoal: (id, updates) =>
-        set((s) => ({
-          savingsGoals: s.savingsGoals.map((g) => (g.id === id ? { ...g, ...updates } : g)),
-        })),
+      assignSavingsGoalWallet: (id, walletId) => commit(s => {
+        const goal = s.savingsGoals.find(item => item.id === id), wallet = s.wallets.find(item => item.id === walletId)
+        if (!goal || !wallet || !goalSupportsWallet(goal, wallet, s.wallets, s.transactions)) return 'That wallet does not match the goal and its linked postings.'
+        return { savingsGoals: s.savingsGoals.map(item => item.id === id ? { ...item, walletId } : item) }
+      }),
 
-      deleteSavingsGoal: (id) =>
-        set((s) => ({
-          savingsGoals: s.savingsGoals.filter((g) => g.id !== id),
-        })),
+      deleteSavingsGoal: id => commit(s => {
+        const goal = s.savingsGoals.find(item => item.id === id)
+        if (!goal || cents(goal.currentAmount) !== 0 || s.transactions.some(row => isGoalPosting(row, id))) return 'Only an empty goal without linked postings can be removed.'
+        return { savingsGoals: s.savingsGoals.filter(item => item.id !== id) }
+      }),
 
       contributeToGoal: (id, amount, walletId) =>
         commit((s) => {
           const goal = s.savingsGoals.find(g => g.id === id)
           if (!goal || !(cents(amount) > 0) || !(cents(amount) <= cents(goal.targetAmount) - cents(goal.currentAmount))) return 'Enter an amount within the remaining savings target.'
-          const resolvedWalletId = walletId ?? defaultWalletId(s)
+          const wallet = s.wallets.find(item => item.id === walletId), anchor = s.wallets.find(item => item.id === goal.walletId)
+          if (!wallet || !anchor || !goalSupportsWallet(goal, wallet, s.wallets, s.transactions)) return 'Confirm the goal currency and a matching wallet before adding savings.'
           const now = new Date().toISOString()
           const today = todayISO()
 
@@ -353,7 +451,7 @@ export const useMoneyStore = create<MoneyState>()(
             createdAt: now,
             isRecurring: false,
             status: 'completed',
-            walletId: resolvedWalletId,
+            walletId: wallet.id,
             tags: ['savings-goal', id],
           }
 
@@ -366,7 +464,6 @@ export const useMoneyStore = create<MoneyState>()(
                 ? {
                     ...g,
                     currentAmount: (cents(g.currentAmount) + cents(amount)) / 100,
-                    walletId: resolvedWalletId,
                   }
                 : g
             ),
@@ -401,7 +498,7 @@ export const useMoneyStore = create<MoneyState>()(
       deleteWallet: id => commit(s => {
         const wallet = s.wallets.find(w => w.id === id)
         if (!wallet || s.wallets.length <= 1) return 'Keep at least one wallet.'
-        if (wallet.balance !== 0 || [s.transactions, s.loans, s.savingsGoals, s.recurringTemplates].some(rows => rows.some(row => row.walletId === id)) ||
+        if (wallet.balance !== 0 || [s.transactions, s.loans, s.savingsGoals, s.recurringTemplates, s.subscriptions].some(rows => rows.some(row => row.walletId === id)) ||
           s.undoStack.some(action => action.loan?.walletId === id || action.rows.some(r => r.txn.walletId === id))) return 'Only empty wallets without linked records or pending Undo can be deleted.'
         const wallets = s.wallets.filter(w => w.id !== id)
         if (wallet.isDefault) wallets[0] = { ...wallets[0], isDefault: true }
@@ -506,34 +603,30 @@ export const useMoneyStore = create<MoneyState>()(
         }),
 
       // ── Subscriptions ──
-      addSubscription: (sub) =>
-        commit((s) => ({
-          subscriptions: [...s.subscriptions, { ...sub, id: generateId() }],
-        })),
+      addSubscription: sub => commit(s => {
+        const source = { ...sub, id: generateId(), updatedAt: scheduleUpdatedAt() }
+        if (!validSchedulePlan({ kind: 'subscription', source })) return 'Enter a bill name, valid date, billing cycle and positive amount (up to two decimals).'
+        const error = scheduleWalletError(s.wallets, source.walletId)
+        return error ?? { subscriptions: [...s.subscriptions, { ...source, name: sub.name.trim(), amount: cents(sub.amount) / 100 }] }
+      }),
 
-      updateSubscription: (id, updates) =>
-        set((s) => ({
-          subscriptions: s.subscriptions.map((sub) => (sub.id === id ? { ...sub, ...updates } : sub)),
-        })),
+      updateSubscription: (id, updates) => commit(s => {
+        const sub = s.subscriptions.find(b => b.id === id)
+        if (!sub) return 'Bill not found.'
+        const source = { ...sub, ...updates, id, updatedAt: scheduleUpdatedAt(sub.updatedAt) }
+        if ((source.nextBillingDate !== sub.nextBillingDate || source.billingCycle !== sub.billingCycle) && !('dayOfMonth' in updates)) source.dayOfMonth = undefined
+        if (!validSchedulePlan({ kind: 'subscription', source })) return 'Enter a bill name, valid date, billing cycle and positive amount (up to two decimals).'
+        if ('walletId' in updates) {
+          const error = scheduleWalletError(s.wallets, source.walletId, scheduleBinding(s.wallets, sub.walletId).currency)
+          if (error) return error
+        }
+        return { subscriptions: s.subscriptions.map(b => b === sub ? { ...source, name: source.name.trim(), amount: cents(source.amount) / 100 } : b) }
+      }),
 
-      deleteSubscription: (id) =>
-        set((s) => ({
-          subscriptions: s.subscriptions.filter((sub) => sub.id !== id),
-        })),
-
-      pauseSubscription: (id) =>
-        set((s) => ({
-          subscriptions: s.subscriptions.map((sub) =>
-            sub.id === id ? { ...sub, status: 'paused' as const } : sub
-          ),
-        })),
-
-      resumeSubscription: (id) =>
-        set((s) => ({
-          subscriptions: s.subscriptions.map((sub) =>
-            sub.id === id ? { ...sub, status: 'active' as const } : sub
-          ),
-        })),
+      deleteSubscription: id => commit(s => s.subscriptions.some(b => b.id === id)
+        ? { subscriptions: s.subscriptions.filter(b => b.id !== id) } : 'Bill not found.'),
+      pauseSubscription: id => get().updateSubscription(id, { status: 'paused' }),
+      resumeSubscription: id => get().updateSubscription(id, { status: 'active' }),
 
       // ── Insights ──
       generateInsights: () => {
@@ -660,81 +753,34 @@ export const useMoneyStore = create<MoneyState>()(
 
       // ── Phase 1+2: Recurring Templates ──
       addRecurringTemplate: t => commit(s => {
-        const walletId = t.walletId ?? defaultWalletId(s)
-        if (!(cents(t.amount) > 0) || managedPosting(t) || !validDate(t.nextDate) || !s.wallets.some(w => w.id === walletId)) return 'Choose a wallet, valid date and positive recurring amount.'
-        return { recurringTemplates: [...s.recurringTemplates, { ...t, walletId, id: generateId() }] }
+        const source = { ...t, id: generateId(), updatedAt: scheduleUpdatedAt() }
+        if (!validSchedulePlan({ kind: 'recurring', source })) return 'Choose a valid recurring date, interval and positive amount (up to two decimals).'
+        const error = scheduleWalletError(s.wallets, source.walletId)
+        return error ?? { recurringTemplates: [...s.recurringTemplates, { ...source, amount: cents(t.amount) / 100 }] }
       }),
 
-      updateRecurringTemplate: (id, updates) =>
-        set((s) => ({
-          recurringTemplates: s.recurringTemplates.map((rt) =>
-            rt.id === id ? { ...rt, ...updates } : rt
-          ),
-        })),
-
-      deleteRecurringTemplate: (id) =>
-        set((s) => ({
-          recurringTemplates: s.recurringTemplates.filter((rt) => rt.id !== id),
-        })),
-
-      pauseRecurringTemplate: (id) =>
-        set((s) => ({
-          recurringTemplates: s.recurringTemplates.map((rt) =>
-            rt.id === id ? { ...rt, status: 'paused' as const } : rt
-          ),
-        })),
-
-      resumeRecurringTemplate: (id) =>
-        set((s) => ({
-          recurringTemplates: s.recurringTemplates.map((rt) =>
-            rt.id === id ? { ...rt, status: 'active' as const } : rt
-          ),
-        })),
-
-      processRecurringTemplates: () => {
-        const s = get()
-        const today = todayISO()
-        const newTransactions: Transaction[] = []
-        let wallets = s.wallets
-        let failure: MoneyResult = null
-        const updatedTemplates = s.recurringTemplates.map((rt) => {
-          if (rt.status !== 'active' || rt.nextDate > today) return rt
-          const txn: Transaction = {
-            id: generateId(),
-            type: rt.type,
-            amount: rt.amount,
-            category: rt.category,
-            note: rt.note || `Recurring: ${rt.type}`,
-            date: today,
-            createdAt: new Date().toISOString(),
-            isRecurring: true,
-            recurringInterval: rt.interval,
-            tags: rt.tags,
-            status: 'completed',
-            walletId: rt.walletId ?? (s.wallets.length === 1 ? s.wallets[0].id : undefined),
-          }
-          const posted = !validDate(rt.nextDate) || managedPosting(rt) || !['daily', 'weekly', 'monthly', 'yearly'].includes(rt.interval)
-            ? 'Invalid schedule or linked posting.' : postWalletChanges(wallets, [txn])
-          if (typeof posted === 'string') {
-            failure = `Recurring item not posted: ${rt.note || rt.category}. ${posted}`
-            return rt
-          }
-          wallets = posted
-          newTransactions.push(txn)
-          const nextDate = addInterval(parseLocalDate(today), rt.interval)
-          return { ...rt, walletId: txn.walletId, nextDate: toLocalDateISO(nextDate) }
-        })
-
-        if (newTransactions.length > 0) {
-          const reason = commit((state) => ({
-            transactions: [...newTransactions, ...state.transactions],
-            recurringTemplates: updatedTemplates,
-            wallets,
-          }))
-          if (reason) return reason
+      updateRecurringTemplate: (id, updates) => commit(s => {
+        const template = s.recurringTemplates.find(t => t.id === id)
+        if (!template) return 'Recurring plan not found.'
+        const source = { ...template, ...updates, id, updatedAt: scheduleUpdatedAt(template.updatedAt) }
+        if ((source.nextDate !== template.nextDate || source.interval !== template.interval) && !('dayOfMonth' in updates)) source.dayOfMonth = undefined
+        if (!validSchedulePlan({ kind: 'recurring', source })) return 'Choose a valid recurring date, interval and positive amount (up to two decimals).'
+        if ('walletId' in updates) {
+          const error = scheduleWalletError(s.wallets, source.walletId, scheduleBinding(s.wallets, template.walletId).currency)
+          if (error) return error
         }
-        return failure
-      },
+        return { recurringTemplates: s.recurringTemplates.map(t => t === template ? { ...source, amount: cents(source.amount) / 100 } : t) }
+      }),
+
+      deleteRecurringTemplate: id => commit(s => s.recurringTemplates.some(t => t.id === id)
+        ? { recurringTemplates: s.recurringTemplates.filter(t => t.id !== id) } : 'Recurring plan not found.'),
+      pauseRecurringTemplate: id => get().updateRecurringTemplate(id, { status: 'paused' }),
+      resumeRecurringTemplate: id => get().updateRecurringTemplate(id, { status: 'active' }),
+
+      postScheduleItem: (item, walletId) => commitSchedule([item], 'post', walletId),
+      skipScheduleItem: item => commitSchedule([item], 'skip'),
+      processRecurringTemplates: items => items?.some(item => item?.kind !== 'recurring')
+        ? 'Only reviewed recurring occurrences can be recorded in this batch.' : commitSchedule(items, 'post'),
 
       // ──────────────────────────────────────────
       // ── Assets & Net Worth ──

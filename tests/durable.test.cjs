@@ -23,8 +23,9 @@ test('quota denial never publishes a task, ledger entry, changed wallet or Undo;
   assert.throws(() => tasks.getState().deleteTask(beforeTasks.tasks[0].id), DurableStorageError)
   assert.match(money.getState().deleteTransaction(beforeMoney.transactions[0].id), /Not saved/)
   assert.match(money.getState().setBudget({ month: '2026-01', salary: 4, budgets: {} }), /Not saved/)
-  assert.match(money.getState().addSubscription({ name: 'Fixture subscription' }), /Not saved/)
-  assert.match(money.getState().addSavingsGoal({ title: 'Fixture goal' }), /Not saved/)
+  assert.match(money.getState().addSubscription({ name: 'Fixture subscription', amount: 10, walletId: 'default',
+    category: 'utilities', billingCycle: 'monthly', nextBillingDate: '2026-01-02', status: 'active' }), /Not saved/)
+  assert.match(money.getState().addSavingsGoal({ title: 'Fixture goal', targetAmount: 100, currentAmount: 0, walletId: 'default' }), /Not saved/)
   assert.equal(tasks.getState(), beforeTasks); assert.equal(money.getState(), beforeMoney)
   assert.deepEqual([localStorage.getItem(taskKey), localStorage.getItem(moneyKey)], bytes)
   assert.equal(publications, 0)

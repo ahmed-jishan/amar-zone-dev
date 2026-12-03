@@ -1,0 +1,308 @@
+dialog.mon-dialog {
+  --mon-dialog-surface: var(--mon-surface-1, #fdfbf7);
+  --mon-dialog-control: var(--mon-surface-1, #fffcf6);
+  --mon-dialog-amount: var(--mon-surface-2, #f1eadc);
+  --mon-dialog-ink: var(--mon-text-1, #2b271f);
+  --mon-dialog-muted: var(--mon-text-2, #514635);
+  --mon-dialog-edge: var(--studio-edge, #c8b696);
+  --mon-dialog-rim: var(--studio-rim, rgb(255 255 255 / .9));
+  --mon-dialog-shadow: var(--studio-shadow, rgb(89 65 34 / .24));
+  --mon-dialog-film: var(--studio-glass, rgb(255 248 232 / .78));
+  --mon-dialog-cap: var(--studio-cover, #f9f2e3);
+  --mon-dialog-primary-fill: var(--studio-primary, #684518);
+  --mon-dialog-primary-ink: var(--studio-primary-text, #fff9eb);
+  --mon-dialog-field-edge: #897357;
+  --mon-dialog-focus: #79501e;
+  --mon-dialog-selected: #eee2ca;
+  --mon-dialog-danger-fill: #872638;
+  --mon-dialog-danger-ink: #fff9f7;
+  --mon-dialog-error: #842735;
+  --mon-dialog-error-bg: #f9e8e5;
+  --mon-dialog-pad: clamp(.75rem, 4vw, 1.3rem);
+  --mon-dialog-vpad: .7rem;
+  --mon-dialog-top: max(.5rem, env(safe-area-inset-top, 0px));
+  --mon-dialog-bottom: max(.5rem, env(safe-area-inset-bottom, 0px));
+  --mon-dialog-left: max(.5rem, env(safe-area-inset-left, 0px));
+  --mon-dialog-right: max(.5rem, env(safe-area-inset-right, 0px));
+  --mon-dialog-window: 100vh;
+  box-sizing: border-box;
+  position: fixed;
+  inset: calc(var(--mon-visible-top, 0px) + var(--mon-dialog-top)) var(--mon-dialog-right)
+    calc(var(--mon-visible-bottom, 0px) + var(--mon-dialog-bottom)) var(--mon-dialog-left);
+  width: min(34rem, calc(100% - var(--mon-dialog-left) - var(--mon-dialog-right)));
+  max-width: none;
+  max-height: calc(var(--mon-visible-height, var(--mon-dialog-window)) - var(--mon-dialog-top) - var(--mon-dialog-bottom));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--mon-dialog-edge);
+  border-radius: clamp(1rem, 4vw, 1.55rem);
+  background: var(--mon-dialog-cap);
+  color: var(--mon-dialog-ink);
+  box-shadow: 0 20px 68px var(--mon-dialog-shadow);
+  font-family: inherit;
+  overflow-wrap: anywhere;
+}
+
+.dark dialog.mon-dialog {
+  --mon-dialog-surface: var(--mon-surface-1, #22211d);
+  --mon-dialog-control: var(--mon-surface-1, #282420);
+  --mon-dialog-amount: var(--mon-surface-2, #302921);
+  --mon-dialog-ink: var(--mon-text-1, #f7efe2);
+  --mon-dialog-muted: var(--mon-text-2, #e1d5c4);
+  --mon-dialog-edge: var(--studio-edge, #796246);
+  --mon-dialog-rim: var(--studio-rim, rgb(252 223 177 / .28));
+  --mon-dialog-shadow: var(--studio-shadow, rgb(6 5 3 / .53));
+  --mon-dialog-film: var(--studio-glass, rgb(55 46 35 / .76));
+  --mon-dialog-cap: var(--studio-cover, #373029);
+  --mon-dialog-primary-fill: var(--studio-primary, #f1d399);
+  --mon-dialog-primary-ink: var(--studio-primary-text, #332314);
+  --mon-dialog-field-edge: #a78c69;
+  --mon-dialog-focus: #efca8a;
+  --mon-dialog-selected: #463629;
+  --mon-dialog-error: #ffbcbc;
+  --mon-dialog-error-bg: #43292a;
+}
+
+@supports (height: 100dvh) {
+  dialog.mon-dialog { --mon-dialog-window: 100dvh; }
+}
+
+dialog.mon-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+dialog.mon-dialog[data-kind='alert'] { width: min(28rem, calc(100% - var(--mon-dialog-left) - var(--mon-dialog-right))); }
+dialog.mon-dialog::backdrop { background: rgb(20 14 9 / .65); }
+.app-shell:has(dialog.mon-dialog[open]) .shell-content { overflow: hidden; }
+
+.mon-dialog-header, .mon-dialog-footer {
+  min-width: 0;
+  padding: var(--mon-dialog-vpad) var(--mon-dialog-pad);
+  box-shadow: inset 0 1px var(--mon-dialog-rim);
+}
+
+.mon-dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .56rem;
+  border-bottom: 1px solid var(--mon-dialog-edge);
+}
+
+.mon-dialog-heading { min-width: 0; }
+.mon-dialog-heading h2 { margin: 0; font-size: clamp(1.2rem, 3.5vw, 1.55rem); line-height: 1.2; font-weight: 730; }
+.mon-dialog-heading p { margin: .23rem 0 0; color: var(--mon-dialog-ink); font-size: .85rem; line-height: 1.38; }
+
+.mon-dialog-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--mon-dialog-field-edge);
+  border-radius: 50%;
+  background: var(--mon-dialog-control);
+  color: var(--mon-dialog-ink);
+}
+
+.mon-dialog-body {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding-block: .6rem;
+  padding: max(.6rem, var(--mon-dialog-vpad)) var(--mon-dialog-pad);
+  background: var(--mon-dialog-surface);
+}
+
+.mon-dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .44rem;
+  border-top: 1px solid var(--mon-dialog-edge);
+}
+
+.mon-dialog-footer > * { min-width: 0; max-width: 100%; }
+
+.mon-dialog :is(.mon-dialog-primary, .mon-dialog-neutral, .mon-dialog-danger) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .42rem;
+  min-height: 44px;
+  max-width: 100%;
+  padding: .4em .9em;
+  border: 1px solid var(--mon-dialog-field-edge);
+  border-radius: .78rem;
+  background: var(--mon-dialog-control);
+  color: var(--mon-dialog-ink);
+  font: inherit;
+  font-size: .9rem;
+  line-height: 1.3;
+  font-weight: 690;
+  text-align: center;
+}
+
+.mon-dialog :is(.mon-dialog-primary, .mon-dialog-neutral, .mon-dialog-danger) svg { flex: none; }
+.mon-dialog .mon-dialog-primary {
+  border-color: transparent;
+  background: var(--mon-dialog-primary-fill);
+  color: var(--mon-dialog-primary-ink);
+  box-shadow: inset 0 1px var(--mon-dialog-rim);
+}
+.mon-dialog .mon-dialog-danger { border-color: transparent; background: var(--mon-dialog-danger-fill); color: var(--mon-dialog-danger-ink); }
+.mon-dialog :is(.mon-dialog-primary, .mon-dialog-neutral, .mon-dialog-danger):disabled {
+  border-color: var(--mon-dialog-edge);
+  background: var(--mon-dialog-amount);
+  color: var(--mon-dialog-muted);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.mon-dialog-field { display: grid; min-width: 0; gap: .26rem; color: var(--mon-dialog-muted); font-size: .88rem; font-weight: 650; }
+.mon-dialog :is(input, select, textarea) { max-width: 100%; accent-color: var(--mon-dialog-focus); }
+.mon-dialog :is(.mon-dialog-field:is(input, select, textarea), .mon-dialog-field :is(input, select, textarea)) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .33em .7em;
+  border: 1px solid var(--mon-dialog-field-edge);
+  border-radius: .68rem;
+  background: var(--mon-dialog-control);
+  color: var(--mon-dialog-ink);
+  font: inherit;
+  font-weight: 510;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+.mon-dialog input::placeholder, .mon-dialog textarea::placeholder { color: var(--mon-dialog-muted); opacity: 1; }
+.mon-dialog :is(input, select, textarea)[aria-invalid='true'] { border-color: var(--mon-dialog-error); }
+.mon-dialog :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--mon-dialog-focus);
+  outline-offset: 2px;
+}
+.mon-dialog :is(input, select, textarea):focus-visible { outline-offset: 0; }
+
+.mon-entry-form { display: grid; min-width: 0; gap: .73rem; margin: 0; padding: 0; border: 0; }
+.mon-entry-type {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .25rem;
+  padding: .22rem;
+  border: 1px solid var(--mon-dialog-edge);
+  border-radius: .85rem;
+  background: var(--mon-dialog-amount);
+}
+.mon-entry-type button {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: .34rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: .18em .33em;
+  border: 1px solid transparent;
+  border-radius: .67rem;
+  color: var(--mon-dialog-ink);
+  font: inherit;
+  font-size: .91rem;
+  font-weight: 660;
+}
+.mon-entry-type button[aria-pressed='true'] {
+  border-color: var(--mon-dialog-focus);
+  background: var(--mon-dialog-selected);
+  color: var(--mon-dialog-ink);
+  box-shadow: inset 0 -1px var(--mon-dialog-focus);
+}
+
+.mon-entry-amount {
+  display: grid;
+  gap: .34rem;
+  padding: .65rem .75rem;
+  border: 1px solid var(--mon-dialog-edge);
+  border-radius: .94rem;
+  background: var(--mon-dialog-amount);
+}
+.mon-entry-amount-label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; font-size: .91rem; font-weight: 700; }
+.mon-entry-code {
+  padding: .12em .46em;
+  border: 1px solid var(--mon-dialog-field-edge);
+  border-radius: .4rem;
+  background: var(--mon-dialog-control);
+  color: var(--mon-dialog-ink);
+  font-size: .83em;
+  font-weight: 740;
+  letter-spacing: .06em;
+}
+.mon-dialog .mon-entry-amount input.mon-dialog-field {
+  min-height: 46px;
+  padding: .1em .3em;
+  font-size: clamp(1.6rem, 5.4vw, 2.15rem);
+  font-weight: 715;
+  font-variant-numeric: tabular-nums;
+}
+.mon-entry-currency { display: grid; justify-items: start; gap: .35rem; margin-top: .24rem; }
+.mon-entry-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: .73rem; }
+.mon-entry-fields > div { min-width: 0; }
+.mon-entry-hint, .mon-entry-error { margin: 0; font-size: .86rem; line-height: 1.4; }
+.mon-entry-hint { color: var(--mon-dialog-muted); }
+.mon-entry-error { color: var(--mon-dialog-error); font-weight: 650; }
+.mon-entry-fields .mon-entry-error { margin-top: .27rem; }
+.mon-entry-banner { margin-bottom: .66rem; padding: .55rem .65rem; border: 1px solid var(--mon-dialog-error); border-radius: .68rem; background: var(--mon-dialog-error-bg); }
+.mon-entry-banner span { display: block; margin-top: .25rem; }
+.mon-entry-review { flex: 1 0 100%; margin: 0; font-size: .9rem; font-weight: 690; }
+.mon-entry-save { min-width: min(7.2rem, 100%); }
+
+@media (max-width: 600px) {
+  dialog.mon-dialog[data-kind='sheet'] { margin-bottom: 0; }
+  .mon-dialog-footer > button { flex: 1 1 auto; }
+}
+
+dialog.mon-dialog[data-compact] { --mon-dialog-vpad: .38rem; }
+@media (max-height: 440px) {
+  dialog.mon-dialog { --mon-dialog-vpad: .38rem; }
+}
+
+/* One composited layer: only the transparent chrome reveals it through the solid body. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  dialog.mon-dialog {
+    background: transparent;
+    -webkit-backdrop-filter: blur(15px) saturate(120%);
+    backdrop-filter: blur(15px) saturate(120%);
+  }
+  .mon-dialog-header, .mon-dialog-footer {
+    background: linear-gradient(142deg, var(--mon-dialog-rim) -28%, transparent 45%, var(--studio-thread, rgb(189 146 86 / .17))), var(--mon-dialog-film);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  dialog.mon-dialog { background: var(--mon-dialog-cap); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .mon-dialog-header, .mon-dialog-footer { background: var(--mon-dialog-cap); }
+}
+
+@media (forced-colors: active) {
+  dialog.mon-dialog, .dark dialog.mon-dialog {
+    --mon-dialog-surface: Canvas;
+    --mon-dialog-control: Canvas;
+    --mon-dialog-amount: Canvas;
+    --mon-dialog-cap: Canvas;
+    --mon-dialog-ink: CanvasText;
+    --mon-dialog-muted: CanvasText;
+    --mon-dialog-edge: CanvasText;
+    --mon-dialog-field-edge: CanvasText;
+    --mon-dialog-focus: Highlight;
+    --mon-dialog-error: CanvasText;
+    --mon-dialog-error-bg: Canvas;
+    box-shadow: none;
+  }
+  .mon-dialog :is(.mon-dialog-primary, .mon-dialog-danger) { border-color: ButtonText; box-shadow: none; }
+  .mon-entry-type button[aria-pressed='true'] { outline: 1px solid Highlight; outline-offset: -3px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.mon-dialog[open] { animation: mon-dialog-enter 145ms cubic-bezier(.2, .72, .3, 1) both; }
+  @keyframes mon-dialog-enter { from { transform: translateY(5px); } to { transform: none; } }
+}

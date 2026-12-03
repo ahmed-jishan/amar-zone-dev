@@ -48,7 +48,7 @@ export default function AnalyticsTab({ transactions, currency, currency_symbol, 
       ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6)
       : new Date(now.getFullYear(), now.getMonth(), 1)
 
-    const end = range === 'week' ? now : new Date(now.getFullYear(), now.getMonth() + 1, 0)
+    const end = now
     const report = selectMoneyReport(transactions, toLocalDateISO(start), toLocalDateISO(end))
     const { income, expense, balance: net } = report.summary
     const categoryData = Object.entries(report.categories.expense)
@@ -61,7 +61,7 @@ export default function AnalyticsTab({ transactions, currency, currency_symbol, 
       }))
       .sort((a, b) => b.value - a.value)
 
-    const days = range === 'week' ? 7 : new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+    const days = range === 'week' ? 7 : now.getDate()
     const dailyData = Array.from({ length: days }, (_, index) => {
       const date = range === 'week'
         ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - index - 1))
@@ -76,8 +76,9 @@ export default function AnalyticsTab({ transactions, currency, currency_symbol, 
     const previousStart = new Date(start)
     if (range === 'week') previousStart.setDate(previousStart.getDate() - 7)
     else previousStart.setMonth(previousStart.getMonth() - 1)
-    const previousEnd = new Date(start)
-    previousEnd.setDate(previousEnd.getDate() - 1)
+    const previousEnd = new Date(previousStart)
+    const previousMonthLength = new Date(previousStart.getFullYear(), previousStart.getMonth() + 1, 0).getDate()
+    previousEnd.setDate(previousEnd.getDate() + (range === 'week' ? days : Math.min(days, previousMonthLength)) - 1)
     const previousExpense = selectMoneyReport(transactions, toLocalDateISO(previousStart), toLocalDateISO(previousEnd)).summary.expense
     const growth = previousExpense > 0 ? ((expense - previousExpense) / previousExpense) * 100 : null
 

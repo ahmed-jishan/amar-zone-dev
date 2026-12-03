@@ -9,7 +9,7 @@ import { useLocalDay } from '@/app/(tabs)/tasks/hooks/useLocalDay'
 import { allowed, isQuiet, reconcileDeviceQueue, SCHEDULE_KEY, taskNotices, type DeviceNotice, type DevicePolicy } from '@/app/(tabs)/tasks/utils/deviceReminders'
 import { useMoneyStore } from '@/features/money/store/moneyStore'
 import { selectCategoryBreakdown } from '@/features/money/selectors'
-import { getRecurringOccurrences } from '@/features/money/recurring'
+import { getUpcomingSchedule } from '@/features/money/recurring'
 import { CATEGORY_META } from '@/features/money/constants'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import { calendarDayDifference, todayISO } from '@/lib/utils/helpers'
@@ -35,8 +35,9 @@ export default function NotificationCenter() {
   const [deviceError, setDeviceError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const native = isNativeNotificationPlatform()
-  const { transactions, subscriptions, budgets, loans, savingsGoals } = useMoneyStore(useShallow((s) => ({
-    transactions: s.transactions, subscriptions: s.subscriptions, budgets: s.budgets, loans: s.loans, savingsGoals: s.savingsGoals,
+  const { transactions, subscriptions, recurringTemplates, wallets, budgets, loans, savingsGoals } = useMoneyStore(useShallow((s) => ({
+    transactions: s.transactions, subscriptions: s.subscriptions, recurringTemplates: s.recurringTemplates, wallets: s.wallets,
+    budgets: s.budgets, loans: s.loans, savingsGoals: s.savingsGoals,
   })))
   const { currency_symbol, notificationsEnabled, taskDevices, moneyDevices, quiet, start, end, privateAlerts } = useSettingsStore(useShallow((s) => ({
     currency_symbol: s.currency_symbol, notificationsEnabled: s.notificationsEnabled, taskDevices: s.notificationCategories?.tasks,
@@ -50,12 +51,12 @@ export default function NotificationCenter() {
     const add = (id: string, title: string, body: string) => alerts.push({ category: 'money', tag: `${id}:center-v2:${day}`, title, body, at, alertId: id })
     const amount = (n: number) => `${currency_symbol}${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
     const when = (days: number) => days < 0 ? 'overdue' : days === 0 ? 'due today' : `due in ${days} days`
-    for (const s of subscriptions || []) {
-      const days = calendarDayDifference(s.nextBillingDate, day)
-      if (s.status === 'active' && days <= 3) add(`subscription-${s.id}-${s.nextBillingDate}`, `${s.name} bill ${when(days)}`, `${amount(s.amount)} ${s.billingCycle} payment.`)
-    }
-    for (const o of getRecurringOccurrences(transactions || [], new Date(`${day}T12:00:00`), 3)) {
-      add(o.id, `${o.source.note || o.source.category} ${o.source.type} upcoming`, `${amount(o.source.amount)} scheduled on ${o.date}.`)
+    for (const item of getUpcomingSchedule({ subscriptions, recurringTemplates, wallets, transactions, fromDate: new Date(`${day}T12:00:00`), daysAhead: 4 })) {
+      if (!item.isNext) continue
+      const days = calendarDayDifference(item.date, day)
+      const value = item.amount.toLocaleString(undefined, { maximumFractionDigits: 2 })
+      const scheduledAmount = item.walletId && item.currency ? `${item.currency} ${value}` : `${value} (currency not assigned)`
+      add(item.id, `${item.title} ${item.kind === 'subscription' ? 'bill' : item.type} ${when(days)}`, `${scheduledAmount} scheduled for ${item.date}.`)
     }
     for (const l of loans || []) {
       if (!l.dueDate || l.settled || !l.reminderEnabled) continue
@@ -76,7 +77,7 @@ export default function NotificationCenter() {
       }
     }
     return alerts
-  }, [day, subscriptions, transactions, loans, savingsGoals, budgets, currency_symbol])
+  }, [day, subscriptions, recurringTemplates, wallets, transactions, loans, savingsGoals, budgets, currency_symbol])
 
   const devices = useMemo(() => [...reminders, ...money].map((n) => privateAlerts
     ? { ...n, title: 'SelfSync reminder', body: 'Unlock SelfSync to view this reminder.' } : n), [reminders, money, privateAlerts])

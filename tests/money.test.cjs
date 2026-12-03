@@ -41,6 +41,28 @@ function findElement(element, matches) {
 }
 beforeEach(async () => { localStorage.clear(); await useMoneyStore.persist.rehydrate(); useMoneyStore.setState(initial, true) })
 
+test('savings preserve allocated funds, use an explicit compatible wallet, and keep failed changes nonmutating', () => {
+  open()
+  const dollars = addWallet(80, 'USD')
+  ok(state().addSavingsGoal({ title: 'Emergency fund', targetAmount: 250, currentAmount: 0, walletId: 'default' }))
+  const goal = state().savingsGoals[0]
+  rejected(() => state().contributeToGoal(goal.id, 10), /matching wallet/)
+  rejected(() => state().contributeToGoal(goal.id, 10, dollars), /matching wallet/)
+  rejected(() => state().assignSavingsGoalWallet(goal.id, dollars), /does not match/)
+  ok(state().contributeToGoal(goal.id, 12.34, 'default'))
+  assert.equal(state().savingsGoals[0].currentAmount, 12.34)
+  assert.equal(balance(), 987.66)
+  assert.equal(balance(dollars), 80)
+  assert.equal(state().transactions.filter(t => t.tags?.[0] === 'savings-goal' && t.tags[1] === goal.id).length, 1)
+  rejected(() => state().deleteSavingsGoal(goal.id), /empty goal/)
+})
+
+test('wallet totals use integer cents and reject amounts outside safe precision', () => {
+  const { selectAvailableBalance } = require('@/features/money/selectors')
+  assert.equal(selectAvailableBalance([{ balance: 0.1 }, { balance: 0.2 }]), 0.3)
+  assert.ok(Number.isNaN(selectAvailableBalance([{ balance: 0.001 }])))
+})
+
 for (const direction of ['given', 'taken']) {
   test(`${direction}: originating loan, partial repayment, additional principal and full settlement post to the original wallet`, () => {
     open()
@@ -285,21 +307,6 @@ test('mixed-currency summaries follow the selected currency, without converting 
   assert.equal(state().getMonthSummary(month).expense, 2)
 })
 
-test('an unbound recurring plan stays due in multiple wallets; an explicit choice posts only once to that wallet', () => {
-  const other = addWallet(20)
-  const plan = { id: 'legacy', type: 'expense', amount: 10, category: 'food', interval: 'weekly', status: 'active', nextDate: todayISO() }
-  useMoneyStore.setState({ recurringTemplates: [plan] })
-  rejected(() => state().processRecurringTemplates(), /not posted/)
-  state().updateRecurringTemplate('legacy', { walletId: other })
-  ok(state().processRecurringTemplates())
-  assert.equal(balance(other), 10)
-  assert.equal(state().transactions[0].walletId, other)
-  ok(state().processRecurringTemplates())
-  assert.equal(balance(other), 10)
-  useMoneyStore.setState({ recurringTemplates: [{ ...plan, walletId: other, amount: NaN }] })
-  rejected(() => state().processRecurringTemplates())
-})
-
 test('daily allowance uses only selected cash; requires explicit positive horizon and nonnegative bills and reserve', () => {
   const bank = addWallet(3000), foreign = addWallet(9000, 'USD')
   const wallet = state().wallets.find(w => w.id === bank)
@@ -334,7 +341,7 @@ test('2,000 matching ledger records are counted, with only 50 interactive rows r
   const List = require('@/features/money/components/TransactionsTab').default
   const transactions = Array.from({ length: 2000 }, (_, i) => ({ ...txn(1), id: String(i), createdAt: date, status: 'completed', note: `purchase-${i}` }))
   const html = renderToStaticMarkup(React.createElement(List, { transactions, sort: 'date', hasDateFilter: false, t: {}, language: 'en', currency_symbol: 'BDT ' }))
-  assert.equal((html.match(/aria-label="Delete transaction"/g) || []).length, 50)
+  assert.equal((html.match(/aria-label="Delete transaction: purchase-\d+"/g) || []).length, 50)
   assert.match(html, /1 to 50 of 2000/)
   assert.match(html, /Show next 50/)
   assert.match(html, /purchase-49</)

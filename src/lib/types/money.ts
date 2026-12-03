@@ -93,6 +93,9 @@ export interface Subscription {
   nextBillingDate: string
   status: 'active' | 'paused' | 'cancelled'
   note?: string
+  walletId?: string
+  dayOfMonth?: number // Calendar anchor for monthly/yearly billing.
+  updatedAt?: string
 }
 
 export interface FinancialInsight {
@@ -123,11 +126,12 @@ export interface RecurringTemplate {
   note?: string
   interval: 'daily' | 'weekly' | 'monthly' | 'yearly'
   nextDate: string
-  dayOfMonth?: number // for monthly
+  dayOfMonth?: number // Calendar anchor for monthly/yearly recurrence.
   dayOfWeek?: number // for weekly 0-6
   status: 'active' | 'paused'
   walletId?: string
   tags?: string[]
+  updatedAt?: string
 }
 
 export interface Asset {

@@ -390,6 +390,64 @@ async function main() {
         console.log(`${label}: median=${samples[Math.floor((rounds-1)/2)]}ms p95=${samples[Math.ceil(rounds*.95)-1]}ms`)
       }
     }
+    const planDay = '2026-12-03'
+    const planWallets = [
+      { id: 'default', name: 'Cash', currency: 'BDT', balance: 5000, type: 'cash', color: '#806441', icon: 'C', isDefault: true },
+      { id: 'dollars', name: 'Travel wallet', currency: 'USD', balance: 80, type: 'cash', color: '#356851', icon: 'D', isDefault: false },
+    ]
+    const plans = Array.from({ length: 9 }, (_, index) => ({ id: `bill-${index}`, name: `Household bill ${index + 1}`, amount: 100, billingCycle: 'monthly', nextBillingDate: planDay, category: 'bills', status: 'active', walletId: 'default' }))
+    plans.push({ ...plans[0], id: 'dollar-bill', name: 'Travel service', amount: 10, walletId: 'dollars' })
+    plans.push({ ...plans[0], id: 'unassigned-bill', name: 'Old plan, unassigned', amount: 999, walletId: undefined })
+    const money = await open(320, { ...base, 'selfsync-money-v2': JSON.stringify({ version: 0, state: {
+      wallets: planWallets, subscriptions: plans, transactions: [], recurringTemplates: [{ id: 'income-plan', type: 'income', amount: 20, note: 'Recorded only on confirmation', category: 'salary', interval: 'monthly', nextDate: planDay, status: 'active', walletId: 'dollars' }],
+    } }) })
+    const m = money.page
+    await m.clock.install({ time: new Date('2026-12-03T06:00:00Z') })
+    await m.goto(`${origin}/money/`)
+    await m.getByRole('heading', { name: 'Money', exact: true }).waitFor()
+    const schedule = m.locator('section').filter({ has: m.getByRole('heading', { name: 'Upcoming schedule', exact: true }) })
+    await schedule.getByText('900.00 BDT', { exact: true }).waitFor()
+    await schedule.getByText('10.00 USD', { exact: true }).waitFor()
+    await schedule.getByText(/excluded from totals/).waitFor()
+    const readMoney = () => m.evaluate(() => JSON.parse(localStorage.getItem('selfsync-money-v2')).state)
+    const planBefore = await readMoney()
+    assert.equal(planBefore.transactions.length, 0, 'Opening Money must not silently post a due plan')
+    assert.equal(planBefore.wallets.find(w => w.id === 'default').balance, 5000)
+    await m.getByRole('button', { name: 'Log expense', exact: true }).click()
+    const entry = m.getByRole('dialog', { name: 'Add Transaction', exact: true })
+    const value = entry.getByLabel('Amount', { exact: false })
+    await value.fill('১০.৫০')
+    await m.setViewportSize({ width: 320, height: 420 })
+    await m.waitForFunction(() => { const footer = document.querySelector('dialog[open] .mon-dialog-footer'); return footer && footer.getBoundingClientRect().bottom <= innerHeight + 1 })
+    await entry.locator('[data-entry-wallet]').selectOption('dollars')
+    await entry.getByRole('button', { name: 'Use amount in USD', exact: true }).waitFor()
+    assert.equal(await value.inputValue(), '১০.৫০')
+    await m.keyboard.press('Escape')
+    await entry.getByText('Discard unsaved changes?', { exact: true }).waitFor()
+    await entry.getByRole('button', { name: 'Discard changes', exact: true }).click()
+    await entry.waitFor({ state: 'hidden' })
+    await m.setViewportSize({ width: 320, height: 844 })
+    await m.getByRole('button', { name: 'Bills', exact: true }).click()
+    await m.getByRole('heading', { name: 'Bills and subscriptions', exact: true }).waitFor()
+    await m.getByText('Household bill 9', { exact: true }).waitFor()
+    const firstBill = m.locator('li').filter({ has: m.getByText('Household bill 1', { exact: true }) })
+    await firstBill.getByRole('button', { name: 'Log as paid', exact: true }).click()
+    const pay = m.locator('dialog[open]').filter({ hasText: 'Household bill 1' })
+    await pay.locator('dd').filter({ hasText: /^Household bill 1$/ }).waitFor()
+    assert.equal((await readMoney()).transactions.length, 0, 'Review does not make a posting')
+    await pay.getByRole('button', { name: 'Confirm record', exact: true }).click()
+    const postedMoney = await readMoney()
+    assert.equal(postedMoney.transactions.length, 1)
+    assert.equal(postedMoney.wallets.find(w => w.id === 'default').balance, 4900)
+    assert.equal(postedMoney.wallets.find(w => w.id === 'dollars').balance, 80)
+    assert.equal(postedMoney.subscriptions.find(s => s.id === 'bill-0').nextBillingDate, '2027-01-03')
+    await m.reload()
+    await m.getByRole('heading', { name: 'Money', exact: true }).waitFor()
+    assert.equal((await readMoney()).transactions.length, 1, 'Reload must preserve exactly one posting')
+    assert.deepEqual([...money.external], [])
+    await money.context.close()
+    console.log('PASS: Money sums all nine bills, keeps currencies separate, preserves drafts, and records the reviewed bill once')
+
     assert.deepEqual(pageErrors, [], 'Unexpected uncaught browser errors')
   } finally { if (browser) await browser.close(); server.close() }
 }

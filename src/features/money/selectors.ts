@@ -41,7 +41,12 @@ export function selectCurrencyTransactions(transactions: Transaction[], wallets:
  * This is the money the user can spend right now.
  */
 export function selectAvailableBalance(wallets: Wallet[]): number {
-  return wallets.reduce((a, w) => a + w.balance, 0)
+  let minor = 0
+  for (const wallet of wallets) {
+    minor += cents(wallet.balance)
+    if (!Number.isSafeInteger(minor)) return NaN
+  }
+  return minor / 100
 }
 
 /**

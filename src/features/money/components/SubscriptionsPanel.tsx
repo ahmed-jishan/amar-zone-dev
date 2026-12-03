@@ -1,99 +1,37 @@
 'use client'
 
-import type { Subscription } from '@/lib/types'
-import { CATEGORY_META } from '../constants'
-import { formatCurrency, getRelativeDate } from '../utils'
+import { useId } from 'react'
+import { Receipt } from 'lucide-react'
+import type { Language, Subscription } from '@/lib/types'
+import { SchedulePlanRows } from './RecurringManager'
+import { scheduleDateLabel, ScheduleTotals, useMoneySchedule } from './UpcomingMoneyTimeline'
 
-interface Props {
-  subscriptions: Subscription[]
-  currencySymbol: string
-  onAdd: (anchor?: DOMRect) => void
-  onPause: (id: string) => void
-  onResume: (id: string) => void
-  onDelete: (id: string) => void
-  onCreateTask: (subscription: Subscription) => void
-}
+export default function SubscriptionsPanel({ language, onAdd, onCreateTask }: {
+  language: Language; onAdd: () => void; onCreateTask: (subscription: Subscription) => void
+}) {
+  const { wallets, subscriptions, today, end, overdue, inWindow } = useMoneySchedule()
+  const heading = useId()
+  const bn = language === 'bn'
+  const plannedBills = inWindow.filter(item => item.kind === 'subscription')
+  const overdueBills = overdue.filter(item => item.kind === 'subscription')
 
-export default function SubscriptionsPanel({
-  subscriptions,
-  currencySymbol,
-  onAdd,
-  onPause,
-  onResume,
-  onDelete,
-  onCreateTask,
-}: Props) {
-  const active = subscriptions
-    .filter((subscription) => subscription.status !== 'cancelled')
-    .sort((a, b) => a.nextBillingDate.localeCompare(b.nextBillingDate))
-  const monthlyTotal = active.reduce((sum, subscription) => {
-    if (subscription.status !== 'active') return sum
-    if (subscription.billingCycle === 'yearly') return sum + subscription.amount / 12
-    if (subscription.billingCycle === 'weekly') return sum + subscription.amount * 4
-    return sum + subscription.amount
-  }, 0)
-
-  return (
-    <section className="rounded-[var(--mon-radius-xl)] p-4" style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)' }}>
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>Subscriptions</p>
-          <h3 className="mt-1 text-[20px] font-black" style={{ color: 'var(--mon-text-1)' }}>{formatCurrency(monthlyTotal, currencySymbol)}</h3>
-          <p className="mt-0.5 text-[12px]" style={{ color: 'var(--mon-text-3)' }}>estimated monthly commitment</p>
+  return <section aria-labelledby={heading} className="space-y-4 rounded-[var(--mon-radius-xl)] border border-[var(--mon-border)] bg-[var(--mon-surface-1)] p-4 text-[var(--mon-text-1)]">
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex items-start gap-3">
+        <div className="grid size-11 shrink-0 place-items-center rounded-[var(--mon-radius-md)] border border-[var(--mon-gold-glow)] bg-[var(--mon-gold-bg)] text-[var(--mon-gold)]"><Receipt aria-hidden="true" size={21} /></div>
+        <div className="min-w-0">
+          <h2 id={heading} className="text-lg font-extrabold">{bn ? 'বিল ও সাবস্ক্রিপশন' : 'Bills and subscriptions'}</h2>
+          <p className="mt-0.5 text-sm text-[var(--mon-text-2)]">{bn ? 'সব ওয়ালেটের বিল পরিকল্পনা' : 'Bill plans across all wallets'}</p>
         </div>
-        <button onClick={(event) => onAdd(event.currentTarget.getBoundingClientRect())}
-          className="rounded-full px-3 py-1.5 text-[12px] font-semibold transition-all active:scale-95"
-          style={{ color: 'var(--mon-gold)', background: 'var(--mon-gold-bg)', border: '1px solid var(--mon-gold-glow)' }}
-        >
-          Add
-        </button>
       </div>
-
-      {active.length === 0 ? (
-        <div className="rounded-[var(--mon-radius-lg)] px-3 py-6 text-center" style={{ background: 'var(--mon-surface-2)', color: 'var(--mon-text-3)' }}>
-          <p className="text-[14px] font-semibold">No subscriptions yet</p>
-          <p className="mt-1 text-[12px]">Track bills and recurring charges here.</p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {active.slice(0, 5).map((subscription) => {
-            const meta = CATEGORY_META[subscription.category] || CATEGORY_META.other
-            const rel = getRelativeDate(subscription.nextBillingDate)
-            return (
-              <div key={subscription.id} className="rounded-[var(--mon-radius-lg)] p-3" style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)' }}>
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl text-lg" style={{ background: meta.bg }}>
-                    {meta.icon}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-[14px] font-bold" style={{ color: 'var(--mon-text-1)' }}>{subscription.name}</p>
-                        <p className="mt-0.5 text-[11px]" style={{ color: rel.isOverdue ? 'var(--mon-expense)' : 'var(--mon-text-3)' }}>
-                          {rel.label} · {subscription.billingCycle}
-                        </p>
-                      </div>
-                      <p className="text-[14px] font-black" style={{ color: 'var(--mon-expense)' }}>
-                        {formatCurrency(subscription.amount, currencySymbol)}
-                      </p>
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      <button onClick={() => onCreateTask(subscription)} className="rounded-md px-2 py-1 text-[11px] font-semibold" style={{ background: 'var(--mon-gold-bg)', color: 'var(--mon-gold)', border: '1px solid var(--mon-gold-glow)' }}>Task</button>
-                      <button onClick={() => subscription.status === 'paused' ? onResume(subscription.id) : onPause(subscription.id)}
-                        className="rounded-md px-2 py-1 text-[11px] font-semibold"
-                        style={{ background: 'var(--mon-surface-1)', color: 'var(--mon-text-2)', border: '1px solid var(--mon-border)' }}
-                      >
-                        {subscription.status === 'paused' ? 'Resume' : 'Pause'}
-                      </button>
-                      <button onClick={() => onDelete(subscription.id)} className="rounded-md px-2 py-1 text-[11px] font-semibold" style={{ background: 'var(--mon-expense-bg)', color: 'var(--mon-expense)', border: '1px solid var(--mon-expense-glow)' }}>Delete</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </section>
-  )
+      <button type="button" className="mon-studio-primary" onClick={onAdd}>{bn ? 'বিল যোগ করুন' : 'Add bill'}</button>
+    </header>
+    <div className="space-y-2 border-b border-[var(--mon-border)] pb-4">
+      <h3 className="text-sm font-bold">{bn ? '৩০ ক্যালেন্ডার দিনের বিল' : 'Bills planned for 30 calendar days'}</h3>
+      <p className="text-sm text-[var(--mon-text-2)]"><time dateTime={today}>{scheduleDateLabel(today, language)}</time> {'–'} <time dateTime={end}>{scheduleDateLabel(end, language)}</time></p>
+      {plannedBills.length > 0 ? <ScheduleTotals items={plannedBills} language={language} outgoingOnly /> : <p className="text-sm text-[var(--mon-text-2)]">{bn ? 'এই সময়ে কোনো বিল নির্ধারিত নেই।' : 'No bills scheduled in this window.'}</p>}
+      {overdueBills.length > 0 && <p className="text-sm font-semibold text-[var(--mon-text-2)]">{bn ? `মেয়াদ পেরোনো ${overdueBills.length.toLocaleString('bn-BD')}টি বিল তালিকায় আছে, মোটে নেই।` : `${overdueBills.length} overdue ${overdueBills.length === 1 ? 'bill is' : 'bills are'} listed below, outside this total.`}</p>}
+    </div>
+    <SchedulePlanRows plans={subscriptions} items={[...overdueBills, ...plannedBills]} wallets={wallets} today={today} language={language} onCreateTask={onCreateTask} />
+  </section>
 }

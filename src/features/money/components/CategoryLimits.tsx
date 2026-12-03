@@ -2,16 +2,17 @@
 
 import { useState, useMemo } from 'react'
 import { useMoneyStore } from '../store/moneyStore'
-import { formatCurrency, getCurrentMonth } from '../utils'
+import { formatCurrency } from '../utils'
+import { parseMoneyInput } from '../ledger'
+import { selectCategoryBreakdown } from '../selectors'
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../constants'
-import type { ExpenseCategory, CategoryLimit } from '@/lib/types'
+import type { ExpenseCategory, CategoryLimit, Transaction } from '@/lib/types'
 
 const CIRCUMFERENCE = 138 // 2 * PI * 22
 
-export default function CategoryLimits({ currencySymbol }: { currencySymbol: string }) {
-  const month = getCurrentMonth()
+export default function CategoryLimits({ currencySymbol, transactions, month }: { currencySymbol: string; transactions: Transaction[]; month: string }) {
   const categoryLimits = useMoneyStore((s) => s.categoryLimits)
-  const spendingByCategory = useMoneyStore((s) => s.getCategoryBreakdown(month))
+  const spendingByCategory = useMemo(() => selectCategoryBreakdown(transactions, month), [transactions, month])
   const setCategoryLimit = useMoneyStore((s) => s.setCategoryLimit)
   const removeCategoryLimit = useMoneyStore((s) => s.removeCategoryLimit)
   const [editingCategory, setEditingCategory] = useState<string | null>(null)
@@ -38,7 +39,7 @@ export default function CategoryLimits({ currencySymbol }: { currencySymbol: str
   }
 
   function handleSave() {
-    if (!editingCategory || editLimit <= 0) return
+    if (!editingCategory || !Number.isFinite(parseMoneyInput(String(editLimit))) || !(editLimit > 0)) return
     setCategoryLimit({
       category: editingCategory as ExpenseCategory,
       monthlyLimit: editLimit,
