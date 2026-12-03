@@ -1,4 +1,5 @@
 import { NAMAZ_STORAGE_KEYS, STORAGE_KEYS } from '@/features/namaz/constants/storageKeys'
+import { MARKET_CACHE_KEY, MARKET_PREFS_KEY } from '@/features/market/storage'
 import { BACKUP_META_KEYS, BACKUP_STORAGE_KEYS } from './types'
 
 const exact = new Set<string>([
@@ -7,6 +8,7 @@ const exact = new Set<string>([
   'selfsync-storage-repair-version', 'selfsync-device-id', 'selfsync-permission-onboarding-v1', 'selfsync-pin-retry-v1', 'selfsync-task-schedule-v1',
   'selfsync-fired-alerts-v1', 'selfsync-bell-position', 'selfsync-ai-v1', 'selfsync-calculator-v2', 'az-tasks-onboarding-seen', 'az-zakat-market-cache', 'quran-playback-state',
   'selfsync-money-skipped-schedule-v1', 'selfsync-gmail-protected-senders', 'selfsync-gmail-accounts-v1',
+  MARKET_CACHE_KEY, MARKET_PREFS_KEY,
 ])
 export function getDeviceDataKeys(storage: Storage): string[] {
   const keys = []

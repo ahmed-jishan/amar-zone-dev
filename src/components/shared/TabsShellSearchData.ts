@@ -8,6 +8,7 @@ const sections = [
   ['/analytics/', 'Summary and reports', 'সারাংশ ও প্রতিবেদন'],
   ['/habits/', 'Habits', 'অভ্যাস'],
   ['/money/?tab=budget', 'Monthly budget', 'মাসিক বাজেট'],
+  ['/market/', 'Market prices', 'আজকের বাজার'],
   ['/namaz/', 'Prayer times and logs', 'নামাজের সময় ও লগ'],
   ['/tasks/', 'Tasks', 'কাজ'],
   ['/money/', 'Money', 'টাকা'],

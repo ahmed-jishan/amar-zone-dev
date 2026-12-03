@@ -334,6 +334,16 @@ test('legacy AES-GCM v1 ciphertext can still be decrypted and previewed without 
   assert.deepEqual(staged.data, { settings: { appSettings: { theme: 'dark' } } }); assert.deepEqual(edits, [])
 })
 
+test('market preferences and cache are erased with the device but excluded from portable backups', async () => {
+  seed()
+  localStorage.setItem('selfsync_market_prefs_v1', '{"sentinel":"DEVICE-ONLY-MARKET-PREFS"}')
+  localStorage.setItem('selfsync_market_cache_v1', '{"sentinel":"DEVICE-ONLY-MARKET-CACHE"}')
+  assert.doesNotMatch(JSON.stringify(await api.buildBackupEnvelope()), /DEVICE-ONLY-MARKET/)
+  api.clearDeviceData()
+  assert.equal(localStorage.getItem('selfsync_market_prefs_v1'), null)
+  assert.equal(localStorage.getItem('selfsync_market_cache_v1'), null)
+})
+
 test('device erase targets published app stores, snapshot, identity and mail journals, never unrelated origin data', () => {
   seed()
   for (const k of ['az-zakat-market-cache', 'selfsync-pin-retry-v1', 'selfsync-task-schedule-v1', 'namaz-quran-cache', `${snapshotPrefix}123`, 'selfsync-gmail-senders-v1:sub', 'selfsync-money-skipped-schedule-v1']) localStorage.setItem(k, 'private')

@@ -9,6 +9,7 @@ import NamazPulseCard from './NamazPulseCard'
 import TodayFocusCard from './TodayFocusCard'
 import TodayMailCard from './TodayMailCard'
 import MoneyGlanceCard from './MoneyGlanceCard'
+import TodayMarketCard from '@/features/market/TodayMarketCard'
 
 export default function DashboardView({ bn, path }: { bn: boolean; path: string }) {
   const today = useLocalDay()
@@ -29,6 +30,7 @@ export default function DashboardView({ bn, path }: { bn: boolean; path: string 
         <SafeRender name="Tasks" fallback={<Link className="today-card today-link" href="/tasks/" prefetch={false}>{bn ? 'তালিকা দেখতে কাজ খুলুন' : 'Open the task list'}</Link>}><TodayFocusCard today={today} bn={bn} /></SafeRender>
         <SafeRender name="Spending" fallback={<Link className="today-card today-link" href="/money/" prefetch={false}>{bn ? 'হিসাব দেখতে টাকা খুলুন' : 'Open Money for your ledger'}</Link>}><MoneyGlanceCard today={today} bn={bn} /></SafeRender>
         <SafeRender name="Mail follow-ups" fallback={<Link className="today-card today-link" href="/mail/" prefetch={false}>{bn ? 'ডাকঘর খুলুন' : 'Open Postroom'}</Link>}><TodayMailCard today={today} bn={bn} /></SafeRender>
+        <SafeRender name="Market" fallback={<Link className="today-card today-link" href="/market/" prefetch={false}>{bn ? 'বাজার খুলুন' : 'Open market'}</Link>}><TodayMarketCard bn={bn} /></SafeRender>
       </div>
       <nav className="today-reports" aria-label={bn ? 'আরও দেখুন' : 'More to explore'}>
         <Link className="today-link" href="/analytics/" prefetch={false}>{bn ? 'সারাংশ ও প্রতিবেদন' : 'Summary and reports'} <span aria-hidden="true">→</span></Link>

@@ -95,6 +95,89 @@ async function main() {
     await p.waitForFunction(() => JSON.parse(localStorage.getItem('selfsync-money-v2') || '{}').state?.transactions.some(t => t.note === 'Browser expense' && t.amount === 70.5))
     assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('selfsync-money-v2')).state.wallets.find(w => w.id === 'default').balance), 29.5)
     console.log('PASS: phone Today, persisted task, invalid expense rejection and valid expense save')
+
+    const marketUrl = process.env.NEXT_PUBLIC_MARKET_FEED_URL?.trim()
+      ? new URL(process.env.NEXT_PUBLIC_MARKET_FEED_URL.trim()).href : `${origin}/market-prices.json`
+    const reviewed = new Date(Date.now() - 60_000)
+    const dhakaDate = date => date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Dhaka' })
+    const daily = {
+      kind: 'retail', marketId: 'test-market', observedOn: dhakaDate(reviewed),
+      sourceUrl: 'https://market.dam.gov.bd/market_daily_price_report',
+      prices: [{ id: 'farm-eggs-red', unit: 'four', lowPaisa: 5000, highPaisa: 5400 }],
+    }
+    const snapshot = {
+      version: 1, publishedAt: reviewed.toISOString(),
+      markets: [
+        { id: 'test-market', nameBn: 'Test market', nameEn: 'Test market', districtBn: 'Test district', districtEn: 'Test district' },
+        { id: 'unreported-market', nameBn: 'Unreported market', nameEn: 'Unreported market', districtBn: 'Test district', districtEn: 'Test district' },
+      ],
+      retailReports: [daily, { ...daily, observedOn: dhakaDate(new Date(+reviewed - 7 * 86_400_000)) }],
+      metals: { effectiveOn: null, verifiedAt: reviewed.toISOString(), sourceUrl: 'https://www.bajus.org/gold-price', prices: [{ id: 'gold-22', paisaPerGram: 1_000_000 }] },
+    }
+    let feedRequests = 0
+    let payload = { version: 1, publishedAt: null, markets: [], retailReports: [], metals: null }
+    await p.route(url => url.href === marketUrl, route => {
+      feedRequests++
+      return payload ? route.fulfill({ json: payload, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.abort()
+    })
+    const moneyBeforeMarket = await p.evaluate(() => localStorage.getItem('selfsync-money-v2'))
+    await p.getByRole('link', { name: 'Market prices', exact: true }).click()
+    await p.getByRole('heading', { name: 'Market prices', level: 1 }).waitFor()
+    await p.getByText('No published price feed is connected yet.', { exact: true }).waitFor()
+    assert.equal(await p.getByRole('link', { name: 'DAM source report' }).getAttribute('href'), daily.sourceUrl)
+    await p.getByRole('button', { name: 'Add to shopping list: Potatoes', exact: true }).click()
+    await p.getByRole('button', { name: 'Add to shopping list: Local onions', exact: true }).click()
+    await p.getByRole('button', { name: 'Shopping list', exact: true }).click()
+    const potato = p.locator('.market-basket-row').filter({ has: p.getByRole('heading', { name: 'Potatoes', exact: true }) })
+    await potato.getByLabel('Quantity', { exact: true }).fill('২')
+    await potato.getByLabel('Your shop price per unit (BDT)', { exact: true }).fill('30.50')
+    await p.getByText('Incomplete estimate', { exact: true }).waitFor()
+    await p.getByText('1/2 items priced; 1 using your prices', { exact: true }).waitFor()
+    assert.equal(await p.locator('.market-total strong').textContent(), '৳61')
+
+    payload = snapshot
+    await p.getByRole('button', { name: 'Refresh prices', exact: true }).click()
+    await p.getByText('Sources and dates are shown with each report.', { exact: true }).waitFor()
+    await p.getByRole('button', { name: 'Essentials', exact: true }).click()
+    await p.getByLabel('Choose a market').selectOption('test-market')
+    await p.getByLabel('Find a product').fill('ডিম')
+    const eggs = p.locator('.market-grid .market-row').filter({ has: p.getByRole('heading', { name: 'Farm eggs (brown)', exact: true }) })
+    assert.equal(await eggs.locator('.market-quote strong').textContent(), '৳50–৳54')
+    await eggs.getByText('Compare previous prices', { exact: true }).click()
+    await eggs.getByText(/7 days earlier:/).waitFor()
+    await eggs.getByRole('button', { name: 'Watch: Farm eggs (brown)', exact: true }).click()
+    await p.getByLabel('Choose a market').selectOption('unreported-market')
+    await eggs.getByText('Price unavailable', { exact: true }).waitFor()
+    await p.getByLabel('Choose a market').selectOption('test-market')
+
+    await p.getByRole('button', { name: 'Gold & silver', exact: true }).click()
+    await p.getByText(/Effective date not stated/).waitFor()
+    await p.getByRole('link', { name: 'BAJUS official prices' }).waitFor()
+    await p.getByRole('button', { name: 'Jewellery quotes', exact: true }).click()
+    for (const [field, value] of [['Metal weight (gram)', '2'], ['Base price per gram (BDT)', '5000'], ['Making charge (BDT)', '500'], ['VAT (BDT)', '250'], ['Stone charge (BDT)', '0']]) {
+      await p.getByLabel(field, { exact: true }).fill(value)
+    }
+    assert.equal(await p.locator('.market-total strong').textContent(), '৳10,750')
+
+    payload = null
+    await p.getByRole('button', { name: 'Refresh prices', exact: true }).click()
+    await p.getByText('Could not verify an update. Showing the last saved report.', { exact: true }).waitFor()
+    await p.getByRole('button', { name: 'Essentials', exact: true }).click()
+    await p.getByText('Older report', { exact: true }).waitFor()
+    await p.reload()
+    await p.getByText('Could not verify an update. Showing the last saved report.', { exact: true }).waitFor()
+    assert.equal(await p.getByLabel('Choose a market').inputValue(), 'test-market')
+    assert.equal(await eggs.getByRole('button', { name: 'Watch: Farm eggs (brown)', exact: true }).getAttribute('aria-pressed'), 'true')
+    await p.getByRole('button', { name: 'Shopping list', exact: true }).click()
+    assert.equal(await potato.getByLabel('Quantity', { exact: true }).inputValue(), '২')
+    assert.equal(await p.evaluate(() => localStorage.getItem('selfsync-money-v2')), moneyBeforeMarket)
+    const readsBeforeToday = feedRequests
+    await p.locator('nav.shell-nav').getByRole('link', { name: 'Today', exact: true }).click()
+    await p.getByText('Last saved prices. Open Market to refresh.', { exact: true }).waitFor()
+    await p.locator('.today-card').filter({ has: p.getByRole('link', { name: 'Open market', exact: true }) }).getByText('Farm eggs (brown)', { exact: true }).waitFor()
+    assert.equal(feedRequests, readsBeforeToday, 'Today must not refresh market data')
+    console.log('PASS: market sources, partial basket, no ledger writes, exact history, saved watchlist, jewellery and failed-refresh fallback')
+
     await p.goto(origin + '/habits/')
     await p.getByLabel('Habit name').fill('Evening reading')
     await p.getByRole('button', { name:'Add habit', exact:true }).click()
@@ -127,7 +210,7 @@ async function main() {
     await recipient.page.getByRole('button', {name:/Undo today.*check-in/}).waitFor()
     await recipient.context.close()
     console.log('PASS: habit survives reload; downloaded file restores in fresh profile; invalid file and preview made no writes')
-    for (const route of ['/namaz/', '/settings/', '/analytics/', '/mail/']) {
+    for (const route of ['/namaz/', '/settings/', '/analytics/', '/mail/', '/market/']) {
       await p.goto(origin + route, { waitUntil: 'domcontentloaded' })
       await p.locator('nav.shell-nav').waitFor()
       await p.waitForFunction(() => document.querySelector('main.shell-content')?.innerText.trim().length > 12)
@@ -144,6 +227,9 @@ async function main() {
     await tablet.page.getByRole('link', { name: 'কাজ যোগ', exact: true }).waitFor()
     const targets = await tablet.page.locator('nav.shell-nav a').evaluateAll(els => els.map(el => el.getBoundingClientRect()).map(r => [r.width, r.height]))
     assert.ok(targets.length === 5 && targets.every(([w,h]) => w >= 44 && h >= 44), 'Tablet primary navigation target size')
+    await tablet.page.getByRole('link', { name: 'বাজার খুলুন', exact: true }).click()
+    await tablet.page.getByRole('heading', { name: 'আজকের বাজার', level: 1 }).waitFor()
+    assert.ok(await tablet.page.locator('.market-page').evaluate(el => el.scrollWidth <= el.clientWidth), 'Bengali market page should not overflow its container')
     await tablet.context.close()
     console.log('PASS: offline routes, Bengali tablet and accessible primary navigation')
 
@@ -162,6 +248,9 @@ async function main() {
     await locked.page.clock.fastForward(61000)
     await locked.page.getByRole('heading', { name: 'App locked' }).waitFor()
     assert.equal(await locked.page.locator('.app-shell').count(), 0)
+    await locked.page.goto(origin + '/market/')
+    await locked.page.getByRole('heading', { name: 'App locked' }).waitFor()
+    assert.equal(await locked.page.locator('.market-page').count(), 0)
     await locked.context.close()
     const broken = await open(390, { 'selfsync-settings': 'unreadable fixture' })
     await broken.page.goto(origin + '/money/')

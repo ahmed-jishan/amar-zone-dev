@@ -2,6 +2,7 @@
 
 import { Suspense, useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import dynamic from 'next/dynamic'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowDownLeft, ArrowUpRight, Eye, EyeOff, TrendingDown, TrendingUp, Wallet, Plus, X, Check } from 'lucide-react'
 import { useMoneyStore } from '../store/moneyStore'
@@ -455,6 +456,7 @@ function MoneyContent() {
 
         {/* ── PREMIUM: Activity Feed (replaces Daily Brief + overview sections) ── */}
         {tab === 'overview' && <div className="mb-5">
+          <Link className="mon-btn mon-btn-ghost min-h-11 mb-2" href="/market/" prefetch={false}>{language === 'bn' ? 'আজকের বাজার' : 'Market prices'}</Link>
           <ActivityFeed
             transactions={transactions}
             subscriptions={mixed ? [] : store.subscriptions}

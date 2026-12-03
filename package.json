@@ -16,6 +16,7 @@
     "test": "node --require ./tests/register.cjs --test --test-concurrency=2 \"tests/*.test.cjs\"",
     "typecheck": "tsc --noEmit --incremental false",
     "test:browser": "node scripts/smoke-browser.cjs",
+    "market:validate": "node --require ./tests/register.cjs scripts/validate-market-feed.cjs",
     "test:postroom": "node scripts/smoke-postroom.cjs",
     "cap:add:android": "npx cap add android && node scripts/ensure-android-permissions.cjs && node scripts/generate-app-icons.cjs",
     "cap:sync": "node scripts/validate-google-auth-env.cjs && node scripts/patch-google-auth-drive-scope.cjs && cap sync android && node scripts/ensure-android-permissions.cjs",

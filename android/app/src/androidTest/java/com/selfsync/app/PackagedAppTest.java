@@ -21,6 +21,8 @@ public class PackagedAppTest {
         assertEquals("com.selfsync.app", c.getPackageName());
         assertNotNull(c.getPackageManager().getLaunchIntentForPackage(c.getPackageName()));
         try (InputStream index = c.getAssets().open("public/index.html")) { assertTrue(index.read() != -1); }
+        try (InputStream market = c.getAssets().open("public/market/index.html")) { assertTrue(market.read() != -1); }
+        try (InputStream prices = c.getAssets().open("public/market-prices.json")) { assertTrue(prices.read() != -1); }
         assertNotEquals(0, c.getResources().getIdentifier("azan1", "raw", c.getPackageName()));
     }
 
