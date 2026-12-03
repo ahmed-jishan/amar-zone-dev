@@ -10,7 +10,7 @@ import {
   Settings2,
   Library,
 } from 'lucide-react';
-import type { ActiveTab } from './TopbarNav';
+import type { ActiveTab } from './PrayerNav';
 
 interface MoreSheetProps {
   open: boolean;

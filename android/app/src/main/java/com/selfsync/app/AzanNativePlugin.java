@@ -15,7 +15,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.IOException;
 import java.util.Calendar;
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -72,24 +74,33 @@ public class AzanNativePlugin extends Plugin {
         }
 
         String status = "ready";
-        int count = 0;
+        JSONArray armed = new JSONArray();
+        Set<String> blockedKinds = new LinkedHashSet<>();
         if (next.length() > 0 && !NotificationManagerCompat.from(context).areNotificationsEnabled()) status = "permission";
         else if (next.length() > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) status = "exact";
         else {
             for (int i = 0; i < next.length(); i++) {
                 JSONObject item = next.getJSONObject(i);
-                if (!AzanReceiver.channelEnabled(context, item.getString("kind"))) { status = "channel"; continue; }
+                String kind = item.getString("kind");
+                if (!AzanReceiver.channelEnabled(context, kind)) {
+                    status = "channel";
+                    blockedKinds.add(kind);
+                    continue;
+                }
                 long at = item.getLong("time");
                 if (at <= System.currentTimeMillis()) continue;
                 PendingIntent pending = alarm(context, item, PendingIntent.FLAG_UPDATE_CURRENT);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending);
                 else manager.setExact(AlarmManager.RTC_WAKEUP, at, pending);
-                count++;
+                // Receipt for registration, not for notification delivery or playback.
+                armed.put(new JSONObject().put("id", item.getString("id")).put("time", at));
             }
         }
         JSObject result = new JSObject();
         result.put("status", status);
-        result.put("count", count);
+        result.put("count", armed.length());
+        result.put("armed", armed);
+        result.put("blockedKinds", new JSONArray(blockedKinds));
         return result;
     }
 

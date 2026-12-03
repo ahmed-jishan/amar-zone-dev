@@ -12,16 +12,15 @@ export interface PrayerAlarm {
   timeString: string;
 }
 
-type NativeResult = { status: 'ready' | 'permission' | 'exact' | 'channel'; count: number };
 const AzanNative = registerPlugin<{
-  replace(options: { items: PrayerAlarm[]; quietStart?: string; quietEnd?: string }): Promise<NativeResult>;
+  replace(options: { items: PrayerAlarm[]; quietStart?: string; quietEnd?: string }): Promise<unknown>;
 }>('AzanNative');
 
 export function isNativeAzanSupported() {
   return typeof window !== 'undefined' && Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform();
 }
 
-export function createPrayerAlarmReconciler(replace: (items: PrayerAlarm[], start?: string, end?: string) => Promise<NativeResult>, retireLegacy: () => Promise<void>) {
+export function createPrayerAlarmReconciler<T>(replace: (items: PrayerAlarm[], start?: string, end?: string) => Promise<T>, retireLegacy: () => Promise<void>) {
   let revision = 0;
   let queue = Promise.resolve();
   return (items: PrayerAlarm[], start?: string, end?: string) => {
@@ -31,11 +30,13 @@ export function createPrayerAlarmReconciler(replace: (items: PrayerAlarm[], star
       if (!items.length) {
         const cleared = await replace([]);
         await retireLegacy();
-        return cleared;
+        return token === revision ? cleared : null;
       }
       try { await retireLegacy(); }
       catch (error) { await replace([]); throw error; }
-      return token === revision ? replace(items, start, end) : null;
+      if (token !== revision) return null;
+      const result = await replace(items, start, end);
+      return token === revision ? result : null;
     });
     queue = work.then(() => undefined, () => undefined);
     return work;

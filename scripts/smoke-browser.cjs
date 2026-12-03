@@ -448,6 +448,39 @@ async function main() {
     await money.context.close()
     console.log('PASS: Money sums all nine bills, keeps currencies separate, preserves drafts, and records the reviewed bill once')
 
+    const prayerRoom = await open(320, { ...base, 'namaz-settings': JSON.stringify({ version: 3, state: {
+      location: { latitude: 40.71, longitude: -74, city: 'New York', source: 'manual', timezone: 'America/New_York' },
+      calculationMethod: 2, madhab: 'shafi', autoDetectLocation: false,
+    } }) })
+    const r = prayerRoom.page
+    await r.clock.install({ time: new Date('2026-12-04T02:40:00Z') })
+    await r.goto(`${origin}/namaz/`)
+    await r.getByRole('heading', { name: 'Namaz', exact: true }).waitFor()
+    const horizon = r.locator('.sahn-horizon')
+    await horizon.getByRole('heading', { name: 'Fajr', exact: true }).waitFor()
+    await horizon.getByText('America/New_York', { exact: true }).waitFor()
+    const prayerTime = horizon.locator('time')
+    const nextInstant = new Date(await prayerTime.getAttribute('datetime'))
+    assert.equal(await prayerTime.innerText(), new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(nextInstant))
+    const prayerNav = r.getByRole('navigation', { name: 'Prayer sections', exact: true })
+    for (const button of ['Times', 'Qibla', 'Quran', 'More']) {
+      const rect = await prayerNav.getByRole('button', { name: button, exact: true }).boundingBox()
+      assert.ok(rect && rect.width >= 48 && rect.height >= 48)
+    }
+    const morePrayerTools = prayerNav.getByRole('button', { name: 'More', exact: true })
+    await morePrayerTools.click()
+    const prayerMenu = r.getByRole('dialog', { name: 'More prayer tools', exact: true })
+    await prayerMenu.getByRole('button', { name: 'Prayer settings', exact: true }).waitFor()
+    await r.keyboard.press('Escape')
+    await prayerMenu.waitFor({ state: 'hidden' })
+    assert.equal(await morePrayerTools.evaluate(el => el === document.activeElement), true)
+    await prayerNav.getByRole('button', { name: 'Qibla', exact: true }).click()
+    await r.waitForFunction(() => /°/.test(document.querySelector('[aria-label="Qibla"]')?.textContent || ''))
+    assert.equal(await r.getByText('Live', { exact: true }).count(), 0, 'Saved location alone must not imply live compass data')
+    assert.deepEqual([...prayerRoom.external], [], 'Prayer times and saved-location Qibla are local')
+    await prayerRoom.context.close()
+    console.log('PASS: Namaz saved-zone next prayer, visible navigation, More focus and local Qibla fallback')
+
     assert.deepEqual(pageErrors, [], 'Unexpected uncaught browser errors')
   } finally { if (browser) await browser.close(); server.close() }
 }

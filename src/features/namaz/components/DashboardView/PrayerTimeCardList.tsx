@@ -1,19 +1,18 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { usePrayerClock } from '../../hooks/usePrayerTimes';
-import { motion, AnimatePresence } from 'framer-motion';
-import { BellRing, CheckCircle, Circle, Clock, Moon, Sunrise, Sun, Sunset, Users, UsersRound, XCircle } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { BellRing, CheckCircle, Circle, Clock, Moon, Sunrise, Sun, Sunset, Users, UsersRound, X, XCircle } from 'lucide-react';
 import {
   buildPrayerWindows,
   formatPrayerTime12h,
   formatRemaining,
 } from '../../utils/prayerSchedule';
-import type { PrayerTimesResponse } from '../../types/prayer.types';
+import { bindPrayerLogSelection, type MarkDashboardPrayer } from '../../utils/dashboardPrayerLog';
+import type { PrayerStatus, PrayerTimesResponse } from '../../types/prayer.types';
 import { PRAYER_NAME_LABELS } from '../../constants/prayerNames';
 import { triggerHaptic, vibrateBrowser } from '@/lib/native/haptics';
-
-type PrayerStatus = 'pending' | 'onTime' | 'late' | 'missed' | 'jamaat';
 
 interface PrayerEntry {
   prayerStart: string;
@@ -32,11 +31,14 @@ interface PrayerData {
 }
 
 interface Props {
+  date: string;
   prayerTimes: PrayerData;
   prayerTimesResponse?: PrayerTimesResponse | null;
-  onMarkPrayer: (prayer: string, status: PrayerStatus) => void;
+  onMarkPrayer: MarkDashboardPrayer;
   language: 'bn' | 'en';
 }
+
+type LogSelection = ReturnType<typeof bindPrayerLogSelection> & { current: PrayerStatus; opener: HTMLButtonElement };
 
 const PRAYER_ORDER = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'] as const;
 const LEGACY_TO_CANONICAL = {
@@ -74,129 +76,108 @@ function displayTime(time: string, language: 'bn' | 'en') {
   return formatPrayerTime12h(time, { banglaDigits: language === 'bn', padHour: true });
 }
 
-// ─── Premium Compact Bottom Sheet ────────────────────────────────
+function displayDate(date: string, language: 'bn' | 'en') {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString(language, { dateStyle: 'long', timeZone: 'UTC' });
+}
+
 function PrayerStatusSheet({
-  open,
-  prayerName,
-  prayerLabel,
-  current,
+  selection,
   language,
-  onSelect,
   onClose,
 }: {
-  open: boolean;
-  prayerName: string;
-  prayerLabel: string;
-  current: PrayerStatus;
+  selection: LogSelection;
   language: 'bn' | 'en';
-  onSelect: (status: PrayerStatus) => void;
   onClose: () => void;
 }) {
-  const STATUS_OPTIONS: PrayerStatus[] = ['onTime', 'jamaat', 'late', 'missed'];
+  const { current, date, opener, prayer } = selection;
+  const bn = language === 'bn';
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const dateId = useId();
+  const prayerLabel = PRAYER_NAME_LABELS[prayer][language];
+
+  useEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    node.showModal();
+    return () => {
+      if (node.open) node.close();
+      if (opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [opener]);
 
   return (
-    <AnimatePresence>
-      {open && (
-        <>
-          {/* Overlay — light frosted glass */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            onClick={onClose}
-            className="fixed inset-0 z-[60] bg-black/30 backdrop-blur-[2px]"
-          />
-
-          {/* Sheet — Premium compact design */}
-          <motion.div
-            initial={{ y: '100%', opacity: 0.5 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: '100%', opacity: 0.5 }}
-            transition={{ type: 'spring', damping: 30, stiffness: 320, mass: 0.9 }}
-            className="fixed bottom-0 left-0 right-0 z-[70] rounded-t-2xl border-t border-white/20 bg-white/90 backdrop-blur-2xl pb-6 shadow-[0_-4px_30px_rgba(0,0,0,0.08)] dark:border-white/10 dark:bg-slate-900/95"
-          >
-            {/* Handle */}
-            <div className="mx-auto mt-2.5 h-1 w-8 rounded-full bg-slate-300/60 dark:bg-slate-600/60" />
-
-            {/* Header */}
-            <div className="flex items-center justify-between px-5 pb-3 pt-4">
-              <div>
-                <h2 className="text-[17px] font-bold text-slate-900 dark:text-white">{prayerLabel}</h2>
-                <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
-                  {language === 'bn' ? 'নামাজের অবস্থা নির্বাচন করুন' : 'Mark your prayer status'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-400 transition hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:hover:bg-slate-700"
-              >
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M4 4l8 8M12 4l-8 8" />
-                </svg>
-              </button>
-            </div>
-
-            {/* Current status indicator — compact */}
-            <div className="mx-5 mb-3 flex items-center gap-2.5 rounded-xl border border-emerald-100/60 bg-emerald-50/60 px-3.5 py-2.5 dark:border-emerald-900/20 dark:bg-emerald-900/10">
-              <div className="flex-shrink-0">{STATUS_META[current].icon}</div>
-              <div className="min-w-0">
-                <p className="text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                  {language === 'bn' ? 'বর্তমান:' : 'Current:'} {STATUS_LABELS[language][current]}
-                </p>
-                <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate">{STATUS_META[current].description}</p>
-              </div>
-            </div>
-
-            {/* Status options — 2×2 Grid (compact) */}
-            <div className="grid grid-cols-2 gap-2 px-5">
-              {STATUS_OPTIONS.map((status) => {
-                const meta = STATUS_META[status];
-                const isSelected = current === status;
-                return (
-                  <motion.button
-                    key={status}
-                    type="button"
-                    whileTap={{ scale: 0.96 }}
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      vibrateBrowser(10);
-                      onSelect(status);
-                      onClose();
-                    }}
-                    className={`flex items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-200 ${
-                      isSelected
-                        ? 'border-emerald-400/70 bg-emerald-50 shadow-sm dark:border-emerald-500/50 dark:bg-emerald-900/20'
-                        : 'border-slate-200/60 bg-white/60 hover:bg-slate-50/80 dark:border-slate-700/40 dark:bg-slate-800/40 dark:hover:bg-slate-800/60'
-                    }`}
-                  >
-                    <div
-                      className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg ${
-                        isSelected ? 'bg-emerald-500 text-white shadow-md' : 'bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      {meta.icon}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className={`text-[12px] font-bold ${isSelected ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-800 dark:text-slate-200'}`}>
-                        {STATUS_LABELS[language][status]}
-                      </p>
-                      <p className="mt-px text-[9px] text-slate-400 dark:text-slate-500 truncate">
-                        {language === 'bn' ? STATUS_DESC_BN[status] : meta.description}
-                      </p>
-                    </div>
-                    {isSelected && (
-                      <CheckCircle size={14} className="flex-shrink-0 text-emerald-500" />
-                    )}
-                  </motion.button>
-                );
-              })}
-            </div>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      aria-describedby={dateId}
+      className="sahn-card fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[calc(100dvh-1rem)] w-full max-w-md overflow-auto overscroll-contain rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop:bg-black/50 sm:bottom-6 sm:rounded-2xl"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return;
+        const buttons = event.currentTarget.querySelectorAll('button');
+        const first = buttons[0];
+        const last = buttons[buttons.length - 1];
+        if (event.target === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }}
+      onTouchStart={(event) => event.stopPropagation()}
+      onTouchMove={(event) => event.stopPropagation()}
+      onTouchEnd={(event) => event.stopPropagation()}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 id={titleId} className="text-lg font-bold">{bn ? `${prayerLabel} নামাজের হিসাব` : `Log ${prayerLabel}`}</h2>
+          <time id={dateId} dateTime={date} className="text-sm font-semibold text-[var(--sahn-muted)]">{displayDate(date, language)}</time>
+        </div>
+        <button
+          type="button"
+          data-back-dismiss
+          aria-label={bn ? 'বন্ধ করুন' : 'Close'}
+          onClick={onClose}
+          className="sahn-button sahn-icon-button"
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+      <p className="mb-3 mt-2 text-sm text-[var(--sahn-muted)]">
+        {bn ? 'বর্তমান:' : 'Current:'} <strong>{STATUS_LABELS[language][current]}</strong>
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        {(['onTime', 'jamaat', 'late', 'missed'] as const).map((status) => {
+          const meta = STATUS_META[status];
+          return (
+            <button
+              key={status}
+              type="button"
+              onClick={() => {
+                selection.mark(status);
+                onClose();
+                triggerHaptic('medium');
+                vibrateBrowser(10);
+              }}
+              className="sahn-button w-full"
+              style={status === current ? { borderColor: 'var(--sahn-accent)' } : undefined}
+            >
+              <span className="flex w-full items-start gap-2 text-left">
+                <span aria-hidden="true" className="mt-0.5 shrink-0">{meta.icon}</span>
+                <span>
+                  <span className="block text-sm font-bold">{STATUS_LABELS[language][status]}</span>
+                  <span className="block text-xs font-medium text-[var(--sahn-muted)]">{bn ? STATUS_DESC_BN[status] : meta.description}</span>
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </dialog>
   );
 }
 
@@ -237,9 +218,10 @@ function RemainingText({
 }
 
 // ─── Main Component ───
-export default function PrayerTimeCard({ prayerTimes, prayerTimesResponse, onMarkPrayer, language }: Props) {
+export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse, onMarkPrayer, language }: Props) {
   const now = usePrayerClock();
-  const [activeSheet, setActiveSheet] = useState<{ prayerKey: string; prayerLabel: string; currentStatus: PrayerStatus } | null>(null);
+  const [activeSheet, setActiveSheet] = useState<LogSelection | null>(null);
+  const listId = useId();
 
   const windows = useMemo(
     () => buildPrayerWindows(prayerTimesResponse, now),
@@ -248,22 +230,16 @@ export default function PrayerTimeCard({ prayerTimes, prayerTimesResponse, onMar
   const completedCount = PRAYER_ORDER.filter((key) => ['onTime', 'late', 'jamaat'].includes(prayerTimes[key].status)).length;
   const totalCount = PRAYER_ORDER.length;
 
-  const handleStatusSelect = (status: PrayerStatus) => {
-    if (!activeSheet) return;
-    onMarkPrayer(activeSheet.prayerKey, status);
-    setActiveSheet(null);
-  };
-
   // Progress ring segments
   const progressPct = (completedCount / totalCount) * 100;
 
   return (
-    <div className="overflow-hidden rounded-2xl bg-white/70 backdrop-blur-xl border border-white/20 shadow-[0_2px_12px_rgba(0,0,0,0.03),0_8px_28px_rgba(0,0,0,0.05)] dark:bg-slate-900/70 dark:border-white/5">
+    <div className="sahn-card overflow-hidden rounded-2xl">
       {/* ── Header ── */}
-      <div className="flex flex-col gap-1.5 border-b border-slate-200/30 px-4 py-3.5 dark:border-slate-700/20">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[15px] font-bold text-slate-800 dark:text-slate-100">
-            {language === 'bn' ? "আজকের নামাজের সময়" : "Today's prayer times"}
+      <div className="flex flex-col gap-1.5 border-b border-[color:var(--sahn-line)] px-4 py-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[15px] font-bold">
+            <time dateTime={date}>{displayDate(date, language)}</time>
           </h3>
           <div className="flex items-center gap-2">
             {/* Compact progress indicator */}
@@ -282,7 +258,7 @@ export default function PrayerTimeCard({ prayerTimes, prayerTimesResponse, onMar
             </div>
           </div>
         </div>
-        <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500 leading-relaxed">
+        <p className="text-[11px] font-medium leading-relaxed text-[var(--sahn-muted)]">
           {language === 'bn'
             ? 'শুরুর সময় আজান, শেষ সময় পরবর্তী ওয়াক্তের সীমা।'
             : 'Prayer start stays calculated. Azan and Jamat follow your saved settings.'}
@@ -290,7 +266,7 @@ export default function PrayerTimeCard({ prayerTimes, prayerTimesResponse, onMar
       </div>
 
       {/* ── Prayer rows ── */}
-      <div className="divide-y divide-slate-100/60 dark:divide-slate-800/30">
+      <div className="divide-y divide-[color:var(--sahn-line)]">
         {PRAYER_ORDER.map((key, idx) => {
           const entry = prayerTimes[key];
           const meta = PRAYER_META[key];
@@ -300,31 +276,37 @@ export default function PrayerTimeCard({ prayerTimes, prayerTimesResponse, onMar
           const target = isActive ? window?.end : window?.start;
           const label = PRAYER_NAME_LABELS[key]?.[language] ?? key;
           const periodLabel = meta.period[language];
+          const statusLabel = STATUS_LABELS[language][entry.status];
+          const timesId = `${listId}-${key}-times`;
 
           return (
-            <motion.div
+            <motion.button
               key={key}
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={language === 'bn' ? `${label} নামাজের হিসাব: ${statusLabel}` : `Log ${label}: ${statusLabel}`}
+              aria-describedby={timesId}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.04, type: 'spring', stiffness: 200, damping: 25 }}
               whileTap={{ scale: 0.997 }}
-              onClick={() => {
+              onClick={(event) => {
                 triggerHaptic('light');
                 setActiveSheet({
-                  prayerKey: key,
-                  prayerLabel: label,
-                  currentStatus: entry.status,
+                  ...bindPrayerLogSelection(date, key, onMarkPrayer),
+                  current: entry.status,
+                  opener: event.currentTarget,
                 });
               }}
-              className={`grid grid-cols-[1fr_auto] gap-2 px-4 py-3 transition cursor-pointer ${
+              className={`grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 px-4 py-3 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:!-outline-offset-2 focus-visible:outline-[color:var(--sahn-accent)] ${
                 isActive
                   ? 'bg-emerald-50/40 dark:bg-emerald-900/10'
-                  : 'bg-transparent hover:bg-slate-50/40 dark:hover:bg-slate-800/20'
+                  : 'bg-transparent hover:bg-[var(--sahn-alt)]'
               }`}
             >
-              <div className="min-w-0">
+              <span className="min-w-0">
                 {/* Prayer name row */}
-                <div className="flex flex-wrap items-center gap-1.5">
+                <span className="flex flex-wrap items-center gap-1.5">
                   <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/80 dark:bg-slate-800/60 px-2 py-1 text-[12px] font-bold text-slate-800 dark:text-slate-100 shadow-sm border border-slate-200/40 dark:border-slate-700/30">
                     {PRAYER_ICONS[key]}
                     {label}
@@ -349,59 +331,48 @@ export default function PrayerTimeCard({ prayerTimes, prayerTimesResponse, onMar
                       target={target}
                     />
                   )}
-                </div>
+                </span>
 
                 {/* Time badges row — compact inline */}
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span id={timesId} className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   <span className="inline-flex items-center gap-1 rounded-md bg-white/60 dark:bg-slate-800/40 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 border border-slate-200/40 dark:border-slate-700/30">
-                    <BellRing size={9} className="text-slate-400" />
+                    <BellRing size={9} className="text-slate-400" aria-hidden="true" />
+                    <span className="sr-only">{language === 'bn' ? 'আজান' : 'Azan'}</span>
                     {displayTime(entry.adhan, language)}
-                    <span className="text-[8px] font-medium text-slate-400 dark:text-slate-500 ml-px">{language === 'bn' ? 'আ.' : 'Az'}</span>
+                    <span aria-hidden="true" className="text-[8px] font-medium text-slate-400 dark:text-slate-500 ml-px">{language === 'bn' ? 'আ.' : 'Az'}</span>
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-md bg-amber-50/70 dark:bg-amber-900/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 border border-amber-200/40 dark:border-amber-800/30">
-                    <UsersRound size={9} className="text-amber-500" />
+                    <UsersRound size={9} className="text-amber-500" aria-hidden="true" />
+                    <span className="sr-only">{language === 'bn' ? 'জামাত' : 'Jamaat'}</span>
                     {displayTime(entry.jamaat, language)}
-                    <span className="text-[8px] font-medium text-amber-500 dark:text-amber-400 ml-px">{language === 'bn' ? 'জা.' : 'Jm'}</span>
+                    <span aria-hidden="true" className="text-[8px] font-medium text-amber-500 dark:text-amber-400 ml-px">{language === 'bn' ? 'জা.' : 'Jm'}</span>
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-md bg-white/40 dark:bg-slate-800/30 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400 border border-slate-200/30 dark:border-slate-700/20">
-                    <Clock size={9} className="text-slate-400" />
+                    <Clock size={9} className="text-slate-400" aria-hidden="true" />
+                    <span className="sr-only">{language === 'bn' ? 'শেষ' : 'Ends at'}</span>
                     {displayTime(entry.endTime, language)}
-                    <span className="text-[8px] font-medium text-slate-400 ml-px">
-                      {language === 'bn' ? 'শে.' : 'End'}{key === 'Isha' ? (language === 'bn' ? '*' : '*') : ''}
+                    <span aria-hidden="true" className="text-[8px] font-medium text-slate-400 ml-px">
+                      {language === 'bn' ? 'শে.' : 'End'}{key === 'Isha' ? '*' : ''}
                     </span>
                   </span>
-                </div>
-              </div>
+                </span>
+              </span>
 
               {/* Status badge — compact pill */}
-              <div className="flex items-center">
-                <motion.div
-                  whileHover={{ scale: 1.04 }}
-                  whileTap={{ scale: 0.94 }}
+              <span aria-hidden="true" className="flex items-center">
+                <span
                   className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold shadow-sm transition-all ${STATUS_META[entry.status].className}`}
                 >
                   {STATUS_META[entry.status].icon}
-                  <span className="hidden sm:inline">{STATUS_LABELS[language][entry.status]}</span>
-                  <span className="sm:hidden">
-                    {entry.status === 'onTime' ? '✓' : entry.status === 'jamaat' ? 'J' : entry.status === 'late' ? 'L' : entry.status === 'missed' ? '✗' : '—'}
-                  </span>
-                </motion.div>
-              </div>
-            </motion.div>
+                  {statusLabel}
+                </span>
+              </span>
+            </motion.button>
           );
         })}
       </div>
 
-      {/* Bottom Sheet (dropdown) */}
-      <PrayerStatusSheet
-        open={activeSheet !== null}
-        prayerName={activeSheet?.prayerKey ?? ''}
-        prayerLabel={activeSheet?.prayerLabel ?? ''}
-        current={activeSheet?.currentStatus ?? 'pending'}
-        language={language}
-        onSelect={handleStatusSelect}
-        onClose={() => setActiveSheet(null)}
-      />
+      {activeSheet && <PrayerStatusSheet selection={activeSheet} language={language} onClose={() => setActiveSheet(null)} />}
     </div>
   );
 }

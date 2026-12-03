@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 370" fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">
+  <title>Prayer journey line illustration</title>
+
+  <g stroke-width="2" opacity=".48">
+    <path d="M48 286c31-7 66-11 105-9m-89 23c44-7 94-5 141 0m5-23c29-5 56-7 78-6m220-27c66-3 119-1 172 4m-474 81c27 0 50 1 73 5m310-9c47-4 99-2 161 7"/>
+    <path d="M89 100c12-5 24-7 35-4m-19-9c20-8 37-9 61-4m-6-24c14-4 27-4 39-1m429 1c14-4 26-3 38 1m-15 11c12-5 30-4 46 0m-10 72c15-5 32-5 45 0"/>
+    <path d="M259 53c-12 10-9 32 8 41 9 4 18 1 24-4-17 18-44 7-48-11-2-11 4-22 16-26Z" stroke-width="2.35"/>
+    <circle cx="219" cy="73" r="2.1" fill="#000" stroke="none"/>
+    <circle cx="282" cy="67" r="1.7" fill="#000" stroke="none"/>
+    <circle cx="306" cy="52" r="2.2" fill="#000" stroke="none"/>
+    <circle cx="573" cy="58" r="2.2" fill="#000" stroke="none"/>
+    <circle cx="693" cy="95" r="2.1" fill="#000" stroke="none"/>
+    <circle cx="706" cy="79" r="1.7" fill="#000" stroke="none"/>
+  </g>
+
+  <g stroke-width="3.3">
+    <path d="M78 143 174 104 269 139v108l-95 42-96-41Z" fill="#000" fill-opacity=".075"/>
+    <path d="m78 143 96 39 95-43m-95 43v107"/>
+    <path d="m79 168 95 39 94-41m-188 13 94 39 94-40" stroke-width="2.25"/>
+    <path d="m135 179 10 4m-35-14 9 4m29 12 9 4m34 7 10-4m6-2 9-4m20-8 13-5m-147 51 10 5m16 7 11 4m-33-57 10 4m14 6 8 4m103-5 11-5" stroke-width="1.65" opacity=".64"/>
+    <path d="m203 238 30-13v-32l-30 13Zm5-3v-25l20-9v25m-9-14.5v10.5" stroke-width="2.2"/>
+    <path d="m91 237 64 28m38 1 59-26" stroke-width="1.5" opacity=".64"/>
+  </g>
+
+  <g stroke-width="3.05">
+    <path d="M351 236v-65h55m144 0h50v65m-241 0h228m-229-55h238m-186-9v-16h138v16"/>
+    <path d="M412 155c-1-25 18-42 40-56 16-10 24-17 27-28 5 11 12 18 28 28 21 14 40 31 39 56Z" fill="#000" fill-opacity=".075"/>
+    <path d="M427 152c4-20 22-35 32-42 11-8 17-14 21-21m0-32v-6m0 20V57" stroke-width="1.8" opacity=".7"/>
+    <path d="M371 171c0-15 9-21 22-30 12 9 21 15 21 30m137 0c0-15 9-21 22-30 12 9 21 15 21 30" stroke-width="2.25"/>
+    <path d="M330 240v-83h28v52m-31-52v-9h34v9m-29-9v-34h24v34m-24-34 3-8 9-8 9 8 3 8m-12-16V87m-9 46h18m237 76v-52h28v82m-31-82v-9h34v9m-29-9v-34h24v34m-24-34 3-8 9-8 9 8 3 8m-12-16V87m-9 46h18" stroke-width="2.35"/>
+    <path d="M370 234v-22c0-7 6-13 12-17 7 4 13 10 13 17v22m13 0v-22c0-7 6-13 12-17 7 4 13 10 13 17v22m16 0v-24c0-9 7-15 15-20 8 5 15 11 15 20v24m15 0v-22c0-7 6-13 13-17 7 4 13 10 13 17v22m13 0v-22c0-7 6-13 13-17 7 4 13 10 13 17v14" stroke-width="2.15" opacity=".86"/>
+    <path d="M358 246h181m-170 8h157m-193-27h18m252-1h19" stroke-width="1.65" opacity=".58"/>
+  </g>
+
+  <g stroke-width="2.4">
+    <path d="M371 282c-30-13-71-20-91-7-17 12-1 34 28 48 39 19 100 31 143 19 23-6 32-18 21-32-18-23-63-40-101-28Zm99 37 23-17 10 1 6 7-2 8-11 1-23 9m36-11c11 3 24 15 25 28m-25-27c10 7 15 20 15 30m-16-30c5 8 8 22 5 31" stroke-width="1.55" opacity=".68"/>
+    <g fill="#000" fill-opacity=".086">
+      <circle cx="290" cy="271" r="5.8"/><circle cx="307" cy="269" r="5.8"/><circle cx="324" cy="270" r="5.8"/><circle cx="341" cy="274" r="5.8"/>
+      <circle cx="357" cy="278" r="5.8"/><circle cx="376" cy="281" r="5.8"/><circle cx="394" cy="282" r="5.8"/><circle cx="412" cy="285" r="5.8"/>
+      <circle cx="430" cy="290" r="5.8"/><circle cx="447" cy="298" r="5.8"/><circle cx="460" cy="307" r="5.8"/><circle cx="472" cy="320" r="5.8"/>
+      <circle cx="467" cy="334" r="5.8"/><circle cx="451" cy="342" r="5.8"/><circle cx="434" cy="346" r="5.8"/><circle cx="416" cy="347" r="5.8"/>
+      <circle cx="398" cy="346" r="5.8"/><circle cx="380" cy="343" r="5.8"/><circle cx="362" cy="340" r="5.8"/><circle cx="345" cy="335" r="5.8"/>
+      <circle cx="328" cy="330" r="5.8"/><circle cx="312" cy="324" r="5.8"/><circle cx="297" cy="316" r="5.8"/><circle cx="284" cy="306" r="5.8"/>
+      <circle cx="276" cy="292" r="5.8"/><circle cx="278" cy="280" r="5.8"/>
+    </g>
+  </g>
+
+  <g stroke-width="3.05">
+    <path d="M647 256c-25-19-62-23-95-14l-20 46c42-8 81 0 115 20 34-20 72-28 115-20l-21-46c-33-9-69-5-94 14ZM647 256v52" fill="#000" fill-opacity=".065"/>
+    <path d="m552 242-28 45 6 8c40-4 81 3 117 21 37-18 77-25 117-21l6-8-29-45" stroke-width="2.15"/>
+    <path d="m576 302 108 54h32l-57-33m61-21-108 54h-32l46-30m2 8 8 5m28-7-9 6" stroke-width="2.45"/>
+    <path d="M565 253c21-3 47 1 67 10m-73 1c23-2 50 3 69 11m-73 0c28 1 51 5 71 12m40-24c20-9 46-13 67-10m-62 22c19-8 44-13 66-11m-64 23c20-7 43-11 68-12" stroke-width="1.65" opacity=".64"/>
+    <path d="M558 348c15-3 25-3 43-2m93 8c27-5 51-5 76-2" stroke-width="1.55" opacity=".48"/>
+  </g>
+</svg>

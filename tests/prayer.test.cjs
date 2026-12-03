@@ -6,6 +6,7 @@ const { NAMAZ_STORAGE_KEYS } = require('@/features/namaz/constants/storageKeys')
 const { calculatePrayerDay, calculatePrayerDays, prayerScheduleFor } = require('@/features/namaz/utils/prayerTimesApi')
 const { shiftDateKey, zonedDateKey } = require('@/features/namaz/utils/dateHelpers')
 const { getNextPrayer, buildPrayerWindows, buildPrayerDate } = require('@/features/namaz/utils/prayerSchedule')
+const { prayerOverview } = require('@/features/namaz/utils/prayerOverview')
 const { computeIftarSehriTimes } = require('@/features/namaz/modes/ramadan')
 const { computePrayerTimeConfig } = require('@/features/namaz/utils/azanJamatConfig')
 const { useLogsStore, getCompletedPrayerCount, getPrayerStatusFromLog } = require('@/features/namaz/store/logsStore')
@@ -90,6 +91,20 @@ test('fallback city, unset zone, invalid method/date/coordinates and polar day n
   assert.ok(schedule(manual, 99).error)
   assert.ok(schedule(manual, 5, '2025-02-29').error)
   assert.ok(schedule({ ...manual, latitude: 89, longitude: 20, timezone: 'Europe/Oslo' }, 5, '2026-06-21').error)
+})
+
+test('dashboard keeps the current window and next prayer separate across saved-zone midnight', () => {
+  const zone = 'America/New_York'
+  const location = { ...input, latitude: 40.71, longitude: -74, timezone: zone, source: 'manual' }
+  const now = new Date('2026-12-04T05:10:00Z')
+  const { days } = prayerScheduleFor(location, 2, 'shafi', '2026-12-04')
+  const frame = prayerOverview(days, zone, now)
+  assert.equal(frame.current.prayer, 'isha')
+  assert.equal(zonedDateKey(frame.current.start, zone), '2026-12-03')
+  assert.equal(frame.next.name, 'fajr')
+  assert.equal(zonedDateKey(new Date(frame.next.timestamp), zone), '2026-12-04')
+  assert.deepEqual(prayerOverview(days, 'Asia/Dhaka', now), { current: null, next: null })
+  assert.deepEqual(prayerOverview(days, 'Invalid/Zone', now), { current: null, next: null })
 })
 
 test('Home and Namaz count live marks under the unchanged prayer log key', () => {

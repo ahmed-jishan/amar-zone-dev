@@ -1,14 +1,17 @@
 'use client';
 
 import { useEffect, useMemo, useState, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Flame, Trophy, Target, Star, TrendingUp, Calendar, Sparkles } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Calendar, Sparkles } from 'lucide-react';
 import StreakRing from '@/components/ui/StreakRing';
 import StreakFlame from '@/components/ui/StreakFlame';
-import TierBadge, { getStreakTier, getNextTier, getTierProgress } from '@/components/ui/TierBadge';
+import TierBadge, { getStreakTier, getTierProgress } from '@/components/ui/TierBadge';
 import MilestoneCelebration from '@/components/ui/MilestoneCelebration';
+import { useLogsStore } from '../../store/logsStore';
+import { getDashboardWeek } from '../../utils/dashboardPrayerLog';
 
 interface Props {
+  date: string;
   currentStreak: number;
   bestStreak: number;
   todayProgress: number;
@@ -28,8 +31,7 @@ const COPY = {
     progressTitle: 'আজকের অগ্রগতি',
     days: 'দিন',
     nextTier: 'পরবর্তী স্তর',
-    keepGoing: 'চালিয়ে যান',
-    perfectWeek: 'নিখুঁত সপ্তাহ',
+    week: 'গত ৭ দিনের হিসাব',
   },
   en: {
     title: 'Prayer Streak',
@@ -42,8 +44,7 @@ const COPY = {
     progressTitle: "Today's progress",
     days: 'days',
     nextTier: 'Next tier',
-    keepGoing: 'Keep going',
-    perfectWeek: 'Perfect week',
+    week: 'Last 7 days',
   },
 };
 
@@ -64,20 +65,6 @@ function getMotivation(streak: number, language: 'bn' | 'en') {
   return 'আজ থেকেই শুরু করুন — প্রতিটি নামাজ আল্লাহর কাছাকাছি নিয়ে যায়।';
 }
 
-function getLast7Days(): string[] {
-  const days: string[] = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const dayName = d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 2);
-    days.push(dayName);
-  }
-  return days;
-}
-
-// Simple day label
-const DAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-
 const CONTAINER = {
   hidden: { opacity: 0 },
   show: {
@@ -91,11 +78,11 @@ const ITEM = {
   show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [0.16, 1, 0.3, 1] as const } },
 };
 
-export default function DailyStreakWidget({ currentStreak, bestStreak, todayProgress, totalPrayers, language }: Props) {
+export default function DailyStreakWidget({ date, currentStreak, bestStreak, todayProgress, totalPrayers, language }: Props) {
   const t = COPY[language];
+  const logs = useLogsStore((state) => state.logs);
   const [mounted, setMounted] = useState(false);
   const [showMilestone, setShowMilestone] = useState(false);
-  const [prevStreak, setPrevStreak] = useState(currentStreak);
   const prevStreakRef = useRef(currentStreak);
 
   const pct = totalPrayers > 0 ? (todayProgress / totalPrayers) * 100 : 0;
@@ -114,30 +101,18 @@ export default function DailyStreakWidget({ currentStreak, bestStreak, todayProg
       }
     }
     prevStreakRef.current = currentStreak;
-    setPrevStreak(currentStreak);
   }, [currentStreak]);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Generate random-ish data for the mini timeline (last 7 days)
-  const timelineData = useMemo(() => {
-    const today = new Date();
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(today);
-      d.setDate(d.getDate() - (6 - i));
-      const dayOfWeek = d.getDay();
-      // Simulate some data based on day progression
-      const base = currentStreak - (6 - i);
-      const val = base > 0 ? Math.min(Math.max(base, 0), 5) : Math.max(5 - (6 - i) * 0.7, 0);
-      return {
-        label: DAY_LABELS[dayOfWeek],
-        value: Math.round(Math.min(Math.max(val, 0), 5)),
-        isToday: i === 6,
-      };
-    });
-  }, [currentStreak]);
+  const timelineData = useMemo(() => getDashboardWeek(logs, date), [logs, date]);
+  const weekFormat = useMemo(() => ({
+    weekday: new Intl.DateTimeFormat(language, { weekday: 'short', timeZone: 'UTC' }),
+    day: new Intl.DateTimeFormat(language, { day: 'numeric', timeZone: 'UTC' }),
+    fullDate: new Intl.DateTimeFormat(language, { dateStyle: 'full', timeZone: 'UTC' }),
+  }), [language]);
 
   const milestoneMessage = useMemo(() => {
     if (currentStreak === 3) return language === 'bn' ? '৩ দিনের ধারা!' : '3-Day Streak!';
@@ -171,7 +146,7 @@ export default function DailyStreakWidget({ currentStreak, bestStreak, todayProg
         variants={CONTAINER}
         initial="hidden"
         animate="show"
-        className="relative overflow-hidden rounded-2xl nz-elevated-panel nz-streak-card"
+        className="sahn-card relative overflow-hidden rounded-2xl"
       >
         {/* Spiritual motif overlay */}
         <div
@@ -193,7 +168,7 @@ export default function DailyStreakWidget({ currentStreak, bestStreak, todayProg
           <motion.div variants={ITEM} className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <StreakFlame streak={currentStreak} size={18} />
-              <span className="text-sm font-semibold tracking-tight nz-text">{t.title}</span>
+              <h2 className="text-sm font-semibold tracking-tight nz-text">{t.title}</h2>
             </div>
             <TierBadge streak={currentStreak} language={language} size="sm" showProgress={false} />
           </motion.div>
@@ -294,38 +269,40 @@ export default function DailyStreakWidget({ currentStreak, bestStreak, todayProg
             )}
           </motion.div>
 
-          {/* ── Mini Timeline ── */}
           <motion.div variants={ITEM}>
             <div className="flex items-center gap-2 mb-2">
-              <Calendar size={11} style={{ color: 'var(--nz-muted)' }} />
-              <span className="text-[10px] font-semibold tracking-wide uppercase" style={{ color: 'var(--nz-muted)' }}>
-                {language === 'bn' ? 'সাপ্তাহিক ধারা' : 'Weekly streak'}
-              </span>
+              <Calendar size={14} aria-hidden="true" className="text-[var(--sahn-muted)]" />
+              <h3 className="text-xs font-semibold text-[var(--sahn-muted)]">{t.week}</h3>
             </div>
-            <div className="nz-streak-timeline">
-              {timelineData.map((day, i) => (
-                <div key={i} className="nz-streak-timeline-day">
-                  <div
-                    className="nz-streak-timeline-bar"
-                    style={{
-                      height: `${Math.max(day.value * 20, 4)}px`,
-                      background: day.isToday
-                        ? `linear-gradient(180deg, ${tier.color}, var(--nz-accent-strong))`
-                        : day.value >= 5
-                          ? 'var(--nz-accent-strong)'
-                          : day.value >= 3
-                            ? 'var(--nz-accent)'
-                            : day.value > 0
-                              ? 'var(--nz-accent-soft)'
-                              : 'var(--nz-accent-softer)',
-                      opacity: day.isToday ? 1 : 0.7,
-                      boxShadow: day.isToday ? `0 0 8px ${tier.glowColor}` : 'none',
-                    }}
-                  />
-                  <span className="nz-streak-timeline-label">{day.label}</span>
-                </div>
-              ))}
-            </div>
+            <ol className="grid grid-cols-7 gap-1">
+              {timelineData.map(({ date: dayDate, completed }) => {
+                const day = new Date(`${dayDate}T12:00:00Z`);
+                const isToday = dayDate === date;
+                const label = weekFormat.fullDate.format(day);
+                return (
+                  <li key={dayDate} className="flex min-w-0 flex-col items-center gap-1 text-[11px] tabular-nums">
+                    <span aria-hidden="true" className="flex h-8 w-2.5 items-end overflow-hidden rounded-full bg-[var(--sahn-alt)] ring-1 ring-[color:var(--sahn-line)]">
+                      {completed > 0 && totalPrayers > 0 && (
+                        <span className="w-full rounded-full bg-[var(--sahn-accent)]" style={{ height: `${completed / totalPrayers * 100}%` }} />
+                      )}
+                    </span>
+                    <time
+                      dateTime={dayDate}
+                      aria-current={isToday ? 'date' : undefined}
+                      title={label}
+                      className={`w-full text-center leading-tight ${isToday ? 'font-bold text-[var(--sahn-accent)]' : 'text-[var(--sahn-muted)]'}`}
+                    >
+                      <span className="sr-only">{label}: </span>
+                      <span aria-hidden="true" className="block truncate">{weekFormat.weekday.format(day)}</span>
+                      <span aria-hidden="true">{weekFormat.day.format(day)}</span>
+                    </time>
+                    <span className="font-semibold">
+                      {completed.toLocaleString(language)}/{totalPrayers.toLocaleString(language)}<span className="sr-only"> {t.completed}</span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
           </motion.div>
 
           {/* ── Tier Progress ── */}

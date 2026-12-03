@@ -4,8 +4,7 @@ import { useState } from 'react';
 import { openExactAlarmSettings } from '@/lib/native/azan';
 import { usePrayerDelivery } from '../hooks/useAzanScheduler';
 import { usePrayerClock } from '../hooks/usePrayerTimes';
-import { getNextPrayer } from '../utils/prayerSchedule';
-import { PRAYER_NAME_LABELS } from '../constants/prayerNames';
+import { formatPrayerAlertTime } from '../utils/prayerDelivery';
 import type { PrayerTimesResponse } from '../types/prayer.types';
 
 const messages = {
@@ -15,26 +14,45 @@ const messages = {
   empty: ['No eligible alarms in the next seven dates. Check prayer times and quiet hours.', 'পরবর্তী সাত দিনে কোনো অ্যালার্ম নেই। নামাজের সময় ও নীরব সময় দেখুন।'],
   permission: ['Delivery is blocked. Allow notifications, then reopen and unlock the app.', 'নোটিফিকেশনের অনুমতি দিয়ে আবার অ্যাপ খুলে আনলক করুন।'],
   exact: ['Delivery is paused. Allow Alarms & reminders in Android settings.', 'অ্যালার্ম বন্ধ। Android সেটিংসে Alarms & reminders চালু করুন।'],
-  channel: ['A prayer notification channel is blocked. Check Android notification settings.', 'নামাজের নোটিফিকেশন চ্যানেল বন্ধ। Android সেটিংস দেখুন।'],
+  unconfirmed: ['No upcoming Android alarm is confirmed.', 'সামনের কোনো Android অ্যালার্ম নিশ্চিত করা যায়নি।'],
   unsupported: ['Prayer alerts are not available on this platform.', 'এই প্ল্যাটফর্মে নামাজের নোটিফিকেশন উপলব্ধ নেই।'],
-  error: ['Could not confirm prayer alert delivery. Check device or browser settings and reopen the app.', 'নামাজের নোটিফিকেশন নিশ্চিত করা যায়নি। সেটিংস দেখে অ্যাপ আবার খুলুন।'],
-  android: ['Android alarms cover up to seven dates. Reopen and unlock the app to refill. Force-stop, battery limits, silent channels or Do Not Disturb can delay, shorten or mute alerts.', 'Android অ্যালার্ম সর্বোচ্চ সাত দিনের। আবার অ্যাপ খুলে আনলক করলে সময় বাড়বে। ফোর্স স্টপ, ব্যাটারি বা নীরব সেটিংসে দেরি হতে পারে বা শব্দ নাও শোনা যেতে পারে।'],
-  browser: ['Keep the unlocked app tab in focus. A sleeping or closed browser cannot deliver these alerts; autoplay may block sound.', 'আনলক করা অ্যাপের ট্যাব সক্রিয় রাখুন। বন্ধ বা সুপ্ত ব্রাউজারে নোটিফিকেশন কাজ করে না; অডিও বন্ধ থাকতে পারে।'],
+  error: ['Could not confirm prayer alert status. Check device or browser settings and reopen the app.', 'নামাজের নোটিফিকেশনের অবস্থা নিশ্চিত করা যায়নি। সেটিংস দেখে অ্যাপ আবার খুলুন।'],
+  android: ['Android alarms cover up to seven dates. Reopen and unlock the app to refill. Arming does not verify delivery or sound; force-stop, battery limits or silent settings can interrupt alerts.', 'Android অ্যালার্ম সর্বোচ্চ সাত দিনের। সময় বাড়াতে আবার অ্যাপ খুলে আনলক করুন। অ্যালার্ম সেট হলেও নোটিফিকেশন বা শব্দের নিশ্চয়তা নেই; ফোর্স স্টপ, ব্যাটারির সীমা বা নীরব সেটিংসে বাধা পড়তে পারে।'],
+  browser: ['Foreground only: keep the unlocked tab in focus. No background alerts. Browser settings may block notifications or sound.', 'শুধু সামনে খোলা, আনলক করা ট্যাবে কাজ করে। পেছনে নোটিফিকেশন চলে না। ব্রাউজার নোটিফিকেশন বা শব্দ আটকাতে পারে।'],
 } as const;
 
-export default function PrayerReminderStatus({ language, days }: { language: 'bn' | 'en'; days?: PrayerTimesResponse[] }) {
-  const { state, alarms } = usePrayerDelivery();
+const alarmLabels = { azan: ['Azan', 'আজান'], reminder: ['Reminder', 'রিমাইন্ডার'] } as const;
+
+export default function PrayerReminderStatus({ language }: { language: 'bn' | 'en'; days?: PrayerTimesResponse[] }) {
+  const { state, alarms, timezone, blockedKinds, browserAlertFailed } = usePrayerDelivery();
   const now = usePrayerClock();
   const [settingsError, setSettingsError] = useState(false);
   const bn = language === 'bn';
+  const lang = bn ? 1 : 0;
   const next = (state === 'android' || state === 'browser') ? alarms.find(a => a.time > +now) : null;
-  const prayer = days && getNextPrayer(days, now);
-  return <div className="rounded-2xl p-4 nz-card" role="status">
-    <h3 className="text-sm font-semibold nz-accent">{bn ? 'আজান ও রিমাইন্ডার' : 'Azan & reminders'}</h3>
-    {prayer && <p className="mt-2 font-semibold nz-text">{bn ? 'পরের ওয়াক্ত' : 'Next prayer'}: {PRAYER_NAME_LABELS[prayer.name][language]} · {prayer.time} {days?.[0]?.timezone}</p>}
-    {next && <p className="mt-2 font-semibold nz-text">{bn ? 'পরের অ্যালার্ম' : 'Next alert'}: {next.label} · {new Date(next.time).toLocaleString(bn ? 'bn-BD' : 'en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })}</p>}
-    <p className="mt-1 text-sm nz-muted">{messages[state][bn ? 1 : 0]}</p>
-    {state === 'exact' && <button type="button" className="mt-2 underline" onClick={() => void openExactAlarmSettings().catch(() => setSettingsError(true))}>{bn ? 'অ্যালার্ম সেটিংস খুলুন' : 'Open alarm settings'}</button>}
-    {state === 'exact' && settingsError && <p>{bn ? 'ফোনের সেটিংস থেকে অনুমতি দিন।' : 'Open Alarms & reminders from the device settings.'}</p>}
-  </div>;
+  const clock = next ? formatPrayerAlertTime(next.time, timezone, language) : null;
+  const blocked = blockedKinds === 'unknown'
+    ? (bn ? 'নামাজের একটি নোটিফিকেশন চ্যানেল বন্ধ।' : 'Android reports a blocked prayer notification channel.')
+    : blockedKinds.length > 0
+      ? `${bn ? 'বন্ধ চ্যানেল' : 'Blocked channels'}: ${blockedKinds.map(kind => alarmLabels[kind][lang]).join(', ')}.`
+      : null;
+
+  return <section className="sahn-card nz-card rounded-2xl p-4">
+    <h3 className="text-sm font-semibold nz-accent" style={{ color: 'var(--sahn-accent, var(--nz-accent))' }}>{bn ? 'আজান ও রিমাইন্ডার' : 'Azan & reminders'}</h3>
+    <div className="mt-2 space-y-2 text-sm nz-muted" style={{ color: 'var(--sahn-muted, var(--nz-muted))' }} role="status">
+      {next && clock ? <p>
+        <span className="block text-xs">{state === 'android' ? (bn ? 'Android-এ সেট করা পরের অ্যালার্ম' : 'Next alarm armed by Android') : (bn ? 'সক্রিয় ট্যাবের পরের নোটিফিকেশন' : 'Next foreground alert')}</span>
+        <strong className="block font-semibold nz-text" style={{ color: 'var(--sahn-ink, var(--nz-text))' }}>{next.label} · {alarmLabels[next.kind][lang]}</strong>
+        <time dateTime={new Date(next.time).toISOString()}>{clock}</time> · {timezone}
+      </p> : state === 'android' ? <p>{messages.unconfirmed[lang]}</p> : state === 'browser' && <p>{bn ? 'সক্রিয় ট্যাবের জন্য সামনের কোনো নোটিফিকেশন নেই।' : 'No upcoming foreground alert.'}</p>}
+      {blocked && <p>{blocked} {bn ? 'Android নোটিফিকেশন সেটিংস দেখুন।' : 'Check Android notification settings.'}</p>}
+      <p>{messages[state][lang]}</p>
+      {browserAlertFailed && <p>{bn ? 'ব্রাউজারে একটি নোটিফিকেশন বা শব্দ চালানো যায়নি।' : 'A browser notification or sound could not start.'}</p>}
+      {state === 'exact' && settingsError && <p>{bn ? 'ফোনের সেটিংস থেকে অনুমতি দিন।' : 'Open Alarms & reminders from the device settings.'}</p>}
+    </div>
+    {state === 'exact' && <button type="button" className="sahn-button mt-2 min-h-11 text-sm underline nz-accent" onClick={() => {
+      setSettingsError(false);
+      void openExactAlarmSettings().catch(() => setSettingsError(true));
+    }}>{bn ? 'অ্যালার্ম সেটিংস খুলুন' : 'Open alarm settings'}</button>}
+  </section>;
 }
