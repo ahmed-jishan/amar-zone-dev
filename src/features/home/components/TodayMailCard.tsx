@@ -11,6 +11,7 @@ import { offsetDay } from '@/lib/utils/helpers'
 import { selectTodayMail } from '../today'
 
 type DayProps = { today: string; bn: boolean }
+const FOLLOW_UP_PREVIEW = 2
 
 function MailRow({ task, due, today, bn, onFinish }: DayProps & { task: Task; due: string; onFinish: (message: string) => void }) {
   const [day, setDay] = useState('')
@@ -64,8 +65,10 @@ export default function TodayMailCard({ today, bn }: DayProps) {
   const lanes = useMemo(() => selectTodayMail(tasks, today), [tasks, today])
   const hasDue = lanes.reply.length > 0 || lanes.waiting.length > 0
   const hasTracked = tasks.some(t => waitingMailSource(t))
+  const hasMore = lanes.reply.length > FOLLOW_UP_PREVIEW || lanes.waiting.length > FOLLOW_UP_PREVIEW
   const heading = useRef<HTMLHeadingElement>(null)
   const [notice, setNotice] = useState('')
+  const [expanded, setExpanded] = useState(false)
   function onFinish(message: string) {
     setNotice(message)
     // The action's row leaves the queue. Keep keyboard focus in this card.
@@ -78,16 +81,19 @@ export default function TodayMailCard({ today, bn }: DayProps) {
     </div>
     {hasTracked && <div className="today-mail-links"><Link className="today-link" href="/mail/?view=replies" prefetch={false}>{bn ? 'নতুন উত্তর দেখুন' : 'Review new replies'} <span aria-hidden="true">→</span></Link></div>}
     {!hasDue && <p className="today-empty">{bn ? 'আজ কোনো মেইল ফলো-আপ বাকি নেই।' : 'No mail follow-ups due.'}</p>}
-    {hasDue && <div className="today-mail-lanes">
+    {hasDue && <div className="today-mail-lanes" id="today-mail-lanes">
       {(['reply', 'waiting'] as const).map(lane => <section key={lane} aria-labelledby={`today-mail-${lane}`}>
         <h3 id={`today-mail-${lane}`}>
           {lane === 'reply' ? <Reply size={17} aria-hidden="true" /> : <Clock3 size={17} aria-hidden="true" />}
           {lane === 'reply' ? (bn ? 'উত্তর দিতে হবে' : 'Needs reply') : (bn ? 'উত্তরের অপেক্ষায়' : 'Waiting for reply')}
           <span>{lanes[lane].length.toLocaleString(bn ? 'bn-BD' : 'en-BD')}</span>
         </h3>
-        {lanes[lane].length ? <ol>{lanes[lane].map(({ task, due }) => <MailRow key={task.id} task={task} due={due} today={today} bn={bn} onFinish={onFinish} />)}</ol> : <p className="today-empty">{bn ? 'কিছু বাকি নেই।' : 'Nothing due.'}</p>}
+        {lanes[lane].length ? <ol>{(expanded ? lanes[lane] : lanes[lane].slice(0, FOLLOW_UP_PREVIEW)).map(({ task, due }) => <MailRow key={task.id} task={task} due={due} today={today} bn={bn} onFinish={onFinish} />)}</ol> : <p className="today-empty">{bn ? 'কিছু বাকি নেই।' : 'Nothing due.'}</p>}
       </section>)}
     </div>}
-    <p className="sr-only" role="status">{notice}</p>
+    {hasMore && <button type="button" className="today-mail-btn today-mail-more" aria-expanded={expanded} aria-controls="today-mail-lanes" onClick={() => setExpanded(!expanded)}>
+      {expanded ? (bn ? 'কম দেখুন' : 'Show fewer follow-ups') : (bn ? 'সব ফলো-আপ দেখুন' : 'Show all follow-ups')}
+    </button>}
+    <p className={notice ? 'today-status' : 'sr-only'} role="status">{notice}</p>
   </section>
 }

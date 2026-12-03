@@ -5,6 +5,7 @@ import { ListPlus, NotebookPen, ReceiptText } from 'lucide-react'
 import { useLocalDay } from '@/app/(tabs)/tasks/hooks/useLocalDay'
 import SafeRender from '@/components/shared/SafeRender'
 import { HomePanelLink } from './HomeTabs'
+import TodayDayline from './TodayDayline'
 import NamazPulseCard from './NamazPulseCard'
 import TodayFocusCard from './TodayFocusCard'
 import TodayMailCard from './TodayMailCard'
@@ -16,15 +17,14 @@ export default function DashboardView({ bn, path }: { bn: boolean; path: string 
   const date = new Date(`${today}T12:00:00`).toLocaleDateString(bn ? 'bn-BD' : 'en-BD', { weekday: 'long', month: 'long', day: 'numeric' })
   return (
     <>
-      <header className="today-dateline">
-        <h1 className="today-heading">{bn ? 'আজ' : 'Today'}</h1>
-        <time dateTime={today}>{date}</time>
-      </header>
+      <SafeRender name="Dayline" fallback={<h1 className="today-heading">{bn ? 'আজ' : 'Today'}</h1>}><TodayDayline bn={bn} today={today} date={date} /></SafeRender>
+      <p className="rhythm-section-label">{bn ? 'দ্রুত যোগ করুন' : 'Quick capture'}</p>
       <nav className="today-actions" aria-label={bn ? 'দ্রুত যোগ করুন' : 'Quick capture'}>
-        <Link href="/tasks/?action=add" prefetch={false}><ListPlus size={19} />{bn ? 'কাজ যোগ' : 'Add task'}</Link>
-        <Link href="/money/?action=expense" prefetch={false}><ReceiptText size={19} />{bn ? 'খরচ লিখুন' : 'Log expense'}</Link>
-        <HomePanelLink href={`${path}?panel=notes&action=add`}><NotebookPen size={19} />{bn ? 'নোট লিখুন' : 'Write note'}</HomePanelLink>
+        <Link href="/tasks/?action=add" prefetch={false}><ListPlus size={19} aria-hidden="true" />{bn ? 'কাজ যোগ' : 'Add task'}</Link>
+        <Link href="/money/?action=expense" prefetch={false}><ReceiptText size={19} aria-hidden="true" />{bn ? 'খরচ লিখুন' : 'Log expense'}</Link>
+        <HomePanelLink href={`${path}?panel=notes&action=add`}><NotebookPen size={19} aria-hidden="true" />{bn ? 'নোট লিখুন' : 'Write note'}</HomePanelLink>
       </nav>
+      <h2 className="rhythm-overview-title">{bn ? 'এক নজরে' : 'At a glance'}</h2>
       <div className="today-sections">
         <SafeRender name="Prayer" fallback={<Link className="today-card today-link" href="/namaz/" prefetch={false}>{bn ? 'সময় ও লগ দেখতে নামাজ খুলুন' : 'Open Prayer for times and logs'}</Link>}><NamazPulseCard /></SafeRender>
         <SafeRender name="Tasks" fallback={<Link className="today-card today-link" href="/tasks/" prefetch={false}>{bn ? 'তালিকা দেখতে কাজ খুলুন' : 'Open the task list'}</Link>}><TodayFocusCard today={today} bn={bn} /></SafeRender>

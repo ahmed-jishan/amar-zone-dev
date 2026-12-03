@@ -1,0 +1,213 @@
+.home-root[data-dayline] {
+  --rhythm-ink: #162e2b;
+  --rhythm-muted: #46625c;
+  --rhythm-accent: #0a6555;
+  --rhythm-paper: #f7fbf9;
+  --rhythm-line: #c5d9d0;
+  --rhythm-rim: rgb(255 255 255 / .96);
+  --rhythm-plate: #e5f3ed;
+  --rhythm-pool: rgb(91 202 162 / .41);
+  --rhythm-blue: rgb(154 192 233 / .43);
+  --rhythm-button: #116651;
+  --rhythm-button-ink: #f6fffb;
+  --dayline-tint: rgb(237 253 246 / .52);
+  --dayline-clear: rgb(241 255 250 / .36);
+  --dayline-sheen: rgb(255 255 255 / .8);
+  --dayline-edge: rgb(66 122 104 / .34);
+  --dayline-shadow: rgb(19 59 49 / .15);
+  --dayline-selection: rgb(119 190 165 / .2);
+  --dayline-primary-top: rgb(19 116 93 / .96);
+  --dayline-primary-base: rgb(11 84 69 / .94);
+  --hm-text: var(--rhythm-ink);
+  --hm-text-soft: var(--rhythm-muted);
+  --hm-muted: var(--rhythm-muted);
+  --hm-surface: var(--rhythm-paper);
+  --hm-surface-strong: var(--rhythm-paper);
+  --hm-border: var(--rhythm-line);
+  --hm-border-strong: var(--rhythm-line);
+  --hm-soft: var(--rhythm-plate);
+  --hm-accent: var(--rhythm-accent);
+  --hm-accent-strong: var(--rhythm-accent);
+  --hm-accent-soft: var(--dayline-selection);
+  --hm-accent-softer: var(--rhythm-plate);
+  background: radial-gradient(ellipse 34rem 25rem at 89% 4rem, #d5eee3, transparent 95%), #eff5f2;
+}
+
+.dark .home-root[data-dayline] {
+  --rhythm-ink: #edf9f5;
+  --rhythm-muted: #b5d2c9;
+  --rhythm-accent: #a9ead2;
+  --rhythm-paper: #172522;
+  --rhythm-line: #3d5a51;
+  --rhythm-rim: rgb(208 255 237 / .32);
+  --rhythm-plate: #203d35;
+  --rhythm-pool: rgb(94 207 166 / .25);
+  --rhythm-blue: rgb(104 156 207 / .25);
+  --rhythm-button: #b8f1dc;
+  --rhythm-button-ink: #173c31;
+  --dayline-tint: rgb(24 51 45 / .59);
+  --dayline-clear: rgb(21 55 49 / .42);
+  --dayline-sheen: rgb(214 255 241 / .26);
+  --dayline-edge: rgb(180 236 216 / .37);
+  --dayline-shadow: rgb(0 15 12 / .37);
+  --dayline-selection: rgb(127 224 190 / .17);
+  --dayline-primary-top: rgb(205 253 233 / .95);
+  --dayline-primary-base: rgb(160 229 206 / .92);
+  background: radial-gradient(ellipse 34rem 25rem at 90% 3rem, #192f2a, transparent 95%), #101d1b;
+}
+
+.home-root[data-dayline] .today-sheet { width: min(100%, 70rem); padding-top: .85rem; }
+.home-root[data-dayline] :is(.today-tabs, .today-actions) {
+  border: 1px solid var(--dayline-edge);
+  background: var(--rhythm-paper);
+  box-shadow: inset 0 1px var(--dayline-sheen), inset 0 -1px rgb(96 168 155 / .15), 0 7px 18px var(--dayline-shadow);
+}
+.home-root[data-dayline] .today-tabs { max-width: 30rem; gap: .22rem; padding: .24rem; border-radius: 999px; }
+.home-root[data-dayline] .today-tabs a {
+  min-height: 48px;
+  padding: .35rem .2rem;
+  border: 0;
+  border-radius: 999px;
+  font-size: .9rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.home-root[data-dayline] .today-tabs [aria-current] {
+  background: linear-gradient(165deg, var(--dayline-selection), transparent), var(--rhythm-plate);
+  color: var(--rhythm-accent);
+  box-shadow: inset 0 1px var(--dayline-sheen), inset 0 -2px currentColor, 0 2px 6px var(--dayline-shadow);
+}
+
+.rhythm-heading { margin: 1.2rem 0 1rem; }
+.rhythm-name { color: var(--rhythm-accent); font-size: .79rem; font-weight: 700; letter-spacing: .045em; }
+.rhythm-heading .today-heading { margin: .08em 0 .12em; font-size: clamp(2.65rem, 7.5vw, 4.55rem); line-height: 1.06; letter-spacing: -.035em; }
+.rhythm-heading time { display: flex; align-items: center; gap: .4rem; color: var(--rhythm-muted); font-size: .9rem; font-weight: 580; }
+.rhythm-heading time svg { flex: none; }
+
+.rhythm-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--rhythm-line);
+  border-radius: clamp(1.45rem, 4vw, 2rem);
+  padding: clamp(1.05rem, 3.8vw, 2.2rem);
+  background: radial-gradient(ellipse at 89% 82%, var(--rhythm-pool), transparent 50%),
+    radial-gradient(ellipse at 99% 5%, var(--rhythm-blue), transparent 64%), var(--rhythm-plate);
+  box-shadow: inset 0 1px 0 var(--rhythm-rim), 0 10px 24px rgb(12 37 31 / .12);
+}
+.rhythm-lens { position: absolute; z-index: -2; inset: 0 0 0 auto; width: min(83%, 42rem); height: 100%; opacity: .8; pointer-events: none; }
+.rhythm-hero::after { position: absolute; z-index: -1; inset: 0; content: ''; background: linear-gradient(90deg, var(--rhythm-plate) 0%, transparent 88%); pointer-events: none; }
+.rhythm-hero-content { max-width: 36rem; }
+.rhythm-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .25rem .6rem;
+  border: 1px solid var(--rhythm-line);
+  border-radius: 999px;
+  background: var(--rhythm-paper);
+  color: var(--rhythm-accent);
+  font-size: .8rem;
+  font-weight: 700;
+}
+.rhythm-kicker span { width: .45rem; height: .45rem; flex: none; border-radius: 50%; background: currentColor; }
+.rhythm-hero h2 { margin-top: .38em; font-size: clamp(1.55rem, 4.6vw, 2.65rem); font-weight: 740; line-height: 1.2; overflow-wrap: anywhere; }
+.rhythm-context { margin-top: .3rem; color: var(--rhythm-muted); font-size: .94rem; font-weight: 550; }
+.rhythm-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1rem; }
+.rhythm-hero-actions :is(a, button) { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 48px; min-width: 0; padding: .3rem .85rem; border-radius: 999px; font-size: .9rem; font-weight: 680; }
+.rhythm-hero-actions svg { flex: none; }
+.rhythm-primary {
+  background: linear-gradient(174deg, var(--dayline-primary-top), var(--dayline-primary-base));
+  color: var(--rhythm-button-ink);
+  box-shadow: inset 0 1px rgb(255 255 255 / .65), inset 0 -1px rgb(43 100 82 / .28), 0 5px 14px var(--dayline-shadow);
+}
+.rhythm-detail { border: 1px solid var(--dayline-edge); background: var(--rhythm-paper); color: var(--rhythm-ink); box-shadow: inset 0 1px var(--rhythm-rim); }
+
+.rhythm-section-label { margin: 1.05rem 0 .4rem; color: var(--rhythm-muted); font-size: .82rem; font-weight: 690; }
+.rhythm-overview-title { margin: 1.15rem 0 .45rem; color: var(--rhythm-ink); font-size: 1.26rem; font-weight: 720; }
+.home-root[data-dayline] .today-actions { gap: .2rem; margin-bottom: 0; padding: .18rem; border-radius: 1.6rem; }
+.home-root[data-dayline] .today-actions a { position: relative; min-height: 58px; border: 0; border-radius: 1.4rem; background: transparent; line-height: 1.35; overflow-wrap: anywhere; }
+.home-root[data-dayline] .today-actions a + a::before { position: absolute; inset-block: 22%; inset-inline-start: -.1rem; width: 1px; background-image: linear-gradient(transparent, var(--dayline-edge), transparent); content: ''; }
+.home-root[data-dayline] .today-actions svg { color: var(--rhythm-accent); }
+.home-root[data-dayline] .today-sections > .today-card { border-color: var(--rhythm-line); border-radius: 1.15rem; background: var(--rhythm-paper); color: var(--rhythm-ink); }
+.home-root[data-dayline] :is(a, button, select, summary):focus-visible { outline: 2px solid var(--rhythm-accent); outline-offset: 3px; }
+
+.app-shell:has(.home-root[data-dayline]) .shell-dock { border-radius: 1.85rem; box-shadow: inset 0 1px var(--shell-glint), inset 0 -1px rgb(99 191 172 / .24), 0 5px 19px rgb(11 33 29 / .2); }
+.app-shell:has(.home-root[data-dayline]) .shell-destination { border-radius: 1.6rem; }
+.app-shell:has(.home-root[data-dayline]) .shell-destination[data-center] .shell-symbol { background: none; color: inherit; }
+
+@media (min-height: 500px) {
+  .home-root[data-dayline] .today-tabs { position: sticky; inset-block-start: .5rem; z-index: 2; }
+  .app-shell:has(.home-root[data-dayline]) .shell-content { scroll-padding-block-start: max(4.5rem, 70px); }
+}
+
+@media (min-width: 840px) {
+  .home-root[data-dayline] .today-sheet { padding-top: 1.1rem; }
+  .home-root[data-dayline] .today-sections > :first-child, .home-root[data-dayline] .today-mail { grid-column: auto; }
+  .rhythm-heading { margin-top: 1.5rem; }
+  .app-shell:has(.home-root[data-dayline]) .shell-dock { border-radius: 1.75rem; }
+  .app-shell:has(.home-root[data-dayline]) .shell-nav { background: linear-gradient(175deg, var(--shell-wash), transparent 70%); }
+}
+
+@media (max-width: 440px) {
+  .rhythm-heading { margin-top: .92rem; }
+  .rhythm-lens { opacity: .55; }
+  .home-root[data-dayline] .today-actions a { flex-direction: column; }
+}
+
+@media (max-width: 370px) {
+  .rhythm-heading { margin-block: .75rem .7rem; }
+  .home-root[data-dayline] .today-task-list li { grid-template-columns: auto minmax(0, 1fr); }
+  .home-root[data-dayline] .today-task-list .today-focus { grid-column: 2; justify-self: start; }
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+    .home-root[data-dayline] :is(.today-tabs, .today-actions, .rhythm-detail) {
+      background: linear-gradient(137deg, var(--dayline-sheen) -23%, transparent 30%, transparent 76%, var(--dayline-selection)), var(--dayline-tint);
+      -webkit-backdrop-filter: blur(14px) saturate(150%);
+      backdrop-filter: blur(14px) saturate(150%);
+    }
+    .home-root[data-dayline] .rhythm-detail { background-color: var(--dayline-clear); -webkit-backdrop-filter: blur(5px) saturate(145%); backdrop-filter: blur(5px) saturate(145%); }
+    .app-shell:has(.home-root[data-dayline]) .shell-dock {
+      background: linear-gradient(136deg, var(--shell-glint) -39%, transparent 37%, transparent 70%, rgb(138 215 189 / .21)), rgb(var(--shell-glass) / .58);
+      -webkit-backdrop-filter: blur(16px) saturate(150%);
+      backdrop-filter: blur(16px) saturate(150%);
+    }
+    @media (max-width: 839px) {
+      .app-shell:has(.home-root[data-dayline]) .shell-nav::before {
+        position: absolute;
+        z-index: -1;
+        inset: -12px 0 0;
+        background: linear-gradient(transparent, rgb(var(--shell-glass) / .43));
+        pointer-events: none;
+        content: '';
+      }
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .home-root[data-dayline] :is(.today-tabs, .today-actions, .rhythm-detail) { background: var(--rhythm-paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .rhythm-hero { background: var(--rhythm-plate); box-shadow: none; }
+  .rhythm-lens, .rhythm-hero::after { display: none; }
+  .rhythm-primary { background: var(--rhythm-button); }
+  .app-shell:has(.home-root[data-dayline]) .shell-dock { background: rgb(var(--shell-glass)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+@media (forced-colors: active) {
+  .home-root[data-dayline] :is(.today-tabs, .today-actions, .rhythm-primary, .rhythm-detail),
+  .app-shell:has(.home-root[data-dayline]) .shell-dock { border: 1px solid CanvasText; background: Canvas; box-shadow: none; }
+  .home-root[data-dayline] .today-tabs [aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rhythm-hero { animation: rhythm-enter 240ms cubic-bezier(.2, .75, .3, 1) both; }
+  .home-root[data-dayline] :is(.today-tabs a, .today-actions a, .rhythm-hero-actions a, .rhythm-hero-actions button) { transition: transform 140ms ease, background-color 150ms ease; }
+  .home-root[data-dayline] :is(.today-tabs a, .today-actions a, .rhythm-hero-actions a, .rhythm-hero-actions button):active { transform: scale(.98); }
+  @keyframes rhythm-enter { from { opacity: .7; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+}
+
+@media (hover: hover) {
+  .home-root[data-dayline] :is(.today-actions a, .today-tabs a:not([aria-current]), .rhythm-detail):hover { background-color: var(--rhythm-plate); }
+}

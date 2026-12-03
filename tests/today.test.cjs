@@ -91,6 +91,19 @@ test('Today links to Replies even when its only linked waiting task is in the fu
   }
 })
 
+test('the Today mail summary previews only two due rows per lane with an expansion control', t => {
+  const React = require('react')
+  const { renderToStaticMarkup } = require('react-dom/server')
+  const MailCard = require('@/features/home/components/TodayMailCard').default
+  const tasks = ['reply', 'waiting'].flatMap(lane => [1, 2, 3].map(position => task(`${lane}-${position}`, { dueDate: day, position, mailFollowUp: { lane } })))
+  t.mock.method(require('@/lib/store/taskStore'), 'useTaskStore', selector => selector({ tasks, canComplete: () => true }))
+  const html = renderToStaticMarkup(React.createElement(MailCard, { today: day, bn: false }))
+  assert.match(html, /aria-expanded="false" aria-controls="today-mail-lanes">Show all follow-ups/)
+  assert.match(html, /\?task=reply-2/)
+  assert.match(html, /\?task=waiting-2/)
+  assert.doesNotMatch(html, /\?task=(reply|waiting)-3/)
+})
+
 test('a timestamp just after local midnight is today, not overdue', () => {
   const previous = process.env.TZ
   try {
@@ -151,6 +164,8 @@ test('the empty Today dashboard in both languages leads to actual editors, not s
   const Dashboard = require('@/features/home/components/DashboardView').default
   for (const bn of [false, true]) {
     const html = renderToStaticMarkup(React.createElement(Dashboard, { bn, path: '/home/' }))
+    assert.match(html, /id="rhythm-next"/)
+    assert.doesNotMatch(html, /preview=glass/)
     const links = Array.from(html.matchAll(/href="([^"]+)"/g), ([, href]) => new URL(href.replaceAll('&amp;', '&'), 'https://app.test'))
     const opens = (path, param, value) => links.some(url => url.pathname.replace(/\/$/, '') === path && url.searchParams.get(param) === value)
     assert.ok(opens('/tasks', 'action', 'add') && opens('/money', 'action', 'expense') && opens('/money', 'tab', 'budget'))

@@ -8,6 +8,7 @@ import DashboardView from '@/features/home/components/DashboardView'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import TabErrorBoundary from '@/components/shared/TabErrorBoundary'
 import '@/features/home/today.css'
+import '@/features/home/today-dayline.css'
 
 function PanelLoading() {
   const bn = useSettingsStore((s) => s.language === 'bn')
@@ -33,7 +34,7 @@ function HomeWorkspace() {
   const bn = useSettingsStore((s) => s.language === 'bn')
   const heading = homePanels[active][bn ? 'bn' : 'en']
   return (
-    <div className="home-root">
+    <div className="home-root" data-dayline={active === 'dashboard' || undefined}>
       <div className="today-sheet">
         <HomeTabs active={active} path={path} bn={bn} />
         {active !== 'dashboard' && <h1 className="today-heading">{heading}</h1>}

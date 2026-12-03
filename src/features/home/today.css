@@ -2,10 +2,7 @@
 .today-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; border-bottom: 1px solid var(--hm-border); }
 .today-tabs a { display: grid; place-items: center; min-height: 46px; padding: .3rem; text-align: center; color: var(--hm-muted); border-bottom: 3px solid transparent; }
 .today-tabs [aria-current] { border-bottom-color: var(--hm-accent); color: var(--hm-text); font-weight: 700; }
-.today-dateline { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .2rem 1rem; margin: 1.35rem 0 1rem; }
 .today-heading { font-size: clamp(2rem, 7vw, 3rem); line-height: 1.25; font-weight: 750; color: var(--hm-text); margin: 1rem 0; }
-.today-dateline h1 { margin: 0; }
-.today-dateline time { color: var(--hm-text-soft); font-size: .95rem; }
 .today-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; margin-bottom: 1rem; }
 .today-actions a { display: flex; min-height: 50px; align-items: center; justify-content: center; gap: .4rem; text-align: center; padding: .4rem; border: 1px solid var(--hm-border-strong); border-radius: .65rem; background: var(--hm-accent-softer); color: var(--hm-text); font-size: .89rem; font-weight: 650; }
 .today-actions a svg, .today-focus svg { flex: none; }
@@ -20,9 +17,10 @@
 .today-task-name { min-height: 48px; display: flex; flex-direction: column; justify-content: center; overflow-wrap: anywhere; }
 .today-task-name strong { font-size: .96rem; }
 .today-task-name small { font-size: .8rem; color: var(--hm-muted); }
-.today-done { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--hm-border); border-radius: 50%; color: var(--hm-text-soft); }
+.today-done { width: 48px; height: 48px; display: grid; place-items: center; border: 1px solid var(--hm-border); border-radius: 50%; color: var(--hm-text-soft); }
+.today-done:disabled { opacity: .55; cursor: not-allowed; }
 .today-focus, .today-link { min-width: 44px; min-height: 44px; display: inline-flex; gap: .35rem; justify-content: center; align-items: center; font-weight: 650; font-size: .87rem; }
-.today-focus { padding-inline: .55rem; border-radius: .55rem; color: var(--hm-text); background: var(--hm-accent-soft); }
+.today-focus { min-width: 48px; min-height: 48px; padding-inline: .55rem; border-radius: .55rem; color: var(--hm-text); background: var(--hm-accent-soft); }
 .today-link { color: var(--hm-accent-strong); }
 .dark .today-link { color: var(--hm-accent); }
 .today-mail { grid-column: 1 / -1; }
@@ -44,6 +42,10 @@
 .today-mail-links a { text-decoration: underline; text-underline-offset: .15em; }
 .today-mail-btn, .today-mail-dates input { min-height: 44px; max-width: 100%; padding: .45rem .7rem; border: 1px solid var(--hm-border-strong); border-radius: .5rem; background: var(--hm-surface); color: var(--hm-text); font-size: .85rem; }
 .today-mail-btn { font-weight: 650; cursor: pointer; }
+.today-mail-more { margin-top: .6rem; }
+.today-status, .today-action-error { margin-block: .45rem; font-size: .86rem; overflow-wrap: anywhere; }
+.today-status { color: var(--hm-text-soft); }
+.today-action-error { color: var(--hm-red); }
 .today-mail-btn:disabled { opacity: .55; cursor: not-allowed; }
 .today-mail-snooze { min-width: 0; flex: 1 1 8rem; }
 .today-mail-snooze summary { width: fit-content; align-content: center; }
