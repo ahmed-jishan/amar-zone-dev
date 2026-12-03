@@ -13,4 +13,6 @@ ios/
 .env*.local
 *.tsbuildinfo
 .next-dev*.log
+.market-provider-build/
+market-data/
 .DS_Store

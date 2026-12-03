@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "strict": true,
+    "allowJs": true,
+    "checkJs": false,
+    "skipLibCheck": true,
+    "rootDir": ".",
+    "outDir": ".market-provider-build",
+    "noEmitOnError": true
+  },
+  "include": ["services/market-provider/*.cjs", "src/features/market/feed.ts", "src/features/market/catalog.ts"]
+}

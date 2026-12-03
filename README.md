@@ -56,9 +56,31 @@ The bundled price snapshot is empty by design. [DAM's report](https://market.dam
 3. Validate a candidate with `npm run market:validate -- path/to/market-prices.json --require-rates`. This is a schema check, not a substitute for source review. Use an increasing UTC `publishedAt` on each revision, including corrections and withdrawals. A withdrawal is a newer, dated snapshot with the withdrawn rows removed; the unversioned-in-time bootstrap must not silently replace a saved release.
 4. Configure `NEXT_PUBLIC_MARKET_FEED_URL` at build time for a public, direct HTTPS JSON URL without authentication, redirects or secrets. Allow the deployed web origin and Capacitor origin (`https://localhost`) via CORS. For optional `imageUrl`, publish authorized, direct bitmap files on the same HTTPS origin or include a vetted image under `/market-images/` in the app. Photo rights are separate from price reuse permission. Serve online images with CORS for those same app origins; unavailable images fall back to local illustrations. Host subsequent validated snapshots at the same feed URL to update installed clients without rebuilding. Without an external URL, the APK uses its bundled `public/market-prices.json`. The Market page checks approximately every five minutes while actively open and online, rechecks on resume/reconnect, and backs off after errors. The app check time does not replace observation time. Today reads only the cache. Test a failed update and cold offline APK navigation before distributing.
 
+### Run the Market provider
+
+The separate Node.js and SQLite provider uses the same v2 validation as the APK. The private command line stages reports, shows a diff, and publishes only after you enter the review token. The public service consists of read-only `/market-prices.json` and `/healthz` endpoints. It does not scrape, publish automatically or ship sample prices.
+
+Build with Node 22.13 or later and the project dependencies installed. Replace the example origin with the public HTTPS origin you control. Run these commands in order, using the draft ID and token printed during your own review:
+
+```sh
+npm run market:provider:build
+npm run market:provider -- init --origin https://prices.example.com
+npm run market:provider -- template
+npm run market:provider -- stage authorized-retail.csv --rights-ref ACTUAL_PERMISSION_REFERENCE
+npm run market:provider -- review 1
+npm run market:provider -- publish 1 REVIEW_TOKEN_FROM_REVIEW
+npm run market:provider -- status
+npm run market:provider -- serve
+```
+
+- **CSV:** Use the `template` header in a UTF-8 CSV; BOM and CRLF are supported. Each row is an authorized retail observation for a specific market and product. Use `kind=retail`, the built-in product IDs and exact unit from [`catalog.ts`](src/features/market/catalog.ts), positive BDT amounts (Bangla or Latin digits, e.g. `৫০.২৫`, no separators or currency signs), and the actual source URL and observation date. Leave `observed_at` blank when the source has no exact time. CSV corrections update only the matching market/date/time/source product rows, retain other products and markets, and keep up to 31 days of observations per updated market relative to its newest observation. The review shows expired rows before approval. PDF reports must be transcribed and checked against the source; there is no unreviewed OCR import.
+- **JSON:** Stage a full v2 snapshot to add a custom catalogue, publish source images, or deliberately withdraw a report. This mode replaces the public snapshot, so review removed rows too. The provider assigns `publishedAt` at publication; original observation dates remain unchanged. The permission reference stays private and documents the operator's approval; the software cannot establish a source's legal permission. Use the existing approved retail origins (DAM or your explicitly configured publisher origin).
+- **Public access:** Set `MARKET_PROVIDER_DB` to a persistent private SQLite path in production; it defaults to `market-data/prices.sqlite`. Keep the database directory accessible only to the service and trusted operators, with a proper SQLite backup that includes committed WAL changes. The service binds to `127.0.0.1`, port `3131` by default (`MARKET_PROVIDER_PORT` overrides it). Put an HTTPS reverse proxy on the same host in front of the read-only routes, serving the exact configured URL without a redirect. The built `.market-provider-build/` directory runs with Node alone: `node .market-provider-build/services/market-provider/cli.cjs serve`. Drafts and staging commands stay on the host, not behind the proxy.
+- **APK and third-party clients:** After verifying the served JSON, set the app's `NEXT_PUBLIC_MARKET_FEED_URL` to the published HTTPS URL and build the APK once. Afterward new approved revisions are available at the same URL. Other clients can use `GET /market-prices.json` with `ETag`/`If-None-Match`; empty or stale observations are not live stock or transaction prices.
+
 ## Develop and verify
 
-Use Node 22 or newer, npm and the committed lockfile. Android builds need the Android SDK (platform 34) and a compatible JDK (CI uses 17). The project uses Next.js static export and Capacitor, not Flutter. `npm run dev` starts the development server; `npm run build` produces the self-contained `out/` directory.
+Use Node 22.13 or newer, npm and the committed lockfile. Android builds need the Android SDK (platform 34) and a compatible JDK (CI uses 17). The project uses Next.js static export and Capacitor, not Flutter. `npm run dev` starts the development server; `npm run build` produces the self-contained `out/` directory.
 
 ```sh
 npm ci
