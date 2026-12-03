@@ -3,8 +3,8 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import TaskHeader from './components/TaskList/TaskHeader';
-import QuickAdd from './components/QuickAdd/QuickAdd';
-import TaskFilters from './components/TaskFilters/TaskFilters';
+import TaskFilters, { TaskViewOptions } from './components/TaskFilters/TaskFilters';
+import QuickAddSheet from './components/QuickAdd/QuickAddSheet';
 import FocusCard from './components/FocusCard/FocusCard';
 import SmartPlanSection from './components/SmartPlanSection/SmartPlanSection';
 import TaskList from './components/TaskList/TaskList';
@@ -12,48 +12,77 @@ import { useTaskFilters } from './hooks/useTaskFilters';
 import { useTaskAnalytics } from './hooks/useTaskAnalytics';
 import { useLocalDay } from './hooks/useLocalDay';
 import { useTaskStore } from '@/lib/store/taskStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { DurableStorageError } from '@/lib/store/durablePersist';
 import { openSession } from './utils/taskSessions';
-import type { Task } from './types';
+import type { FilterKey, Task } from './types';
 import { isActive, isOverdue, isToday } from './utils/taskFilters';
 import { taskLinkIntent } from './utils/taskLinks';
+import { matchesTaskSearch } from './utils/taskBatch';
 import TabErrorBoundary from '@/components/shared/TabErrorBoundary';
+import TaskDialog, { TaskDialogFocus, taskOverlayOpen } from './components/TaskDialog/TaskDialog';
 import './tasks.css';
+import './task-workroom.css';
 
 const TaskDetailsModal = dynamic(() => import('./components/TaskDetailsModal/TaskDetailsModal'));
-const CommandPalette = dynamic(() => import('./components/CommandPalette/CommandPalette'), { ssr: false });
-const DashboardSheet = dynamic(() => import('./components/DashboardSheet/DashboardSheet'));
+const TaskCommands = dynamic(() => import('./components/CommandPalette/TaskCommands'));
+const TaskActivitySheet = dynamic(() => import('./components/DashboardSheet/TaskActivitySheet'));
 const Timeline = dynamic(() => import('./components/Timeline/Timeline'));
 const ArchivedTasks = dynamic(() => import('./components/Archived/ArchivedTasks'));
 const TaskBoard = dynamic(() => import('./components/TaskBoard/TaskBoard'));
 const priority = { critical: 0, high: 1, medium: 2, low: 3 };
 const energy = { high: 0, medium: 1, low: 2 };
+const filterKeys: FilterKey[] = ['all', 'today', 'in-progress', 'inbox', 'overdue', 'high', 'completed', 'archived'];
+type Overlay = { type: 'add' | 'activity' | 'commands' | 'options' }
+  | { type: 'details'; id: string }
+  | { type: 'switch-focus'; current: Task; target: Task };
 
 function TasksPageInner() {
   const tasks = useTaskStore((s) => s.tasks);
   const query = useTaskStore((s) => s.searchQuery);
   const sort = useTaskStore((s) => s.sortMode);
   const view = useTaskStore((s) => s.viewMode);
-  const [detailsId, setDetailsId] = useState<string | null>(null);
-  const [dashboard, setDashboard] = useState(false);
+  const selectedIds = useTaskStore(s => s.selectedIds);
+  const selecting = useTaskStore(s => s.isSelectionMode);
+  const focused = useTaskStore(s => s.focusedTask);
+  const bn = useSettingsStore(s => s.language === 'bn');
+  const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [notice, setNotice] = useState('');
+  const [savedTask, setSavedTask] = useState<string | null>(null);
+  const [focusError, setFocusError] = useState('');
+  const workspaceFocus = useRef<HTMLElement | null>(null);
   const day = useLocalDay();
   const { filter, setFilter, filteredTasks } = useTaskFilters(tasks);
   const stats = useTaskAnalytics(tasks);
   const search = useSearchParams().toString();
   const router = useRouter();
   const handled = useRef('');
+  const closeOverlay = () => setOverlay(null);
   const startFocus = useCallback((t: Task) => {
-    try { useTaskStore.getState().startSession(t.id, openSession(t)?.type || 'focus'); }
-    catch (error) { if (error instanceof DurableStorageError) setNotice(error.message); else throw error; }
-  }, []);
-  const openDetails = useCallback((t: Task) => setDetailsId(t.id), []);
-  const detailsTask = detailsId ? tasks.find((t) => t.id === detailsId) : undefined;
+    const state = useTaskStore.getState();
+    const fresh = state.tasks.find(task => task.id === t.id);
+    if (!fresh || !isActive(fresh) || !state.canComplete(fresh.id)) {
+      setNotice(bn ? 'কাজটি ফোকাসের জন্য প্রস্তুত নয়।' : 'This task is not ready for focus.');
+      setOverlay(null);
+      return;
+    }
+    if (state.focusedTask && state.focusedTask.id !== fresh.id) {
+      setFocusError('');
+      setOverlay({ type: 'switch-focus', current: state.focusedTask, target: fresh });
+      return;
+    }
+    try { state.startSession(fresh.id, openSession(fresh)?.type || 'focus'); setOverlay(null); }
+    catch (error) { setOverlay(null); if (error instanceof DurableStorageError) setNotice(error.message); else throw error; }
+  }, [bn]);
+  const openDetails = useCallback((t: Task) => setOverlay({ type: 'details', id: t.id }), []);
+  const detailsTask = overlay?.type === 'details' ? tasks.find((t) => t.id === overlay.id) : undefined;
   const store = useTaskStore.getState();
 
   useEffect(() => {
     const apply = () => {
       const params = new URLSearchParams(search);
+      const requestedFilter = params.get('filter') as FilterKey | null;
+      if (requestedFilter && filterKeys.includes(requestedFilter)) setFilter(requestedFilter);
       const intent = taskLinkIntent(params, useTaskStore.getState().tasks);
       if (!intent) { handled.current = ''; return; }
       if (handled.current === search) return;
@@ -61,21 +90,41 @@ function TasksPageInner() {
       setNotice(intent.type === 'notice' ? intent.text : '');
       if (intent.type === 'focus') startFocus(intent.task);
       if (intent.type === 'details') openDetails(intent.task);
-      if (intent.type === 'add') window.dispatchEvent(new Event('az:open-quick-add'));
+      if (intent.type === 'add') setOverlay({ type: 'add' });
       ['action', 'focus', 'task'].forEach((key) => params.delete(key));
       router.replace(`/tasks/${params.size ? `?${params}` : ''}${window.location.hash}`, { scroll: false });
     };
     if (useTaskStore.persist.hasHydrated()) apply();
     else return useTaskStore.persist.onFinishHydration(apply);
-  }, [search, router, startFocus, openDetails]);
+  }, [search, router, startFocus, openDetails, setFilter]);
+
+  useEffect(() => {
+    const add = () => { if (!taskOverlayOpen()) setOverlay(current => current || { type: 'add' }); };
+    const keys = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || (!event.ctrlKey && !event.metaKey) || taskOverlayOpen()) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'n' && key !== 'k') return;
+      event.preventDefault();
+      setOverlay(current => current || { type: key === 'n' ? 'add' : 'commands' });
+    };
+    window.addEventListener('az:open-quick-add', add);
+    window.addEventListener('keydown', keys);
+    return () => { window.removeEventListener('az:open-quick-add', add); window.removeEventListener('keydown', keys); };
+  }, []);
 
   const nextTask = useMemo(() => {
     const weight = (t: Task) => isOverdue(t, day) ? 0 : isToday(t, day) ? 1 : 2;
-    return tasks.filter(isActive).sort((a, b) => weight(a) - weight(b) || priority[a.priority] - priority[b.priority] || (a.dueDate || '~').localeCompare(b.dueDate || '~'))[0];
+    const byId = new Map(tasks.map(t => [t.id, t]));
+    return tasks.reduce<Task | undefined>((next, task) => {
+      if (!isActive(task) || task.dependencies?.some(dep => dep.type === 'requires' && !byId.get(dep.taskId)?.completed)) return next;
+      if (!next) return task;
+      const order = weight(task) - weight(next) || priority[task.priority] - priority[next.priority] || (task.dueDate || '~').localeCompare(next.dueDate || '~');
+      return order < 0 ? task : next;
+    }, undefined);
   }, [tasks, day]);
   const display = useMemo(() => {
     const searchText = query.trim().toLowerCase();
-    const result = filteredTasks.filter((t) => !searchText || [t.title, t.description, ...t.tags || []].some((v) => v?.toLowerCase().includes(searchText)));
+    const result = filteredTasks.filter(t => matchesTaskSearch(t, searchText));
     return result.sort((a, b) => {
       switch (sort) {
         case 'priority': return priority[a.priority] - priority[b.priority];
@@ -87,25 +136,55 @@ function TasksPageInner() {
       }
     });
   }, [query, filteredTasks, sort]);
+  const canSelect = filter !== 'archived' && view !== 'timeline';
+  useEffect(() => {
+    if (!selecting) return;
+    const current = useTaskStore.getState();
+    if (!canSelect) { current.clearSelection(); return; }
+    const displayed = new Set(display.map(task => task.id));
+    const kept = current.selectedIds.filter(id => displayed.has(id));
+    if (kept.length !== current.selectedIds.length) current.selectAll(kept);
+  }, [canSelect, display, selecting, selectedIds]);
 
-  return <div className="az-root min-h-[100dvh] bg-[var(--az-bg)]">
-    <div className="mx-auto max-w-[680px] px-4 pb-32 pt-4 sm:px-6">
+  return <TaskDialogFocus.Provider value={workspaceFocus}><div className="az-root az-workroom" onFocusCapture={event => {
+    if (event.target instanceof HTMLElement && !event.target.closest('dialog')) workspaceFocus.current = event.target;
+  }}>
+    <div className="az-workroom-content">
       {notice && <p role="status" className="mb-3 rounded-xl border border-[var(--az-border)] p-3">{notice}</p>}
-      <TaskHeader stats={stats} onToggleDashboard={() => setDashboard(true)} nextTaskTitle={nextTask?.title} onStartNext={() => nextTask && startFocus(nextTask)} />
+      <TaskHeader stats={stats} bn={bn} day={day} onToggleDashboard={() => setOverlay({ type: 'activity' })}
+        onAdd={() => setOverlay({ type: 'add' })} nextTaskTitle={focused ? undefined : nextTask?.title} onStartNext={() => nextTask && startFocus(nextTask)} />
       <FocusCard />
+      {savedTask && tasks.some(task => task.id === savedTask) && <div className="az-workroom-saved" role="status"><span>{bn ? 'কাজ সেভ হয়েছে।' : 'Task saved.'}</span>
+        <button type="button" className="az-dialog-secondary" onClick={() => { setOverlay({ type: 'details', id: savedTask }); setSavedTask(null); }}>{bn ? 'সেভ করা কাজ দেখুন' : 'View saved task'}</button>
+      </div>}
+      <TaskFilters bn={bn} activeFilter={filter} count={display.length} onFilterChange={setFilter} onOptions={() => setOverlay({ type: 'options' })} />
       <SmartPlanSection tasks={tasks} onFocus={startFocus} onOpenDetails={openDetails} onShowToday={() => setFilter('today')}
         onCarryForward={(t) => store.updateTask(t.id, { status: 'today', dueDate: day })} onArchive={(t) => store.archiveTask(t.id)} />
-      <TaskFilters activeFilter={filter} onFilterChange={setFilter} />
-      {filter === 'archived' ? <ArchivedTasks tasks={display} /> : view === 'timeline' ? <Timeline tasks={display} onToggle={store.toggleTask} onOpenDetails={openDetails} />
-        : view === 'board' ? <TaskBoard tasks={display} onToggle={store.toggleTask} onFocus={startFocus} onOpenDetails={openDetails} />
-        : <TaskList tasks={display} onToggle={store.toggleTask} onFocus={startFocus} onOpenDetails={openDetails} onReorder={store.reorderTasks} />}
+      {filter === 'archived' ? <ArchivedTasks tasks={display} /> : view === 'timeline' ? <Timeline tasks={display} bn={bn} onToggle={store.toggleTask} onOpenDetails={openDetails} />
+        : view === 'board' ? <TaskBoard tasks={display} filter={filter} onToggle={store.toggleTask} onFocus={startFocus} onOpenDetails={openDetails} />
+        : <TaskList tasks={display} filter={filter} onToggle={store.toggleTask} onFocus={startFocus} onOpenDetails={openDetails}
+          onReorder={sort === 'manual' && filter === 'all' && !query.trim() && !selecting ? store.reorderTasks : undefined} />}
     </div>
-    {detailsTask && <TaskDetailsModal key={detailsTask.id} task={detailsTask} onClose={() => setDetailsId(null)} />}
-    {dashboard && <DashboardSheet tasks={tasks} isOpen onClose={() => setDashboard(false)} />}
-    <QuickAdd />
-    <button type="button" aria-label="Quick add task" className="fixed right-5 z-40 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--az-accent)] text-3xl text-white shadow-lg" style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom))' }} onClick={() => window.dispatchEvent(new Event('az:open-quick-add'))}>+</button>
-    <CommandPalette />
-  </div>;
+    {detailsTask && <TaskDetailsModal key={detailsTask.id} task={detailsTask} onClose={closeOverlay} />}
+    {overlay?.type === 'activity' && <TaskActivitySheet tasks={tasks} bn={bn} onClose={closeOverlay} />}
+    {overlay?.type === 'add' && <QuickAddSheet onClose={closeOverlay} onSaved={id => { setSavedTask(id); closeOverlay(); }} />}
+    {overlay?.type === 'options' && <TaskViewOptions bn={bn} canSelect={canSelect} onDismiss={closeOverlay} onCommands={() => setOverlay({ type: 'commands' })} />}
+    {overlay?.type === 'commands' && <TaskCommands bn={bn} canSelect={canSelect} next={nextTask} onClose={closeOverlay} onAdd={() => setOverlay({ type: 'add' })} onTask={openDetails} onFocus={startFocus} />}
+    {overlay?.type === 'switch-focus' && <TaskDialog title={bn ? 'চলতি ফোকাস বদলাবেন?' : 'Switch focus?'} kind="alert" onDismiss={closeOverlay} initialFocus="[data-task-cancel]"
+      footer={<><button type="button" className="az-dialog-secondary" data-task-cancel onClick={closeOverlay}>{bn ? 'চলতি ফোকাস রাখুন' : 'Keep current focus'}</button>
+        <button type="button" className="az-dialog-primary" onClick={() => {
+          const state = useTaskStore.getState();
+          if (state.focusedTask?.id !== overlay.current.id || state.tasks.find(t => t.id === overlay.target.id) !== overlay.target || !state.canComplete(overlay.target.id)) {
+            setFocusError(bn ? 'কাজ বা ফোকাস বদলেছে। আবার বেছে নিন।' : 'The task or focus changed. Close and choose again.'); return;
+          }
+          try { state.startSession(overlay.target.id, openSession(overlay.target)?.type || 'focus'); closeOverlay(); }
+          catch (error) { if (error instanceof DurableStorageError) setFocusError(error.message); else throw error; }
+        }}>{bn ? 'বদলে শুরু করুন' : 'Switch and start'}</button></>}>
+      <p className="az-dialog-detail">{bn ? 'বদলালে চলতি সেশন শেষ হবে এবং নতুন কাজ শুরু হবে।' : 'Switching finishes the current session before starting the next one.'}</p>
+      <dl className="az-focus-review"><dt>{bn ? 'চলতি কাজ' : 'Current task'}</dt><dd dir="auto">{overlay.current.title}</dd><dt>{bn ? 'নতুন কাজ' : 'Next task'}</dt><dd dir="auto">{overlay.target.title}</dd></dl>
+      {focusError && <p role="alert" className="az-dialog-error">{focusError}</p>}
+    </TaskDialog>}
+  </div></TaskDialogFocus.Provider>;
 }
 
 export default function TasksPage() {

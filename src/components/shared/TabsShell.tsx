@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter } from 'next/navigation'
@@ -29,8 +29,6 @@ const destinations = [
   { path: '/money', icon: Wallet, en: 'Money', bn: 'টাকা' },
   { path: '/settings', icon: Settings, en: 'Settings', bn: 'সেটিংস' },
 ]
-
-export const MailDockHost = createContext<HTMLDivElement | null>(null)
 
 function StartupSkeleton() {
   return (
@@ -63,7 +61,6 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   const bn = useSettingsStore((s) => s.language === 'bn')
   const calculatorEnabled = useSettingsStore((s) => s.calculatorEnabled)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [mailHost, setMailHost] = useState<HTMLDivElement | null>(null)
   const isMail = route === '/mail'
   const main = useRef<HTMLElement>(null)
   const positions = useRef(new Map<string, number>())
@@ -126,15 +123,14 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
       </header>
       <main className="shell-content" ref={main} onScroll={(e) => positions.current.set(route, e.currentTarget.scrollTop)}>
         <DurableStorageNotice />
-        <MailDockHost.Provider value={isMail ? mailHost : null}>{children}</MailDockHost.Provider>
+        {children}
       </main>
       <nav className="shell-nav" aria-label={bn ? 'প্রধান নেভিগেশন' : 'Main navigation'}>
         <div className="bottom-nav">
           <div className="shell-dock">
-            {isMail && <div className="shell-mail-host" ref={setMailHost} />}
             <div className="shell-destinations">
               {destinations.map(({ path, icon: Icon, en, bn: label }) => (
-                <Link key={path} href={`${path}/`} prefetch={false} scroll={false} className="shell-destination" data-center={path === '/home' || undefined} aria-current={route === path ? 'page' : undefined}
+                <Link key={path} href={`${path}/`} prefetch={false} scroll={false} className="shell-destination" aria-current={route === path ? 'page' : undefined}
                   onFocus={() => { if (route !== path) router.prefetch(`${path}/`) }} onPointerDown={() => { if (route !== path) router.prefetch(`${path}/`) }}>
                   <span className="shell-symbol"><Icon size={20} aria-hidden="true" /></span><span>{bn ? label : en}</span>
                 </Link>

@@ -4,11 +4,15 @@ const { localDayKey, offsetDay, todayISO, calendarDayDifference } = require('@/l
 const { getRelativeDate, formatTaskDate, isDateOverdue } = require('@/app/(tabs)/tasks/utils/taskDates.ts')
 const { groupTasks, taskStats } = require('@/app/(tabs)/tasks/utils/taskGrouping.ts')
 const { filterTasks } = require('@/app/(tabs)/tasks/utils/taskFilters.ts')
+const { isSameTaskGroup, matchesTaskSearch, selectedTasks } = require('@/app/(tabs)/tasks/utils/taskBatch.ts')
+const { createArchiveExport } = require('@/app/(tabs)/tasks/utils/archiveExport.ts')
 const { completionDays, taskActivity, activityStreak, periodActivity } = require('@/app/(tabs)/tasks/utils/taskActivity.ts')
 const { elapsedMs, openSession, POMODORO_MS } = require('@/app/(tabs)/tasks/utils/taskSessions.ts')
 const { taskLinkIntent } = require('@/app/(tabs)/tasks/utils/taskLinks.ts')
 const { allowed, taskNotices, reconcileDeviceQueue } = require('@/app/(tabs)/tasks/utils/deviceReminders.ts')
 const { useTaskStore } = require('@/lib/store/taskStore.ts')
+const { DurableStorageError } = require('@/lib/store/durablePersist.ts')
+const { normalizePayload } = require('@/lib/backup/inventory.ts')
 const { useLogsStore } = require('@/features/namaz/store/logsStore.ts')
 const { reportSummary } = require('@/features/analytics/summary.ts')
 
@@ -122,6 +126,167 @@ test('each open or completed task appears in one list section and archived work 
   assert.equal(filterTasks(tasks, 'today', day).length, taskStats(tasks, day).today)
   assert.deepEqual(filterTasks(tasks, 'archived', day).map((t) => t.id), ['arch'])
   assert.equal(filterTasks(tasks, 'all', day).length, 5)
+})
+
+test('batch selection is limited to the current filter and title, description or tag search', () => {
+  const today = '2025-01-03'
+  const visible = task('shown', { dueDate: today, tags: ['Meeting notes'] })
+  const outOfFilter = task('later', { description: 'Meeting notes', dueDate: '2025-01-06' })
+  const outOfSearch = task('groceries', { dueDate: today })
+  const inArchive = task('archived', { status: 'archived', title: 'Meeting notes' })
+  const tasks = [visible, outOfFilter, outOfSearch, inArchive]
+  useTaskStore.setState({ tasks })
+  store().selectAll(tasks.map(t => t.id))
+  const scoped = filter => selectedTasks(filterTasks(store().tasks, filter, today)
+    .filter(t => matchesTaskSearch(t, 'meeting')), store().selectedIds)
+
+  assert.deepEqual(scoped('today'), [visible])
+  assert.deepEqual(scoped('all'), [visible, outOfFilter])
+  assert.deepEqual(scoped('archived'), [inArchive])
+  assert.equal(store().applyTaskBatch(scoped('today'), { type: 'priority', priority: 'critical' }).before.size, 1)
+  assert.deepEqual(store().tasks.map(t => t.priority), ['critical', 'medium', 'medium', 'medium'])
+  assert.deepEqual(store().selectedIds, ['later', 'groceries', 'archived'], 'the explicit batch does not clear unrelated selection')
+})
+
+test('reviews require the exact same group, including same-timestamp edits and missing records', (t) => {
+  clock(t, '2025-01-01T08:00:00Z', 'UTC')
+  const a = task('a'), b = task('b', { updatedAt: new Date().toISOString() }), c = task('c')
+  useTaskStore.setState({ tasks: [a, b, c] })
+  const reviewed = [a, b]
+  assert.equal(isSameTaskGroup(reviewed, [b, a]), true, 'sorting does not change the group')
+  assert.equal(isSameTaskGroup(reviewed, [a]), false)
+  assert.equal(isSameTaskGroup(reviewed, [a, b, c]), false)
+  assert.equal(isSameTaskGroup([a, a], [a, a]), false)
+  assert.equal(isSameTaskGroup([], []), false)
+
+  store().updateTask(b.id, { title: 'Renamed in the same timestamp' })
+  assert.equal(getTask(b.id).updatedAt, b.updatedAt)
+  store().selectAll([a.id, b.id])
+  const writes = t.mock.method(localStorage, 'setItem')
+  let before = store()
+  assert.equal(store().applyTaskBatch(reviewed, { type: 'delete', archived: false }), false)
+  assert.equal(store().applyTaskBatch(reviewed, { type: 'archive' }), false, 'Archive instead must also refuse stale groups')
+  assert.equal(store(), before)
+  assert.equal(writes.mock.callCount(), 0)
+
+  store().deleteTask(b.id)
+  before = store()
+  assert.equal(store().applyTaskBatch(reviewed, { type: 'delete', archived: false }), false)
+  assert.equal(store().applyTaskBatch([a], { type: 'delete', archived: true }), false)
+  assert.equal(store().applyTaskBatch([a], { type: 'restore' }), false)
+  assert.equal(store(), before)
+  assert.equal(writes.mock.callCount(), 1, 'only the separate single deletion wrote')
+})
+
+test('Archive restore and delete each save once and undo precisely the affected group', (t) => {
+  const done = task('done', { status: 'archived', completed: true, completedDates: ['2025-01-01'], notes: 'keep me' })
+  const open = task('open', { status: 'archived' })
+  const excluded = task('excluded', { status: 'archived' })
+  const active = task('active')
+  useTaskStore.setState({ tasks: [done, open, excluded, active] })
+  store().selectAll([active.id])
+  const writes = t.mock.method(localStorage, 'setItem')
+  const restored = store().applyTaskBatch([done, open], { type: 'restore' })
+  assert.equal(writes.mock.callCount(), 1)
+  assert.equal(store().undoStack[0], restored)
+  assert.deepEqual(store().tasks.map(t => t.status), ['completed', 'inbox', 'archived', 'inbox'])
+  assert.deepEqual(getTask(done.id).completedDates, ['2025-01-01'])
+  assert.equal(getTask(done.id).notes, 'keep me')
+  assert.deepEqual(store().selectedIds, [active.id])
+  assert.equal(store().isSelectionMode, true)
+  store().undo()
+  assert.equal(writes.mock.callCount(), 2)
+  assert.deepEqual(store().tasks.map(t => t.status), ['archived', 'archived', 'archived', 'inbox'])
+
+  const reviewed = [getTask(done.id), getTask(open.id)]
+  const bytes = localStorage.getItem('selfsync-tasks')
+  const before = store()
+  const denied = t.mock.method(localStorage, 'setItem', () => { throw new Error('synthetic quota') })
+  assert.throws(() => store().applyTaskBatch(reviewed, { type: 'delete', archived: true }), DurableStorageError)
+  assert.equal(store(), before, 'no partial records, selection change, or new Undo on failure')
+  assert.equal(localStorage.getItem('selfsync-tasks'), bytes)
+  denied.mock.restore()
+
+  const deleted = store().applyTaskBatch(reviewed, { type: 'delete', archived: true })
+  assert.equal(writes.mock.callCount(), 3)
+  assert.equal(store().undoStack[0], deleted)
+  assert.deepEqual(deleted.deleted, reviewed)
+  assert.deepEqual(store().tasks.map(t => t.id), [excluded.id, active.id])
+  assert.deepEqual(store().selectedIds, [active.id])
+  store().undo()
+  assert.equal(writes.mock.callCount(), 4)
+  assert.deepEqual([getTask(done.id), getTask(open.id)], reviewed)
+  assert.equal(store().undoStack.length, 0)
+})
+
+test('scoped completion reports only actual edits and preserves skipped selection', () => {
+  const prerequisite = task('prerequisite')
+  const blocked = task('blocked', { dependencies: [{ taskId: prerequisite.id, type: 'requires' }] })
+  const done = task('done', { status: 'completed', completed: true })
+  const ready = task('ready')
+  useTaskStore.setState({ tasks: [prerequisite, blocked, done, ready] })
+  store().selectAll([blocked.id, done.id, ready.id])
+  const result = store().applyTaskBatch(selectedTasks(store().tasks, store().selectedIds), { type: 'complete' })
+  assert.deepEqual([...result.before.keys()], [ready.id])
+  assert.deepEqual(store().selectedIds, [blocked.id, done.id])
+  const before = store()
+  assert.equal(store().applyTaskBatch([blocked, done], { type: 'complete' }), null)
+  assert.equal(store(), before)
+})
+
+test('archive export validates and projects raw stored rows with the backup allowlist', async () => {
+  const raw = task('linked', {
+    status: 'archived', title: 'Quarterly review', notes: 'Personal checklist', description: 'Call back', tags: ['follow-up'],
+    reminders: [{ id: 'task-alarm', remindAt: '2025-03-10T10:00:00Z', message: 'Check the notes', triggered: false }],
+    mailFollowUp: {
+      lane: 'waiting', reminderId: 'task-alarm', privateExtension: 'synthetic-provider-metadata',
+      source: { accountId: 'synthetic-account', messageId: 'synthetic-message', threadId: 'synthetic-thread', reviewedReply: { id: 'synthetic-reply', date: 123 } },
+    },
+    opaque: 'synthetic-top-level-metadata',
+  })
+  const hidden = task('hidden', { status: 'archived' })
+  const stored = JSON.stringify({ version: 0, state: { tasks: [raw, hidden] } })
+  localStorage.setItem('selfsync-tasks', stored)
+  await useTaskStore.persist.rehydrate()
+  const shown = filterTasks(store().tasks, 'archived').filter(t => matchesTaskSearch(t, 'quarterly'))
+  assert.equal(shown[0].mailFollowUp.source.threadId, 'synthetic-thread', 'the raw routing data still exists on this device')
+  const exportedAt = '2025-02-02T12:00:00.000Z'
+  const json = createArchiveExport([{ ...shown[0], dueDate: undefined }], new Date(exportedAt))
+  assert.deepEqual(JSON.parse(json), { exportedAt, count: 1, tasks: normalizePayload({ tasks: { tasks: [raw] } }).tasks.tasks })
+  const [row] = JSON.parse(json).tasks
+  assert.deepEqual([row.title, row.description, row.notes, row.tags, row.reminders], [raw.title, raw.description, raw.notes, raw.tags, raw.reminders])
+  assert.deepEqual(row.mailFollowUp, { lane: 'waiting', reminderId: 'task-alarm' })
+  assert.doesNotMatch(json, /accountId|messageId|threadId|reviewedReply|synthetic-|opaque|hidden/)
+  assert.throws(() => createArchiveExport([{ ...shown[0], priority: 'unsupported' }]), /Invalid backup field/)
+  assert.equal(localStorage.getItem('selfsync-tasks'), stored, 'export never modifies raw storage')
+})
+
+test('archive actions advertise shown counts and stale review still names the frozen tasks in both languages', t => {
+  const { createElement } = require('react')
+  const { renderToStaticMarkup } = require('react-dom/server')
+  const Archive = require('@/app/(tabs)/tasks/components/Archived/ArchivedTasks.tsx').default
+  const BatchReview = require('@/app/(tabs)/tasks/components/BulkActions/TaskBatchReview.tsx').default
+  let language = 'en'
+  t.mock.method(require('@/features/settings/store/settingsStore'), 'useSettingsStore', selector => selector({ language }))
+  const names = [task('one', { status: 'archived', title: 'First invoice' }), task('two', { status: 'archived', title: 'Second invoice' })]
+  const archive = renderToStaticMarkup(createElement(Archive, { tasks: names.slice(0, 1) }))
+  assert.match(archive, /Restore shown \(1\)/)
+  assert.match(archive, /Export shown \(1\)/)
+  assert.match(archive, /Select all shown/)
+  assert.doesNotMatch(archive, /Second invoice/)
+  const review = renderToStaticMarkup(createElement(BatchReview, { action: 'delete', tasks: names, stale: true, onArchiveInstead() {} }))
+  assert.match(review, /role="alertdialog"/)
+  assert.match(review, /Delete 2 tasks\?/)
+  assert.match(review, /First invoice<\/li>.*Second invoice<\/li>/)
+  assert.match(review, /changed\. Nothing was changed\./)
+  assert.match(review, /data-task-cancel="true"/)
+  assert.match(review, /disabled="">Archive instead/)
+  assert.match(review, /disabled="">Delete 2 tasks/)
+  language = 'bn'
+  const bengali = renderToStaticMarkup(createElement(BatchReview, { action: 'delete', tasks: names, stale: true }))
+  assert.match(bengali, /২টি কাজ মুছুন\?/)
+  assert.match(bengali, /First invoice<\/li>.*Second invoice<\/li>/)
+  assert.match(bengali, /disabled="">২টি কাজ মুছুন/)
 })
 
 test('recurring completion rolls over on the next local day without removing earlier activity', (t) => {

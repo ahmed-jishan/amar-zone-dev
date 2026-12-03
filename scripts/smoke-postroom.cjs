@@ -334,6 +334,7 @@ const button = (within, name) => within.getByRole('button', { name, exact: true 
 const workspace = page => page.locator('.postroom')
 const readRow = (page, subject, bn = false) => button(workspace(page), `${bn ? 'পড়ুন:' : 'Read'} ${subject}`)
 const dock = page => page.locator('nav.shell-nav')
+const workbar = page => workspace(page).locator('.post-workbar')
 
 async function checkLayout(page, language, theme, lastRow) {
   const bn = language === 'bn'
@@ -342,11 +343,15 @@ async function checkLayout(page, language, theme, lastRow) {
   if (bn) assert.match(await workspace(page).innerText(), /\p{Script=Bengali}/u, 'Mailbox must use Bengali, not only the shell')
   const nav = dock(page)
   const controls = nav.locator('a:visible,button:visible')
-  if (page.viewportSize().width < 840) {
-    await nav.getByRole('button').first().waitFor() // Wait for the mail dock to replace its five-link startup fallback.
-    assert.equal(await nav.getByRole('link').count(), 1)
-    assert.equal(await nav.getByRole('button').count(), 4)
-  } else assert.equal(await nav.getByRole('link').count(), 5, 'Wide screens must keep the global rail')
+  assert.deepEqual(await nav.getByRole('link').evaluateAll(els => els.map(el => el.getAttribute('href'))),
+    ['/tasks/', '/namaz/', '/home/', '/money/', '/settings/'], 'Postroom must keep every primary destination in order')
+  assert.equal(await nav.getByRole('button').count(), 0, 'Mail actions must not replace primary navigation')
+  await button(workspace(page), bn ? 'অ্যাকাউন্ট পরিচালনা' : 'Manage accounts').waitFor()
+  if (lastRow) {
+    for (const label of bn ? ['মেইলবক্স', 'চিঠি লিখুন', 'পরিষ্কার'] : ['Mailbox', 'Compose', 'Cleanup']) {
+      await button(workbar(page), label).waitFor()
+    }
+  }
   const targets = await controls.evaluateAll(els => els.map(e => {
     const r = e.getBoundingClientRect()
     return { name: e.textContent.trim(), w: r.width, h: r.height, onScreen: r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 }
@@ -449,7 +454,7 @@ async function mailMoneyJourney(page, f) {
 async function followUpJourney(page, f) {
   const list = page.getByRole('listitem').filter({hasText:'Prepare the reading list'})
   const reader = page.getByRole('dialog',{name:'Message',exact:true}), initial = f.reads.length
-  await dock(page).getByRole('link',{name:'Home',exact:true}).click()
+  await dock(page).getByRole('link',{name:'Today',exact:true}).click()
   const link = list.getByRole('link',{name:'Open conversation',exact:true}); await link.waitFor()
   assert.equal(f.reads.slice(initial).filter(r => r.format==='full' || r.endpoint.startsWith('threads/')).length,0,'Today must not scan mailboxes')
   await link.click(); await reader.getByRole('heading',{name:f.boxes.a.subject,exact:true}).waitFor()
@@ -459,14 +464,14 @@ async function followUpJourney(page, f) {
   assert.equal(await details.getByLabel('Task title').inputValue(),'Prepare the reading list')
   await details.getByRole('link',{name:'Open conversation in Postroom'}).click()
   await reader.getByRole('heading',{name:f.boxes.a.subject,exact:true}).waitFor(); await button(reader,'Close').click()
-  await dock(page).getByRole('link',{name:'Home',exact:true}).click()
+  await dock(page).getByRole('link',{name:'Today',exact:true}).click()
   await list.getByText('Snooze',{exact:true}).click(); await button(list,'Tomorrow').click(); await list.waitFor({state:'hidden'})
   await page.getByRole('link',{name:/Open Postroom/}).click(); await switchTo(page,f.boxes.b)
   console.log('PASS: Today opens the owner’s thread from another active account; Task details link, snooze, unpaid bill and confirmed receipt integrations')
 }
 
 async function compose(page, f, owner, sending) {
-  await button(dock(page), 'Compose').click()
+  await button(workbar(page), 'Compose').click()
   const editor = page.getByRole('dialog')
   const to = editor.getByLabel('To', { exact: true }), subject = editor.getByLabel('Subject', { exact: true }), message = editor.getByLabel('Message', { exact: true })
   await to.waitFor()
@@ -576,7 +581,7 @@ async function reviewedTrash(page, f, source) {
   for (const row of [oldTrash, ...targets]) await readRow(page, row.title).waitFor()
   const trashRows = room.getByRole('list', { name: 'Messages', exact: true }).getByRole('listitem')
   assert.equal(await trashRows.count(), count + 1, 'Trash must show only prior Trash and the newly moved rows')
-  await button(dock(page), 'Clean').click()
+  await button(workbar(page), 'Cleanup').click()
   const beforeUndo = listReads(), writes = f.writes.length
   await button(moved, 'Undo / check').click()
   const undo = desk.getByRole('region', { name: `Undo this ${count}-message cleanup?`, exact: true })
@@ -705,7 +710,7 @@ async function journey(page, f) {
 
   for (const source of ['reader', 'bulk', 'spam']) await reviewedTrash(page, f, source)
   await switchTo(page, a)
-  await button(dock(page), 'Clean').click()
+  await button(workbar(page), 'Cleanup').click()
   await room.getByText('No saved cleanups for this mailbox.', { exact: true }).waitFor()
   const privateValues = [a.body, b.body, draftBody, draftSubject, sentSubject, sentBody, ...[...f.tokens.keys()].map(header => header.slice('Bearer '.length))]
   assert.ok(await page.evaluate(values => {
@@ -724,7 +729,7 @@ async function journey(page, f) {
 
   await page.clock.install()
   f.nextGrant = 'a'; await button(menu, `Reconnect ${a.email}`).click()
-  await button(dock(page), 'Compose').click()
+  await button(workbar(page), 'Compose').click()
   const editor = page.getByRole('dialog', {name:'New letter'})
   const interrupted = 'Resume this A-only text after expiry.'
   await editor.getByLabel('To', {exact:true}).fill(recipient)
@@ -736,7 +741,7 @@ async function journey(page, f) {
   await readRow(page, b.subject).waitFor()
   assert.equal(await room.getByRole('region',{name:'Interrupted letter'}).count(),0)
   await button(room,'Manage accounts').click(); f.nextGrant='a'; await button(menu, `Reconnect ${a.email}`).click()
-  await button(dock(page),'Compose').click()
+  await button(workbar(page),'Compose').click()
   await room.getByText('Resume or discard this mailbox’s interrupted letter before starting another.',{exact:true}).waitFor()
   assert.equal(await editor.count(),0,'Ordinary Compose must not silently restore an earlier recipient')
   await button(room,'Resume unsent text').click()
@@ -793,7 +798,7 @@ async function jobJourney(page, f) {
 
   await switchTo(page, b); await readRow(page, birch.title).waitFor(); await entry.click(); await enable.waitFor()
   assert.equal(await cards.count(), 0)
-  await button(dock(page), 'Mailbox').click(); await readRow(page, birch.title).click()
+  await button(workbar(page), 'Mailbox').click(); await readRow(page, birch.title).click()
   await reader.getByText(birch.content, { exact: true }).waitFor(); await reader.getByText('More actions', { exact: true }).click()
   await button(reader, 'Track as job application').click()
   const form = reader.getByRole('form', { name: 'Track this conversation', exact: true })
@@ -890,7 +895,7 @@ async function jobJourney(page, f) {
   }, privateValues), 'Raw subjects, previews, bodies, correspondents and grants must not be persisted')
 
   const homeStart = f.reads.length
-  await dock(page).getByRole('link', { name: 'Home', exact: true }).click()
+  await dock(page).getByRole('link', { name: 'Today', exact: true }).click()
   const today = page.getByRole('region', { name: 'Today’s mail', exact: true })
   const dueRow = today.getByRole('region', { name: /^Waiting for reply/ }).getByRole('listitem').filter({ hasText: taskTitle })
   await today.waitFor(); assert.equal(await dueRow.count(), 0, 'A five-day follow-up is not due yet')
@@ -1006,7 +1011,7 @@ async function replyJourney(browser, origin) {
     assert.ok(bounds && bounds.height >= 44 && bounds.x >= -1 && bounds.x + bounds.width <= page.viewportSize().width + 1, 'The Replies received button must fit at 320px')
     await entry.click(); await enable.waitFor(); await noOverflow(page)
     assert.equal(f.reads.length, beforeConsent, 'Entering the tracker before consent must not read Gmail')
-    await dock(page).getByRole('link', { name: 'Home', exact: true }).click()
+    await dock(page).getByRole('link', { name: 'Today', exact: true }).click()
     const today = page.getByRole('region', { name: 'Today’s mail', exact: true })
     const shortcut = today.getByRole('link', { name: 'Review new replies', exact: true })
     await shortcut.waitFor()
@@ -1114,12 +1119,10 @@ async function checkProfile(browser, origin, width, height, language, theme) {
       await readRow(page, f.boxes.a.subject, bn).waitFor()
       assert.equal(f.gisLoads, 1); assert.deepEqual(f.grants, ['a'])
       assert.ok(f.reads.every(r => r.format !== 'full'), 'Listing mail must not fetch bodies')
-    } else if (width < 840) {
+    } else {
       await unavailable.waitFor()
-      const actions = dock(page).getByRole('group', { name: bn ? 'মেইলের কাজ' : 'Mail actions' })
-      await actions.waitFor()
-      for (const label of bn ? ['মেইলবক্স', 'লিখুন', 'পরিষ্কার'] : ['Mailbox', 'Compose', 'Clean']) assert.ok(await button(actions, label).isDisabled())
-      await button(actions, bn ? 'অ্যাকাউন্ট' : 'Accounts').press('Enter')
+      assert.equal(await workbar(page).count(), 0, 'Disconnected Postroom does not expose mailbox write actions')
+      await button(room, bn ? 'অ্যাকাউন্ট পরিচালনা' : 'Manage accounts').press('Enter')
       const dialog = page.getByRole('dialog', { name: bn ? 'মেইল অ্যাকাউন্ট' : 'Mail accounts' })
       await dialog.waitFor(); assert.ok(await button(dialog, bn ? 'Gmail অ্যাকাউন্ট যোগ করুন' : 'Add Gmail account').isDisabled())
       await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'hidden' })

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, memo } from 'react';
+import { useId, useState, memo } from 'react';
 import { Task } from '../../types';
 import TaskCard from '../TaskCard/TaskCard';
 
@@ -51,21 +51,24 @@ function TaskSectionComponent({
 }: Props) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [limit, setLimit] = useState(40);
+  const body = useId();
   if (!tasks.length) return null;
 
   const tc = TC[variant];
   const cc = CC[variant];
 
   return (
-    <div className="animate-[az-slide-up_400ms_ease-out]">
-      {/* Section Header */}
+    <section aria-label={title}>
+      <h2>
       <button
+        type="button"
         aria-expanded={!collapsed}
+        aria-controls={body}
         onClick={() => setCollapsed((c) => !c)}
-        className="group flex items-center gap-2 w-full py-2 px-1 mb-1 text-left transition-colors hover:bg-[var(--az-surface-hover)]/50 rounded-[var(--az-radius-md)]"
+        className="az-group-heading"
       >
         <svg
-          className={`w-4 h-4 transition-transform duration-300 ${collapsed ? '-rotate-90' : 'rotate-0'}`}
+          aria-hidden="true" className={`w-4 h-4 transition-transform duration-150 ${collapsed ? '-rotate-90' : 'rotate-0'}`}
           style={{ color: cc }}
           fill="none"
           viewBox="0 0 24 24"
@@ -78,24 +81,20 @@ function TaskSectionComponent({
           {title}
         </span>
         <span
-          className="ml-1.5 px-1.5 py-0.5 rounded-md text-[11px] font-bold min-w-[20px] text-center"
+          className="az-group-count"
           style={{
             color: cc,
-            background: `${cc}15`,
+            background: 'var(--az-surface-2)',
           }}
         >
           {tasks.length}
         </span>
-        <div className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity">
-          <svg className="w-4 h-4 text-[var(--az-text-3)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path d={collapsed ? 'M12 4v16m8-8H4' : 'M20 12H4'} />
-          </svg>
-        </div>
       </button>
+      </h2>
 
       {/* Tasks */}
-      {!collapsed && <div className="space-y-2">
-        {tasks.slice(0, limit).map((task, idx) => (
+      <div id={body} hidden={collapsed} className="space-y-2">
+        {!collapsed && tasks.slice(0, limit).map((task, idx) => (
           <div
             key={task.id}
             draggable={!!onDragStart}
@@ -121,9 +120,9 @@ function TaskSectionComponent({
             />
           </div>
         ))}
-        {tasks.length > limit && <button type="button" className="az-control" onClick={() => setLimit((n) => n + 40)}>Show more {title.toLowerCase()} tasks ({tasks.length - limit} remaining)</button>}
-      </div>}
-    </div>
+        {!collapsed && tasks.length > limit && <button type="button" className="az-control" onClick={() => setLimit((n) => n + 40)}>Show more {title.toLowerCase()} tasks ({tasks.length - limit} remaining)</button>}
+      </div>
+    </section>
   );
 }
 

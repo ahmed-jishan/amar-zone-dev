@@ -61,6 +61,12 @@ async function main() {
     await dialog.waitFor()
     return dialog
   }
+  async function dockMaterial(page) {
+    return page.locator('nav.shell-nav .shell-dock').evaluate(el => {
+      const { backgroundColor, backgroundImage, backdropFilter, borderRadius, boxShadow } = getComputedStyle(el)
+      return { backgroundColor, backgroundImage, backdropFilter, borderRadius, boxShadow }
+    })
+  }
   try {
     browser = await chromium.launch({ headless: true, executablePath: process.env.SELFSYNC_CHROMIUM_PATH || undefined })
     console.log('Chromium', browser.version(), '| no live accounts or external traffic')
@@ -70,6 +76,7 @@ async function main() {
     await p.getByRole('heading', { name: 'Today', exact: true }).waitFor()
     await p.locator('[data-dayline] .rhythm-hero').waitFor()
     assert.deepEqual([...phone.external], [], 'A fresh Today screen must not contact providers')
+    const todayDock = await dockMaterial(p)
     await p.getByRole('link', { name: 'Add task', exact: true }).click()
     const task = p.getByRole('dialog', { name: 'Create new task' })
     await task.getByLabel('Task title').fill('Browser acceptance task today')
@@ -230,10 +237,15 @@ async function main() {
     await recipient.page.getByRole('button', {name:/Undo today.*check-in/}).waitFor()
     await recipient.context.close()
     console.log('PASS: habit survives reload; downloaded file restores in fresh profile; invalid file and preview made no writes')
-    for (const route of ['/namaz/', '/settings/', '/analytics/', '/mail/', '/market/']) {
+    const primaryRoutes = ['/tasks/', '/namaz/', '/home/', '/money/', '/settings/']
+    for (const route of [...primaryRoutes, '/analytics/', '/habits/', '/mail/', '/market/']) {
       await p.goto(origin + route, { waitUntil: 'domcontentloaded' })
-      await p.locator('nav.shell-nav').waitFor()
+      const nav = p.getByRole('navigation', { name: 'Main navigation', exact: true })
+      await nav.waitFor()
       await p.waitForFunction(() => document.querySelector('main.shell-content')?.innerText.trim().length > 12)
+      assert.deepEqual(await nav.getByRole('link').evaluateAll(els => els.map(el => el.getAttribute('href'))), primaryRoutes, route)
+      assert.deepEqual(await nav.locator('[aria-current="page"]').evaluateAll(els => els.map(el => el.getAttribute('href'))), primaryRoutes.includes(route) ? [route] : [], route)
+      assert.deepEqual(await dockMaterial(p), todayDock, `Dock material diverged from Today on ${route}`)
       if (route === '/mail/') {
         const connect = p.getByRole('button', { name: 'Connect Gmail', exact: true })
         await connect.waitFor()
@@ -251,7 +263,7 @@ async function main() {
     await tablet.page.getByRole('heading', { name: 'আজকের বাজার', level: 1 }).waitFor()
     assert.ok(await tablet.page.locator('.market-page').evaluate(el => el.scrollWidth <= el.clientWidth), 'Bengali market page should not overflow its container')
     await tablet.context.close()
-    console.log('PASS: offline routes, Bengali tablet and accessible primary navigation')
+    console.log('PASS: same floating dock on every route, Bengali tablet and accessible primary navigation')
 
     const locked = await open(390, { 'selfsync-settings': JSON.stringify({ version: 0, state: { language: 'en', pinEnabled: true, pinHash: '1509442', autoLockEnabled: true, autoLockMinutes: 1 } }) })
     await locked.page.clock.install()
@@ -280,6 +292,66 @@ async function main() {
     await broken.context.close()
     console.log('PASS: locked deep link, wrong PIN, legacy upgrade, idle relock, corrupt storage preserved')
 
+    const workDay = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Dhaka' })
+    const workStamp = `${workDay}T03:00:00Z`
+    const workTasks = ['Hidden selection fixture', 'Visible selection fixture', 'Archived export fixture'].map((title, index) => ({
+      id: `workroom-${index}`, title, status: index === 2 ? 'archived' : 'inbox', dueDate: workDay,
+      completed: false, priority: 'medium', category: 'work', createdAt: workStamp, updatedAt: workStamp, position: index,
+      completedDates: [], reminders: [], sessions: [], tags: [], dependencies: [], subtasks: [], recurring: 'none',
+      ...(index === 2 ? { archivedAt: workStamp, mailFollowUp: { lane: 'reply', source: { accountId: 'workroom-private-account', messageId: 'workroom-private-message', threadId: 'workroom-private-thread' } } } : {}),
+    }))
+    const workroom = await open(320, { ...base, 'selfsync-tasks': JSON.stringify({ version: 0, state: { tasks: workTasks, viewMode: 'list', sortMode: 'manual' } }) })
+    const w = workroom.page
+    await w.goto(origin + '/tasks/')
+    await w.getByRole('heading', { name: 'Tasks', exact: true }).waitFor()
+    const createButton = w.getByRole('button', { name: 'New task', exact: true })
+    await createButton.click()
+    const quick = w.getByRole('dialog', { name: 'Create new task' })
+    const quickTitle = quick.getByLabel('Task title', { exact: true })
+    await quickTitle.fill('Unsaved sample today')
+    assert.equal(await quickTitle.evaluate(el => el === document.activeElement), true)
+    await w.keyboard.press('Escape')
+    const discard = w.getByRole('alertdialog', { name: 'Discard the task draft?' })
+    await discard.waitFor()
+    assert.equal(await discard.locator('[data-task-cancel]').evaluate(el => el === document.activeElement), true)
+    await discard.getByRole('button', { name: 'Keep editing', exact: true }).click()
+    assert.equal(await quickTitle.inputValue(), 'Unsaved sample today')
+    await quick.getByRole('button', { name: 'More options', exact: true }).click()
+    await w.setViewportSize({ width: 320, height: 420 })
+    await w.waitForFunction(() => {
+      const dialog = document.querySelector('.az-dialog[open]')
+      return dialog && dialog.getBoundingClientRect().bottom <= innerHeight
+        && [...dialog.querySelectorAll('.az-dialog-footer button')].every(button => button.getBoundingClientRect().bottom <= innerHeight)
+    })
+    await w.keyboard.press('Escape')
+    await discard.getByRole('button', { name: 'Discard draft', exact: true }).click()
+    await quick.waitFor({ state: 'hidden' })
+    await w.waitForFunction(() => document.activeElement?.textContent.trim() === 'New task')
+    await w.setViewportSize({ width: 320, height: 720 })
+
+    await w.getByRole('button', { name: 'View options', exact: true }).click()
+    await w.getByRole('button', { name: 'Select tasks', exact: true }).click()
+    await w.getByRole('checkbox', { name: 'Select Hidden selection fixture', exact: true }).check()
+    await w.getByRole('searchbox', { name: 'Search tasks', exact: true }).fill('Visible selection')
+    await w.getByText('0 selected in these results', { exact: true }).waitFor()
+    await w.getByRole('checkbox', { name: 'Select Visible selection fixture', exact: true }).check()
+    await w.getByRole('button', { name: 'Delete', exact: true }).click()
+    const removal = w.getByRole('alertdialog', { name: 'Delete 1 task?' })
+    await removal.getByText('Visible selection fixture', { exact: true }).waitFor()
+    assert.equal(await removal.getByText('Hidden selection fixture', { exact: true }).count(), 0)
+    assert.equal(await removal.locator('[data-task-cancel]').evaluate(el => el === document.activeElement), true)
+    await removal.getByRole('button', { name: 'Delete 1 task', exact: true }).click()
+    assert.deepEqual((await w.evaluate(() => JSON.parse(localStorage.getItem('selfsync-tasks')).state.tasks.map(task => task.id))).sort(), ['workroom-0', 'workroom-2'])
+    await w.getByRole('button', { name: 'Clear task search', exact: true }).click()
+    await w.getByRole('combobox', { name: 'Filter tasks', exact: true }).selectOption('archived')
+    const [archivedDownload] = await Promise.all([w.waitForEvent('download'), w.getByRole('button', { name: 'Export shown (1)', exact: true }).click()])
+    const archive = JSON.parse(fs.readFileSync(await archivedDownload.path(), 'utf8'))
+    assert.equal(archive.tasks[0].title, 'Archived export fixture')
+    assert.doesNotMatch(JSON.stringify(archive), /workroom-private-/)
+    assert.deepEqual([...workroom.external], [])
+    await workroom.context.close()
+    console.log('PASS: Tasks native draft review, keyboard focus, short viewport, exact filtered deletion and redacted archive download')
+
     const rounds = Number(process.env.SELFSYNC_BENCH_RUNS || 0)
     if (rounds > 0 && rounds <= 100) {
       const today = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Dhaka'})
@@ -300,9 +372,9 @@ async function main() {
         await run.page.goto(origin + '/', { waitUntil: 'domcontentloaded' })
         await run.page.getByRole('link', { name: 'Add task', exact: true }).waitFor()
         await run.page.locator('.today-sections').waitFor()
-        await run.page.getByRole('link', { name:/^Start focus: Task \d+$/ }).first().waitFor()
+        await run.page.getByRole('button', { name:/^Start focus: Task \d+$/ }).first().waitFor()
         times.coldToday.push(Math.round(await run.page.evaluate(() => performance.now())))
-        const add = run.page.getByRole('button', { name: 'Quick add task', exact: true })
+        const add = run.page.getByRole('button', { name: 'New task', exact: true })
         times.firstTasksTab.push(await measureClick(run.page, run.page.locator('nav.shell-nav').getByRole('link', { name: 'Tasks', exact: true }), run.page.locator('.az-root article').first()))
         times.taskSheet.push(await measureClick(run.page, add, run.page.getByLabel('Task title', { exact: true })))
         await run.page.getByRole('dialog', { name:'Create new task' }).getByRole('button', { name:'Cancel', exact:true }).click()

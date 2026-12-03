@@ -6,8 +6,10 @@ import { isActive, isToday } from '@/app/(tabs)/tasks/utils/taskFilters';
 import { changeTask, restoreTask, rollRecurring } from '@/app/(tabs)/tasks/utils/taskTransitions';
 import { completionDays } from '@/app/(tabs)/tasks/utils/taskActivity';
 import { openSession, settleSession } from '@/app/(tabs)/tasks/utils/taskSessions';
+import { isSameTaskGroup, selectedTasks } from '@/app/(tabs)/tasks/utils/taskBatch';
 
-type UndoAction = { deleted: Task[] } | { before: Map<string, Partial<Task>> };
+export type TaskUndoAction = { deleted: Task[] } | { before: Map<string, Partial<Task>> };
+export type TaskBatchAction = { type: 'delete'; archived: boolean } | { type: 'archive' | 'restore' | 'complete' } | { type: 'priority'; priority: Task['priority'] };
 export interface TaskState {
   tasks: Task[];
   focusedTask: Task | null;
@@ -19,7 +21,7 @@ export interface TaskState {
   toggleTask: (id: string) => void;
   getTodaysTasks: () => Task[];
   refreshRecurring: (day?: string) => void;
-  undoStack: UndoAction[];
+  undoStack: TaskUndoAction[];
   canUndo: boolean;
   undo: () => void;
   selectedIds: string[];
@@ -41,6 +43,8 @@ export interface TaskState {
   bulkSetPriority: (priority: Task['priority']) => void;
   bulkSetStatus: (status: Task['status']) => void;
   bulkSetDueDate: (dueDate: string | undefined) => void;
+  // False rejects a stale batch; null means no changes were needed.
+  applyTaskBatch: (reviewed: readonly Task[], action: TaskBatchAction) => TaskUndoAction | null | false;
   archiveCompletedOlderThan: (days: number) => void;
   archiveTask: (id: string) => void;
   unarchiveTask: (id: string) => void;
@@ -61,15 +65,19 @@ export const useTaskStore = create<TaskState>()(durablePersist((set, get) => {
   function writeTasks(tasks: Task[], extra?: Partial<TaskState>) {
     set({ tasks, focusedTask: focusFrom(tasks), ...extra });
   }
-  function history(action: UndoAction) {
+  function history(action: TaskUndoAction) {
     return { undoStack: [action, ...get().undoStack].slice(0, 50), canUndo: true };
   }
-  function edit(ids: string[], changes: Partial<Task>, bulk = false) {
+  function keepOtherSelections(changed: { has: (id: string) => boolean }) {
+    return { selectedIds: get().selectedIds.filter(id => !changed.has(id)) };
+  }
+  function edit(ids: string[], update: Partial<Task> | ((task: Task) => Partial<Task>), selection: 'keep' | 'clear' | 'prune' = 'keep') {
     const selected = new Set(ids);
     const before = new Map<string, Partial<Task>>();
     const now = new Date();
     const tasks = get().tasks.map((task) => {
       if (!selected.has(task.id)) return task;
+      const changes = typeof update === 'function' ? update(task) : update;
       if (!task.completed && (changes.completed || changes.status === 'completed') && !get().canComplete(task.id)) return task;
       const next = changeTask(task, changes, now);
       const fields = (Object.keys(next) as (keyof Task)[]).filter((key) => key !== 'updatedAt' && next[key] !== task[key]);
@@ -78,16 +86,25 @@ export const useTaskStore = create<TaskState>()(durablePersist((set, get) => {
       before.set(task.id, Object.fromEntries(fields.filter((key) => key !== 'sessions' && key !== 'actualTime').map((key) => [key, task[key]])));
       return next;
     });
-    if (before.size) writeTasks(tasks, { ...history({ before }), ...(bulk ? deselect : {}) });
-    else if (bulk) set(deselect);
+    if (!before.size) {
+      if (selection === 'clear') set(deselect);
+      return null;
+    }
+    const action = { before };
+    writeTasks(tasks, { ...history(action), ...(selection === 'clear' ? deselect : selection === 'prune' ? keepOtherSelections(before) : {}) });
+    return action;
   }
-  function remove(ids: string[]) {
+  function remove(ids: string[], scoped = false) {
     const selected = new Set(ids);
+    const now = Date.now();
     const deleted = get().tasks.filter((t) => selected.has(t.id)).map((t) => {
       const active = openSession(t);
-      return active ? settleSession(t, active.id, Date.now()) : t;
+      return active ? settleSession(t, active.id, now) : t;
     });
-    if (deleted.length) writeTasks(get().tasks.filter((t) => !selected.has(t.id)), { ...history({ deleted }), ...deselect });
+    if (!deleted.length) return null;
+    const action = { deleted };
+    writeTasks(get().tasks.filter((t) => !selected.has(t.id)), { ...history(action), ...(scoped ? keepOtherSelections(selected) : deselect) });
+    return action;
   }
   function settle(id: string, sid: string, pause: boolean) {
     const tasks = get().tasks;
@@ -147,11 +164,25 @@ export const useTaskStore = create<TaskState>()(durablePersist((set, get) => {
       writeTasks(get().tasks.map((t) => positions.has(t.id) ? { ...t, position: positions.get(t.id)! } : t));
     },
     bulkDelete: () => remove(get().selectedIds),
-    bulkComplete: (completed) => edit(get().selectedIds, { completed }, true),
-    bulkSetPriority: (priority) => edit(get().selectedIds, { priority }, true),
-    bulkSetStatus: (status) => edit(get().selectedIds, { status }, true),
-    bulkSetDueDate: (dueDate) => edit(get().selectedIds, { dueDate }, true),
-    bulkArchive: () => edit(get().selectedIds, { status: 'archived' }, true),
+    bulkComplete: (completed) => edit(get().selectedIds, { completed }, 'clear'),
+    bulkSetPriority: (priority) => edit(get().selectedIds, { priority }, 'clear'),
+    bulkSetStatus: (status) => edit(get().selectedIds, { status }, 'clear'),
+    bulkSetDueDate: (dueDate) => edit(get().selectedIds, { dueDate }, 'clear'),
+    bulkArchive: () => edit(get().selectedIds, { status: 'archived' }, 'clear'),
+    applyTaskBatch(reviewed, action) {
+      const ids = reviewed.map(task => task.id);
+      const current = selectedTasks(get().tasks, ids);
+      const archived = action.type === 'restore' || (action.type === 'delete' && action.archived);
+      // A stale review is rejected before any task, selection or history can change.
+      if (!isSameTaskGroup(reviewed, current) || current.some(task => (task.status === 'archived') !== archived)) return false;
+      switch (action.type) {
+        case 'delete': return remove(ids, true);
+        case 'restore': return edit(ids, task => ({ status: task.completed ? 'completed' : 'inbox' }), 'prune');
+        case 'archive': return edit(ids, { status: 'archived' }, 'prune');
+        case 'complete': return edit(ids, { completed: true }, 'prune');
+        case 'priority': return edit(ids, { priority: action.priority }, 'prune');
+      }
+    },
     archiveTask: (id) => edit([id], { status: 'archived' }),
     unarchiveTask(id) {
       const task = get().tasks.find((t) => t.id === id);

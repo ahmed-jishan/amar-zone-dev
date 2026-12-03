@@ -1,23 +1,42 @@
 'use client';
-import { todayISO } from '@/lib/utils/helpers'
 
-import { useMemo, useState } from 'react';
-import { Task } from '../../types';
-import { useTaskStore } from '@/lib/store/taskStore';
+import { useEffect, useMemo, useState } from 'react';
+import { saveTextFile } from '@/lib/native/fileSave';
+import { useTaskStore, type TaskBatchAction } from '@/lib/store/taskStore';
+import { todayISO } from '@/lib/utils/helpers';
+import type { Task } from '../../types';
+import { createArchiveExport } from '../../utils/archiveExport';
+import { isSameTaskGroup, matchesTaskSearch, selectedTasks } from '../../utils/taskBatch';
+import TaskBatchReview from '../BulkActions/TaskBatchReview';
+import { useTaskBatch } from '../BulkActions/useTaskBatch';
 
 interface Props {
   tasks: Task[];
 }
 
-type ConfirmState = {
-  ids: string[];
-} | null;
+type Review = {
+  action: 'restore' | 'delete';
+  scope: 'shown' | 'selected' | 'row';
+  tasks: readonly Task[];
+};
 
 export default function ArchivedTasks({ tasks }: Props) {
-  const unarchiveTask = useTaskStore((s) => s.unarchiveTask);
-  const deleteTask = useTaskStore((s) => s.deleteTask);
+  const query = useTaskStore(s => s.searchQuery.trim().toLowerCase());
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<ConfirmState>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const { run, undo, message, setMessage, undoLabel } = useTaskBatch();
+
+  const selected = selectedTasks(tasks, selectedIds);
+  const selectedSet = new Set(selected.map(task => task.id));
+  const count = selected.length;
+
+  useEffect(() => {
+    setSelectedIds(ids => {
+      const visible = selectedTasks(tasks, ids);
+      return visible.length === ids.length ? ids : visible.map(task => task.id);
+    });
+  }, [tasks]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, Task[]>();
@@ -45,137 +64,126 @@ export default function ArchivedTasks({ tasks }: Props) {
     return entries;
   }, [tasks]);
 
-  const allIds = useMemo(() => tasks.map((t) => t.id), [tasks]);
-  const hasSelection = selectedIds.length > 0;
+  function currentArchive() {
+    const state = useTaskStore.getState();
+    const text = state.searchQuery.trim().toLowerCase();
+    return state.tasks.filter(task => task.status === 'archived' && matchesTaskSearch(task, text));
+  }
 
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
+  function targets(check: Review, scope: readonly Task[]) {
+    if (check.scope === 'shown') return scope;
+    return selectedTasks(scope, check.scope === 'selected' ? selectedIds : check.tasks.map(task => task.id));
+  }
 
-  const selectAll = () => setSelectedIds(allIds);
-  const clearSelection = () => setSelectedIds([]);
+  function commit(check: Review) {
+    const action: TaskBatchAction = check.action === 'delete' ? { type: 'delete', archived: true } : { type: 'restore' };
+    const error = run(check.tasks, targets(check, currentArchive()), action);
+    if (!error) {
+      const changed = new Set(check.tasks.map(task => task.id));
+      setSelectedIds(ids => ids.filter(id => !changed.has(id)));
+    }
+    return error;
+  }
 
-  const handleRestore = (ids: string[]) => {
-    ids.forEach((id) => unarchiveTask(id));
-    clearSelection();
-  };
-
-  const handleDelete = (ids: string[]) => {
-    ids.forEach((id) => deleteTask(id));
-    setConfirm(null);
-    clearSelection();
-  };
-
-  const exportArchived = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      count: tasks.length,
-      tasks,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `archived-tasks-${todayISO()}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-
-  if (tasks.length === 0) {
-    return (
-      <div className="az-archived-empty">
-        <div className="az-archived-empty-title">No archived tasks</div>
-        <div className="az-archived-empty-sub">Archive tasks to keep your main list clean.</div>
-      </div>
-    );
+  async function exportShown() {
+    if (!isSameTaskGroup(tasks, currentArchive())) {
+      setMessage('The archive results changed. Nothing was exported.');
+      return;
+    }
+    setExporting(true);
+    try {
+      const json = createArchiveExport(tasks);
+      await saveTextFile(`archived-tasks-${todayISO()}.json`, json, 'application/json');
+      setMessage(`Prepared ${tasks.length} archived ${tasks.length === 1 ? 'task' : 'tasks'} for export.`);
+    } catch (error) {
+      const cancelled = error && typeof error === 'object' && 'code' in error && error.code === 'CANCELLED';
+      setMessage(cancelled ? 'Export cancelled.' : 'Could not export the archived tasks. No task data changed.');
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
     <div className="az-archived">
-      <div className="az-archived-info-block az-glass">
-        <div className="az-archived-info-title">Archived keeps finished work out of your active flow.</div>
-        <div className="az-archived-info-text">
-          Restore anything you need again, export a record, or permanently delete tasks when you are sure.
-        </div>
-      </div>
-
-      <div className="az-archived-toolbar az-glass">
-        <div className="az-archived-title">
-          <span className="az-archived-label">Archived</span>
-          <span className="az-archived-badge">{tasks.length}</span>
-        </div>
-        <div className="az-archived-actions">
-          <button className="az-restore-btn az-restore-btn--compact" onClick={() => handleRestore(allIds)} aria-label="Restore all archived tasks">
-            <RestoreAllIcon />
-            Restore all
-          </button>
-          <button className="az-ghost-btn" onClick={exportArchived}>Export</button>
-          <button className="az-ghost-btn" onClick={selectAll}>Select all</button>
-          {hasSelection && (
-            <button className="az-ghost-btn" onClick={clearSelection}>Clear</button>
-          )}
-          {hasSelection && (
-            <button className="az-restore-btn" onClick={() => handleRestore(selectedIds)}>Restore selected</button>
-          )}
-          {hasSelection && (
-            <button className="az-delete-btn" onClick={() => setConfirm({ ids: selectedIds })}>Delete forever</button>
-          )}
-        </div>
-      </div>
-
-      <div className="space-y-4">
-        {grouped.map((group) => (
-          <div key={group.key} className="az-archived-group">
-            <div className="az-archived-group-title">{group.label}</div>
-            <div className="space-y-2">
-              {group.tasks.map((task) => {
-                const isSelected = selectedIds.includes(task.id);
-                return (
-                  <div key={task.id} className="az-archived-item">
-                    <label className="az-archived-check">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleSelect(task.id)}
-                      />
-                      <span />
-                    </label>
-                    <div className="az-archived-info">
-                      <div className="az-archived-name">{task.title}</div>
-                      <div className="az-archived-meta">
-                        {task.category} • {task.priority}
-                      </div>
-                    </div>
-                    <div className="az-archived-row-actions">
-                      <button className="az-restore-btn" onClick={() => handleRestore([task.id])}>Restore</button>
-                      <button className="az-delete-btn" onClick={() => setConfirm({ ids: [task.id] })}>Delete</button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {confirm && (
-        <div className="az-confirm-backdrop" onClick={() => setConfirm(null)}>
-          <div className="az-confirm-card" onClick={(e) => e.stopPropagation()}>
-            <div className="az-confirm-title">Delete forever? This cannot be undone.</div>
-            <div className="az-confirm-actions">
-              <button className="az-ghost-btn" onClick={() => setConfirm(null)}>Cancel</button>
-              <button className="az-delete-btn" onClick={() => handleDelete(confirm.ids)}>Delete Forever</button>
-            </div>
+      {tasks.length === 0 ? <div className="az-archived-empty">
+        <div className="az-archived-empty-title">{query ? 'No archived tasks match your search' : 'No archived tasks'}</div>
+        <div className="az-archived-empty-sub">{query ? 'Clear the search to check the full archive.' : 'Archive tasks to keep your main list clean.'}</div>
+      </div> : <>
+        <div className="az-archived-info-block az-glass">
+          <div className="az-archived-info-title">Archived tasks stay out of your main list.</div>
+          <div className="az-archived-info-text">
+            Restore shown and Export shown use only these results. Exports exclude device-only mail links but include task text and notes.
           </div>
         </div>
-      )}
+
+        <div className="az-archived-toolbar az-control-surface flex-wrap">
+          <div className="az-archived-title">
+            <span className="az-archived-label">Archived</span>
+            <span className="az-archived-badge">{tasks.length} shown</span>
+            {count > 0 && <span className="text-xs" aria-live="polite">{count} selected</span>}
+          </div>
+          <div className="az-archived-actions">
+            <button type="button" className="az-restore-btn az-restore-btn--compact" onClick={() => setReview({ action: 'restore', scope: 'shown', tasks: [...tasks] })}>
+              <RestoreAllIcon />
+              Restore shown ({tasks.length})
+            </button>
+            <button type="button" className="az-ghost-btn" onClick={exportShown} disabled={exporting}>Export shown ({tasks.length})</button>
+            <button type="button" className="az-ghost-btn" onClick={() => setSelectedIds(tasks.map(task => task.id))}>Select all shown</button>
+            {count > 0 && <>
+              <button type="button" className="az-ghost-btn" onClick={() => setSelectedIds([])}>Clear selection</button>
+              <button type="button" className="az-restore-btn" onClick={() => setReview({ action: 'restore', scope: 'selected', tasks: selected })}>Restore selected ({count})</button>
+              <button type="button" className="az-delete-btn" onClick={() => setReview({ action: 'delete', scope: 'selected', tasks: selected })}>Delete selected ({count})</button>
+            </>}
+          </div>
+        </div>
+      </>}
+      {(message || undoLabel) && <div className="az-glass flex flex-wrap items-center gap-2 rounded-[var(--az-radius-xl)] p-3 text-sm">
+        <p role="status">{message}</p>
+        {undoLabel && <button type="button" className="az-control" onClick={undo}>{undoLabel}</button>}
+      </div>}
+      {grouped.length > 0 && <div className="space-y-4">
+        {grouped.map(group => <div key={group.key} className="az-archived-group">
+          <div className="az-archived-group-title">{group.label}</div>
+          <div className="space-y-2">
+            {group.tasks.map(task => <div key={task.id} className="az-archived-item">
+              <label className="flex h-11 w-8 shrink-0 items-center justify-center">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 accent-[var(--az-accent)]"
+                  aria-label={`Select ${task.title}`}
+                  checked={selectedSet.has(task.id)}
+                  onChange={() => setSelectedIds(ids => ids.includes(task.id) ? ids.filter(id => id !== task.id) : [...ids, task.id])}
+                />
+              </label>
+              <div className="az-archived-info">
+                <div className="az-archived-name">{task.title}</div>
+                <div className="az-archived-meta">{task.category} / {task.priority}</div>
+              </div>
+              <div className="az-archived-row-actions">
+                <button type="button" className="az-restore-btn" aria-label={`Restore ${task.title}`} onClick={() => {
+                  const error = commit({ action: 'restore', scope: 'row', tasks: [task] });
+                  if (error) setMessage(error);
+                }}>Restore</button>
+                <button type="button" className="az-delete-btn" aria-label={`Delete ${task.title}`} onClick={() => setReview({ action: 'delete', scope: 'row', tasks: [task] })}>Delete</button>
+              </div>
+            </div>)}
+          </div>
+        </div>)}
+      </div>}
+      {review && <TaskBatchReview
+        action={review.action}
+        tasks={review.tasks}
+        stale={!isSameTaskGroup(review.tasks, targets(review, tasks))}
+        onDismiss={() => setReview(null)}
+        onCommit={() => commit(review)}
+      />}
     </div>
   );
 }
 
 function RestoreAllIcon() {
   return (
-    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4}>
+    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4} aria-hidden="true">
       <path d="M3 10a9 9 0 102.64-6.36" strokeLinecap="round" />
       <path d="M3 4v6h6" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M12 8v5l3 2" strokeLinecap="round" strokeLinejoin="round" />

@@ -211,12 +211,11 @@
   .post-edition { max-width: 10ch; text-align: right; }
   .post-guide { grid-template-columns: 1fr; gap: .5rem; }
   .post-identity { max-width: 100%; }
+  .post-mode { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .post-mode button { min-width: 0; overflow-wrap: anywhere; text-align: start; }
+  .post-mode svg { flex-shrink: 0; }
   .post-dialog, .post-dialog--reader { inset: auto 0 0; margin: 0 auto; border-radius: 1rem 1rem 0 0; max-width: 100%; max-height: 93dvh; padding-bottom: env(safe-area-inset-bottom); }
   .post-reader-actions { gap: .4rem; }
-}
-@media (max-width: 839px) {
-  .app-shell:has(.shell-mail-host:not(:empty)) .post-workbar { margin-block: .5rem .8rem; }
-  .app-shell:has(.shell-mail-host:not(:empty)) .post-workbar :is(.post-top-compose,.post-toolbar-cleanup) { display: none; }
 }
 @media (max-width: 400px) {
   .post-masthead--active .post-identity .post-avatar { display: none; }

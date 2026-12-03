@@ -1,23 +1,28 @@
 'use client';
 
 import { useState, useCallback, useMemo } from 'react';
-import { Task } from '../../types';
+import type { FilterKey, Task } from '../../types';
 import TaskSection from './TaskSection';
 import EmptyState from '../EmptyState/EmptyState';
 import BulkActions from '../BulkActions/BulkActions';
 import { useTaskSections } from '../../hooks/useTaskSections';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { useTaskStore } from '@/lib/store/taskStore';
 
 interface Props {
   tasks: Task[];
+  filter: FilterKey;
   onToggle: (id: string) => void;
   onFocus?: (task: Task) => void;
   onOpenDetails?: (task: Task) => void;
   onReorder?: (orderedIds: string[]) => void;
 }
 
-export default function TaskList({ tasks, onToggle, onFocus, onOpenDetails, onReorder }: Props) {
+export default function TaskList({ tasks, filter, onToggle, onFocus, onOpenDetails, onReorder }: Props) {
   const sections = useTaskSections(tasks);
   const hasAny = Object.values(sections).some((s) => s.length > 0);
+  const bn = useSettingsStore(s => s.language === 'bn');
+  const query = useTaskStore(s => s.searchQuery);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
@@ -44,7 +49,7 @@ export default function TaskList({ tasks, onToggle, onFocus, onOpenDetails, onRe
     (e: React.DragEvent, targetId: string) => {
       e.preventDefault();
       const sourceId = e.dataTransfer.getData('text/plain');
-      if (!sourceId || sourceId === targetId) {
+      if (!onReorder || !sourceId || sourceId !== draggingId || sourceId === targetId || !Object.values(sections).some(group => group.some(t => t.id === sourceId) && group.some(t => t.id === targetId))) {
         setDraggingId(null);
         setDragOverId(null);
         return;
@@ -62,7 +67,7 @@ export default function TaskList({ tasks, onToggle, onFocus, onOpenDetails, onRe
       setDraggingId(null);
       setDragOverId(null);
     },
-    [allTaskIds, onReorder]
+    [allTaskIds, draggingId, onReorder, sections]
   );
 
   const handleDragEnd = useCallback(() => {
@@ -70,23 +75,21 @@ export default function TaskList({ tasks, onToggle, onFocus, onOpenDetails, onRe
     setDragOverId(null);
   }, []);
 
-  if (!hasAny) return <EmptyState />;
-
   const sectionConfig = [
-    { key: 'overdue' as const, title: 'Overdue', variant: 'danger' as const, defaultCollapsed: false },
-    { key: 'today' as const, title: 'Today', variant: 'default' as const, defaultCollapsed: false },
-    { key: 'inProgress' as const, title: 'In Progress', variant: 'default' as const, defaultCollapsed: false },
-    { key: 'upcoming' as const, title: 'Upcoming', variant: 'default' as const, defaultCollapsed: true },
-    { key: 'inbox' as const, title: 'Inbox', variant: 'muted' as const, defaultCollapsed: true },
-    { key: 'completed' as const, title: 'Completed', variant: 'muted' as const, defaultCollapsed: true },
+    { key: 'overdue' as const, title: bn ? 'সময় পেরিয়েছে' : 'Overdue', variant: 'danger' as const, defaultCollapsed: false },
+    { key: 'today' as const, title: bn ? 'আজ' : 'Today', variant: 'default' as const, defaultCollapsed: false },
+    { key: 'inProgress' as const, title: bn ? 'চলছে' : 'In Progress', variant: 'default' as const, defaultCollapsed: false },
+    { key: 'upcoming' as const, title: bn ? 'আসন্ন' : 'Upcoming', variant: 'default' as const, defaultCollapsed: true },
+    { key: 'inbox' as const, title: bn ? 'ইনবক্স' : 'Inbox', variant: 'muted' as const, defaultCollapsed: true },
+    { key: 'completed' as const, title: bn ? 'সম্পন্ন' : 'Completed', variant: 'muted' as const, defaultCollapsed: filter !== 'completed' },
   ];
 
   return (
     <div className="space-y-3">
-      <BulkActions />
-      {sectionConfig.map((cfg) => (
+      <BulkActions tasks={tasks} filter={filter} />
+      {!hasAny ? (query.trim() || filter !== 'all' ? <p className="az-empty-match">{bn ? 'কোনো কাজ মেলেনি। ফিল্টার বা খোঁজ বদলে দেখুন।' : 'No tasks match. Try a different filter or search.'}</p> : <EmptyState />) : sectionConfig.map((cfg) => (
         <TaskSection
-          key={cfg.key}
+          key={`${cfg.key}:${cfg.defaultCollapsed}`}
           title={cfg.title}
           tasks={sections[cfg.key]}
           onToggle={onToggle}
@@ -96,11 +99,11 @@ export default function TaskList({ tasks, onToggle, onFocus, onOpenDetails, onRe
           defaultCollapsed={cfg.defaultCollapsed}
           draggingId={draggingId}
           dragOverId={dragOverId}
-          onDragStart={handleDragStart}
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          onDragEnd={handleDragEnd}
+          onDragStart={onReorder && handleDragStart}
+          onDragOver={onReorder && handleDragOver}
+          onDragLeave={onReorder && handleDragLeave}
+          onDrop={onReorder && handleDrop}
+          onDragEnd={onReorder && handleDragEnd}
         />
       ))}
     </div>

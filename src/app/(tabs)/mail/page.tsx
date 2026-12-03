@@ -13,7 +13,6 @@ import type { LetterFields } from '@/lib/mail/gmailCompose'
 import type { ComposeSeed } from '@/features/mail/MailComposer'
 import MailAccounts from '@/features/mail/MailAccounts'
 import MailboxList, { type MailSelection } from '@/features/mail/MailboxList'
-import MailDock from '@/features/mail/MailDock'
 import { problem } from '@/features/mail/mailFormat'
 import useJobTracker from '@/features/mail/jobs/useJobTracker'
 import { currentJob, editJob, eraseJobs, readJobs, remindJob, trackJobMail } from '@/features/mail/jobs/jobStore'
@@ -57,7 +56,7 @@ function EnvelopeArt() {
   </svg>
 }
 
-function Workspace({ account, bn, initial, remember, recovery, onAccounts, linked, clearRequest, showReplies }: { account: MailAccount; bn: boolean; initial: View; remember: (v: View) => void; recovery: RecoveryBook; onAccounts: () => void; linked?: MailSource; clearRequest: () => void; showReplies: boolean }) {
+function Workspace({ account, bn, initial, remember, recovery, linked, clearRequest, showReplies }: { account: MailAccount; bn: boolean; initial: View; remember: (v: View) => void; recovery: RecoveryBook; linked?: MailSource; clearRequest: () => void; showReplies: boolean }) {
   const [view, setView] = useState(initial), [mode, setMode] = useState<'mailbox' | 'cleanup' | 'jobs' | 'replies'>(showReplies ? 'replies' : 'mailbox')
   const jobs = useJobTracker(account,bn)
   const replies = useReplyTracker(account,bn)
@@ -103,9 +102,9 @@ function Workspace({ account, bn, initial, remember, recovery, onAccounts, linke
         <button type="button" aria-pressed={mode === 'replies'} aria-describedby={replies.cards.length ? 'post-reply-count' : undefined} onClick={openReplies}><MailCheck size={16} aria-hidden="true" />{bn ? 'উত্তর এসেছে' : 'Replies received'}
           {!!replies.cards.length && <span className="post-mode-count" aria-hidden="true">{replies.cards.length.toLocaleString(bn ? 'bn-BD' : 'en')}</span>}</button>
         {!!replies.cards.length && <span id="post-reply-count" className="sr-only">{bn ? `${replies.cards.length.toLocaleString('bn-BD')}টি ফলো-আপ যাচাই বাকি।` : `${replies.cards.length} follow-ups to review.`}</span>}
-        <button type="button" className="post-toolbar-cleanup" aria-pressed={mode === 'cleanup'} onClick={() => cleanup()}><SlidersHorizontal size={16} aria-hidden="true" />{bn ? 'পরিষ্কার' : 'Cleanup'}</button>
+        <button type="button" aria-pressed={mode === 'cleanup'} onClick={() => cleanup()}><SlidersHorizontal size={16} aria-hidden="true" />{bn ? 'পরিষ্কার' : 'Cleanup'}</button>
       </div>
-      <button type="button" className="post-btn post-btn--ink post-top-compose" onClick={compose}><PenLine size={17} aria-hidden="true" />{bn ? 'চিঠি লিখুন' : 'Compose'}</button>
+      <button type="button" className="post-btn post-btn--ink" aria-haspopup="dialog" onClick={compose}><PenLine size={17} aria-hidden="true" />{bn ? 'চিঠি লিখুন' : 'Compose'}</button>
     </div>
     {notice && <p role="status" className="post-notice post-success"><Check size={16} aria-hidden="true" />{notice}<button type="button" className="post-icon" aria-label={bn ? 'বার্তা সরান' : 'Dismiss notice'} onClick={() => setNotice('')}><X size={15} /></button></p>}
     {unsent && !seed && <section className="post-recovery" aria-label={bn ? 'অসমাপ্ত চিঠি' : 'Interrupted letter'}>
@@ -153,7 +152,6 @@ function Workspace({ account, bn, initial, remember, recovery, onAccounts, linke
       onDiscard={() => { if (restoring) clearCopy() }} onWriteStart={() => { if (restoring) clearCopy() }} onClose={() => setSeed(null)}
       onSent={() => { refresh(); void replies.sync(); setNotice(bn ? 'Gmail এই অ্যাকাউন্ট থেকে মেইল পাঠানোর অনুরোধ গ্রহণ করেছে।' : 'Gmail accepted the message from this account.') }}
       onSaved={() => { refresh(); setNotice(bn ? 'এই Gmail অ্যাকাউন্টে ড্রাফট সংরক্ষিত হয়েছে।' : 'Draft saved in this Gmail account.') }} />}
-    <MailDock bn={bn} connected active={mode} onInbox={() => openFolder('inbox')} onCompose={compose} onCleanup={() => cleanup()} onAccounts={onAccounts} />
   </>
 }
 
@@ -232,13 +230,13 @@ function Postroom() {
         {error && <p role="alert" className="post-notice post-notice--error">{error}</p>}
         <div className="post-tool-row">{target && !target.connected && <button type="button" className="post-btn post-btn--ink" disabled={busy || !!support} onClick={() => void connect(target.account)}>{bn ? 'এই মেইলবক্স আবার যুক্ত করুন' : 'Reconnect this mailbox'}</button>}
           <button type="button" className="post-btn" onClick={() => { cancel(); clearRequest() }}>{bn ? 'মেইলবক্সে ফিরুন' : 'Back to mailbox'}</button></div></section>
-      : active ? <Workspace key={`${state.epoch}:${active.id}`} account={active} bn={bn} initial={views.current.get(accountKey(active)) || inbox} remember={view => views.current.set(accountKey(active), view)} recovery={recovery.current} onAccounts={accounts} linked={linked} clearRequest={clearRequest} showReplies={showReplies} />
+       : active ? <Workspace key={`${state.epoch}:${active.id}`} account={active} bn={bn} initial={views.current.get(accountKey(active)) || inbox} remember={view => views.current.set(accountKey(active), view)} recovery={recovery.current} linked={linked} clearRequest={clearRequest} showReplies={showReplies} />
         : <>
           <div className="post-welcome"><div className="post-intro"><span className="post-eyebrow">{bn ? 'নিজস্ব মেইল ডেস্ক' : 'Your mail desk'}</span>
             <h2>{bn ? 'এক ডেস্কে, আলাদা মেইলবক্স।' : 'One desk. Separate mailboxes.'}</h2>
             <p>{bn ? 'একাধিক Gmail থেকে চিঠি পড়ুন, উত্তর লিখুন আর অপ্রয়োজনীয় মেইল গুছিয়ে নিন। যে ঠিকানা খোলা, প্রতিটি কাজ হবে শুধু সেই ঠিকানায়।' : 'Read, reply, and clear the mail you no longer need. Switch addresses without mixing their messages or drafts.'}</p>
             <div className="post-tool-row"><button type="button" className="post-btn post-btn--ink" disabled={!!support || busy} onClick={() => void connect()}><MailPlus size={18} aria-hidden="true" />{busy ? (bn ? 'Google-এর অপেক্ষায়…' : 'Waiting for Google…') : (bn ? 'Gmail যুক্ত করুন' : 'Connect Gmail')}</button>
-              {!!state.accounts.length && <button type="button" className="post-btn" aria-label={bn ? 'অ্যাকাউন্ট পরিচালনা' : 'Manage accounts'} onClick={accounts}><UsersRound size={17} />{bn ? 'আমার ঠিকানা' : 'My accounts'}</button>}
+               <button type="button" className="post-btn" aria-haspopup="dialog" aria-label={bn ? 'অ্যাকাউন্ট পরিচালনা' : 'Manage accounts'} onClick={accounts}><UsersRound size={17} aria-hidden="true" />{bn ? 'আমার ঠিকানা' : 'My accounts'}</button>
               {busy && !accountsOpen && <button className="post-text-btn" type="button" onClick={cancel}>{bn ? 'বাতিল' : 'Cancel'}</button>}
             </div>
           </div><div className="post-art-panel"><EnvelopeArt /><span className="post-edition" lang="en">SS / CORRESPONDENCE</span></div></div>
@@ -251,7 +249,6 @@ function Postroom() {
             <li><span aria-hidden="true">02</span><p>{bn ? 'মেইল পাঠানোর আগে প্রেরক ও প্রাপক দেখুন। Gmail-এর অনুমতি Drive ব্যাকআপ থেকে আলাদা।' : 'See the sending address before you send. Gmail permission is separate from Drive backup.'}</p></li>
             <li><span aria-hidden="true">03</span><p>{bn ? 'স্প্যাম বা বাছাই করা মেইল আগে পর্যালোচনা করুন। SelfSync Trash-এ সরায়, স্থায়ীভাবে মুছে না।' : 'Review spam or a selection before moving it to Trash. SelfSync does not permanently delete mail.'}</p></li>
           </ol></div>
-          <MailDock bn={bn} active="mailbox" connected={false} onInbox={() => {}} onCleanup={() => {}} onCompose={() => {}} onAccounts={accounts} />
         </>}
       <footer className="post-footer"><span lang="en">SELFSYNC / POSTROOM</span><a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{bn ? 'Google-এর অনুমতি' : 'Google permissions'}<ArrowUpRight size={13} aria-hidden="true" /></a></footer>
     </div>
