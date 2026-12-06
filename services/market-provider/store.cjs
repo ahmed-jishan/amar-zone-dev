@@ -10,6 +10,12 @@ const sha256 = value => createHash('sha256').update(value).digest('hex')
 const etagFor = body => `"${sha256(body)}"`
 const reviewToken = (endpoint, draft) => sha256(JSON.stringify([endpoint, draft.id, draft.base_revision, draft.rights_ref, draft.body]))
 
+function permissionReference(value) {
+  const ref = typeof value === 'string' ? value.trim() : ''
+  if (ref.length < 3 || ref.length > 160 || /[\x00-\x1f\x7f]/.test(ref)) throw new Error('Record a short approval or permission reference with --rights-ref.')
+  return ref
+}
+
 function approvalMatches(actual, expected) {
   return typeof actual === 'string' && /^[a-f0-9]{64}$/.test(actual) && timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(expected, 'hex'))
 }
@@ -122,15 +128,26 @@ function openProvider(filename, { readOnly = false } = {}) {
         const feed = feedFrom(row)
         return { endpoint, revision: row?.id ?? 0, publishedAt: feed.publishedAt, ...snapshotSummary(feed) }
       },
-      stage(input, mode, rightsRef, now = Date.now()) {
+      stage(input, mode, rightsRef, now = Date.now(), { expectedEtag, reuseDraft = false } = {}) {
         requireWrite()
-        const ref = typeof rightsRef === 'string' ? rightsRef.trim() : ''
-        if (ref.length < 3 || ref.length > 160 || /[\x00-\x1f\x7f]/.test(ref)) throw new Error('Record a short approval or permission reference with --rights-ref.')
-        const base = latest.get()
-        const candidate = stageSnapshot(feedFrom(base), input, mode, now, endpoint)
-        const result = db.prepare('INSERT INTO drafts(base_revision, staged_at, rights_ref, mode, body) VALUES (?,?,?,?,?)')
-          .run(base?.id ?? 0, candidate.publishedAt, ref, mode, JSON.stringify(candidate))
-        return { draftId: Number(result.lastInsertRowid), baseRevision: base?.id ?? 0, ...snapshotSummary(candidate) }
+        const ref = permissionReference(rightsRef)
+        const write = () => {
+          const base = latest.get()
+          if (expectedEtag !== undefined && (base?.etag ?? null) !== expectedEtag) throw new Error('The published snapshot changed during collection. Run the collector again.')
+          const candidate = stageSnapshot(feedFrom(base), input, mode, now, endpoint)
+          const body = JSON.stringify(candidate)
+          const baseRevision = base?.id ?? 0
+          const summary = snapshotSummary(candidate)
+          if (reuseDraft) {
+            const duplicate = db.prepare(`SELECT id FROM drafts WHERE base_revision = ? AND rights_ref = ? AND mode = ?
+              AND json_remove(body, '$.publishedAt') = json_remove(?, '$.publishedAt') ORDER BY id DESC LIMIT 1`).get(baseRevision, ref, mode, body)
+            if (duplicate) return { draftId: duplicate.id, baseRevision, ...summary, reused: true }
+          }
+          const result = db.prepare('INSERT INTO drafts(base_revision, staged_at, rights_ref, mode, body) VALUES (?,?,?,?,?)')
+            .run(baseRevision, candidate.publishedAt, ref, mode, body)
+          return { draftId: Number(result.lastInsertRowid), baseRevision, ...summary }
+        }
+        return reuseDraft || expectedEtag !== undefined ? transaction(db, write) : write()
       },
       review(id) {
         requireWrite()
@@ -168,4 +185,4 @@ function openProvider(filename, { readOnly = false } = {}) {
   } catch (error) { db.close(); throw error }
 }
 
-module.exports = { initializeProvider, openProvider }
+module.exports = { initializeProvider, openProvider, permissionReference }

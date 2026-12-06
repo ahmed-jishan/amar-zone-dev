@@ -1,9 +1,10 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { MAX_FEED_SIZE } = require('../../src/features/market/feed')
-const { initializeProvider, openProvider } = require('./store.cjs')
+const { initializeProvider, openProvider, permissionReference } = require('./store.cjs')
 const { RETAIL_CSV_HEADER, parseRetailCsv } = require('./retail-input.cjs')
 const { createMarketHttpServer } = require('./http.cjs')
+const { fetchDhakaBulletin, dhakaResult, syncDhaka } = require('./dhaka-sync.cjs')
 
 const HELP = `Market Provider (private operator CLI)
 
@@ -14,6 +15,8 @@ const HELP = `Market Provider (private operator CLI)
   publish DRAFT_ID REVIEW_TOKEN              Publish the reviewed draft atomically.
   status                                    Show the installed endpoint and current revision.
   serve                                     Start the read-only feed at 127.0.0.1.
+  dhaka-preview                             Read the official Dhaka retail bulletin without writing.
+  dhaka-sync --rights-ref REF [--publish]    Collect today's bulletin as a draft; guarded automatic release is opt-in.
 
 MARKET_PROVIDER_DB defaults to market-data/prices.sqlite.
 MARKET_PROVIDER_PORT defaults to 3131.
@@ -71,13 +74,31 @@ function serve(filename) {
   })
 }
 
-function main(args) {
+async function main(args) {
   const [command, ...rest] = args
   if (!command || command === '--help' || command === 'help') { console.log(HELP); return }
   const filename = path.resolve(process.env.MARKET_PROVIDER_DB || 'market-data/prices.sqlite')
   if (command === 'init' && rest.length === 2 && rest[0] === '--origin') { print({ endpoint: initializeProvider(filename, rest[1]) }); return }
   if (command === 'template' && !rest.length) { console.log(Array.isArray(RETAIL_CSV_HEADER) ? RETAIL_CSV_HEADER.join(',') : RETAIL_CSV_HEADER); return }
   if (command === 'serve' && !rest.length) { serve(filename); return }
+  if (command === 'dhaka-preview' && !rest.length) {
+    const bulletin = await fetchDhakaBulletin()
+    const info = dhakaResult(bulletin)
+    print({ ...info, state: info.observedOn === info.today ? 'available' : 'stale', snapshot: bulletin.snapshot })
+    return
+  }
+  if (command === 'dhaka-sync' && (rest.length === 2 || (rest.length === 3 && rest[2] === '--publish')) && rest[0] === '--rights-ref') {
+    const rightsRef = permissionReference(rest[1])
+    const bulletin = await fetchDhakaBulletin()
+    const info = dhakaResult(bulletin)
+    if (info.observedOn !== info.today) {
+      print({ ...info, state: 'stale', message: 'The source has not provided a bulletin for today. The published feed was not changed.' })
+      return
+    }
+    const provider = openProvider(filename)
+    try { print(syncDhaka(provider, bulletin, { rightsRef, autoPublish: rest[2] === '--publish' })) } finally { provider.close() }
+    return
+  }
   if (command === 'stage' && rest.length === 3 && rest[1] === '--rights-ref') {
     const type = path.extname(rest[0]).toLowerCase()
     if (type !== '.csv' && type !== '.json') throw new Error('Use a UTF-8 retail CSV or full version 2 JSON snapshot. PDF is not imported directly.')
@@ -99,7 +120,7 @@ function main(args) {
   throw new Error(`Unknown or incomplete command. Run --help for usage.`)
 }
 
-try { main(process.argv.slice(2)) } catch (error) {
+main(process.argv.slice(2)).catch(error => {
   console.error(error.message)
   process.exitCode = 1
-}
+})

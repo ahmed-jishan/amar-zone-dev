@@ -26,7 +26,7 @@ function readMap<T extends number | string>(key: string): Record<string, T> {
   } catch { return {} }
 }
 
-export default function NotificationCenter() {
+export default function NotificationCenter({ onHeaderState }: { onHeaderState?: (state: { open: boolean; hasReminders: boolean }) => void } = {}) {
   const tasks = useTaskStore((s) => s.tasks)
   const day = useLocalDay()
   const [open, setOpen] = useState(false)
@@ -81,6 +81,8 @@ export default function NotificationCenter() {
 
   const devices = useMemo(() => [...reminders, ...money].map((n) => privateAlerts
     ? { ...n, title: 'SelfSync reminder', body: 'Unlock SelfSync to view this reminder.' } : n), [reminders, money, privateAlerts])
+  const hasReminders = money.length > 0 || reminders.some((n) => n.at <= clock)
+  useEffect(() => { onHeaderState?.({ open, hasReminders }) }, [open, hasReminders, onHeaderState])
   const wake = useCallback(() => setClock(Date.now()), [])
   useEffect(() => {
     try { useTaskStore.getState().refreshRecurring(day) } catch (error) {
@@ -203,7 +205,7 @@ export default function NotificationCenter() {
       : snooze ? { ...r, remindAt: new Date(Date.now() + 600_000).toISOString(), triggered: false, dismissed: false } : { ...r, dismissed: true }) })
   }
   const enabled = permission === 'granted' && notificationsEnabled
-  return <dialog ref={dialog} aria-labelledby="selfsync-alerts-title" onClose={() => setOpen(false)}
+  return <dialog id="shell-notification-center" ref={dialog} aria-labelledby="selfsync-alerts-title" onClose={() => setOpen(false)}
     className="m-auto max-h-[82dvh] w-[min(26rem,94vw)] overflow-auto rounded-2xl border border-[rgba(var(--border),0.7)] bg-[rgb(var(--bg))] p-4 text-[rgb(var(--fg))] shadow-xl backdrop:bg-black/50">
     <header className="flex items-center justify-between gap-3"><h2 id="selfsync-alerts-title" className="text-lg font-bold">Notification center</h2>
       <button type="button" data-back-dismiss aria-label="Close notifications" className={button} onClick={() => dialog.current?.close()}>Close</button></header>

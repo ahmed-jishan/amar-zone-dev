@@ -58,7 +58,7 @@ The bundled price snapshot is empty by design. [DAM's report](https://market.dam
 
 ### Run the Market provider
 
-The separate Node.js and SQLite provider uses the same v2 validation as the APK. The private command line stages reports, shows a diff, and publishes only after you enter the review token. The public service consists of read-only `/market-prices.json` and `/healthz` endpoints. It does not scrape, publish automatically or ship sample prices.
+The separate Node.js and SQLite provider uses the same v2 validation as the APK. The private command line stages reports, shows a diff, and publishes after review. The public service consists of read-only `/market-prices.json` and `/healthz` endpoints. It never collects prices or writes to the database, and the app does not ship sample prices.
 
 Build with Node 22.13 or later and the project dependencies installed. Replace the example origin with the public HTTPS origin you control. Run these commands in order, using the draft ID and token printed during your own review:
 
@@ -77,6 +77,28 @@ npm run market:provider -- serve
 - **JSON:** Stage a full v2 snapshot to add a custom catalogue, publish source images, or deliberately withdraw a report. This mode replaces the public snapshot, so review removed rows too. The provider assigns `publishedAt` at publication; original observation dates remain unchanged. The permission reference stays private and documents the operator's approval; the software cannot establish a source's legal permission. Use the existing approved retail origins (DAM or your explicitly configured publisher origin).
 - **Public access:** Set `MARKET_PROVIDER_DB` to a persistent private SQLite path in production; it defaults to `market-data/prices.sqlite`. Keep the database directory accessible only to the service and trusted operators, with a proper SQLite backup that includes committed WAL changes. The service binds to `127.0.0.1`, port `3131` by default (`MARKET_PROVIDER_PORT` overrides it). Put an HTTPS reverse proxy on the same host in front of the read-only routes, serving the exact configured URL without a redirect. The built `.market-provider-build/` directory runs with Node alone: `node .market-provider-build/services/market-provider/cli.cjs serve`. Drafts and staging commands stay on the host, not behind the proxy.
 - **APK and third-party clients:** After verifying the served JSON, set the app's `NEXT_PUBLIC_MARKET_FEED_URL` to the published HTTPS URL and build the APK once. Afterward new approved revisions are available at the same URL. Other clients can use `GET /market-prices.json` with `ETag`/`If-None-Match`; empty or stale observations are not live stock or transaction prices.
+
+### Daily Dhaka Metropolitan retail collection
+
+The optional collector reads the dated **Dhaka Metropolitan City retail** bulletin on [DAM's public homepage](https://dam.gov.bd/). It does not read the wholesale bulletin or collect other districts. It keeps distinct records for variants such as loose and bottled soybean oil. The report date remains the source's date; the time of download is printed separately with a source checksum and is not treated as an observation time.
+
+```sh
+npm run market:provider:build
+npm run market:provider -- dhaka-preview
+npm run market:provider -- dhaka-sync --rights-ref ACTUAL_PERMISSION_REFERENCE
+```
+
+`dhaka-preview` is a one-off read and does not open SQLite. After obtaining authorization for repeated collection and publication, run `dhaka-sync` on an initialized Dhaka-only provider database. For a current Bangladesh-date bulletin it stages a draft with up to 31 calendar days of Dhaka observations. Review and publish that draft with the commands above. Repeating an unchanged collection reuses the pending draft or makes no change. Old dates return `state: stale` without writing, and a different market, a conflicting timed observation, or an invalid bulletin cannot silently overwrite the existing feed.
+
+For automatic staging, schedule the one-shot command on your host. For example, on a server whose cron runs in UTC, `30 8 * * *` is 14:30 in Dhaka:
+
+```cron
+30 8 * * * MARKET_PROVIDER_DB=/var/lib/selfsync-market/prices.sqlite /usr/bin/node /srv/selfsync/.market-provider-build/services/market-provider/cli.cjs dhaka-sync --rights-ref ACTUAL_PERMISSION_REFERENCE
+```
+
+On Windows, give Task Scheduler the full paths to `node.exe` and the built `cli.cjs`, the same arguments, and a daily trigger adjusted to the host time zone. Use the same `MARKET_PROVIDER_DB` as the read-only feed service. The scheduled host must be running. If DAM posts late, a second authorized check (for example `30 8,11 * * *` on a UTC cron host) can collect it without duplicating a draft. Keep the command's output so stale or invalid source reports can be investigated.
+
+After confirming licensing and manually reviewing and publishing at least seven distinct complete, comparable DAM observation dates within the retention window, an operator can append `--publish` to the scheduled command. This opt-in publishes only a complete **new** observation date. Partial product coverage, a same-day correction, or a range endpoint changing by more than 50% from the last comparable bulletin stays in review. Collection errors leave the last published feed untouched. These checks do not authorize collection or establish publisher rights. The APK refreshes from the public feed only after a revision is published.
 
 ## Develop and verify
 

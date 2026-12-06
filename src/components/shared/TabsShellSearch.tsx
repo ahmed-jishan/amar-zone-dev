@@ -23,15 +23,17 @@ export default function TabsShellSearch({ bn, onClose, onNavigate }: { bn: boole
     return () => { el?.close() }
   }, [])
 
+  const dismiss = () => { dialog.current?.close(); onClose() }
+
   const groups = [
     { title: bn ? 'কাজ' : 'Open tasks', results: hits.tasks },
     { title: bn ? 'নোট' : 'Text notes', results: hits.notes },
     { title: bn ? 'বিভাগ' : 'Sections', results: hits.pages },
   ]
   return (
-    <dialog className="shell-search" ref={dialog} aria-labelledby="shell-search-title" onCancel={(e) => { e.preventDefault(); onClose() }} onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <dialog className="shell-search" id="shell-app-search" ref={dialog} aria-labelledby="shell-search-title" onCancel={(e) => { e.preventDefault(); dismiss() }} onClick={(e) => { if (e.target === e.currentTarget) dismiss() }}>
       <div className="shell-search-inner">
-        <header><h2 id="shell-search-title">{bn ? 'অ্যাপে খুঁজুন' : 'Search the app'}</h2><button className="shell-tool" type="button" data-back-dismiss aria-label={bn ? 'বন্ধ করুন' : 'Close'} onClick={onClose}><X size={20} /></button></header>
+        <header><h2 id="shell-search-title">{bn ? 'অ্যাপে খুঁজুন' : 'Search the app'}</h2><button className="shell-tool" type="button" data-back-dismiss aria-label={bn ? 'বন্ধ করুন' : 'Close'} onClick={dismiss}><X size={20} aria-hidden="true" /></button></header>
         <input ref={input} type="search" autoComplete="off" spellCheck={false} autoCapitalize="off" aria-label={bn ? 'কাজ, নোট বা বিভাগ খুঁজুন' : 'Find a task, note or section'} placeholder={bn ? 'কাজ, নোট বা বিভাগের নাম' : 'Task, note or section name'} value={query} onChange={(e) => setQuery(e.target.value)} />
         <p>{bn ? 'শুধু খোলা কাজ ও সক্রিয় টেক্সট নোটের শিরোনাম খোঁজা হয়। নোটের লেখা বা পাসওয়ার্ড নয়।' : 'Searches open task and active text-note titles, not note content or passwords.'}</p>
         <div className="shell-search-results" aria-busy={query !== deferred}>

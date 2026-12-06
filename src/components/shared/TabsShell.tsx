@@ -19,7 +19,7 @@ const CalculatorModal = dynamic(() => import('@/components/ui/CalculatorModal'),
 const PrayerReminderSync = dynamic(() => import('@/features/namaz/components/PrayerReminderSync'), { ssr: false })
 const Notifications = dynamic(() => import('./TabsShellNotifications'), {
   ssr: false,
-  loading: () => <span className="shell-tool" aria-hidden="true"><Bell size={20} /></span>,
+  loading: () => <span className="shell-tool shell-bell" aria-hidden="true"><Bell size={19} /></span>,
 })
 
 const destinations = [
@@ -110,15 +110,30 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-shell">
       <header className="shell-bar">
-        <Link className="shell-brand" href="/home/" prefetch={false} lang="en">SelfSync</Link>
-        <div className="shell-tools">
-          <Link className="shell-mail-link" href="/mail/" prefetch={false} scroll={false} aria-current={isMail ? 'page' : undefined}>
-            <Mail size={18} aria-hidden="true" /><span>{bn ? 'মেইল' : 'Mail'}</span>
+        <div className="shell-masthead">
+          <Link className="shell-brand" href="/home/" prefetch={false} aria-label="SelfSync">
+            <span className="shell-brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                <path d="M7.2 14.8c2.2-3.9 5-5.9 8.4-5.9 3 0 5.2 1.3 7 3.5m-.2-3.5.5 4.8-4.7-.4" />
+                <path d="M24.8 17.2c-2.2 3.9-5 5.9-8.4 5.9-3 0-5.2-1.3-7-3.5m.2 3.5-.5-4.8 4.7.4" />
+              </svg>
+            </span>
+            <span className="shell-brand-copy">
+              <span className="shell-brand-name" lang="en">SelfSync</span>
+              <span className="shell-brand-caption" aria-hidden="true">{bn ? 'নিজের দিনের ছন্দ' : 'Your daily workspace'}</span>
+            </span>
           </Link>
-          <button ref={searchButton} className="shell-tool" type="button" aria-haspopup="dialog" aria-label={bn ? 'অ্যাপে খুঁজুন' : 'Search the app'} onClick={openSearch}>
-            <Search size={20} aria-hidden="true" />
-          </button>
-          <SafeRender name="Notifications"><Notifications bn={bn} /></SafeRender>
+          <div className="shell-tools">
+            <Link className="shell-mail-link" href="/mail/" prefetch={false} scroll={false} aria-label={bn ? 'মেইল' : 'Mail'} aria-current={isMail ? 'page' : undefined}>
+              <span className="shell-mail-mark" aria-hidden="true"><Mail size={17} /></span><span className="shell-mail-copy">{bn ? 'মেইল' : 'Mail'}</span>
+            </Link>
+            <div className="shell-utilities">
+              <button ref={searchButton} className="shell-tool" type="button" aria-haspopup="dialog" aria-expanded={searchOpen} aria-controls={searchOpen ? 'shell-app-search' : undefined} aria-label={bn ? 'অ্যাপে খুঁজুন' : 'Search the app'} onClick={openSearch}>
+                <Search size={19} aria-hidden="true" />
+              </button>
+              <SafeRender name="Notifications"><Notifications bn={bn} /></SafeRender>
+            </div>
+          </div>
         </div>
       </header>
       <main className="shell-content" ref={main} onScroll={(e) => positions.current.set(route, e.currentTarget.scrollTop)}>
