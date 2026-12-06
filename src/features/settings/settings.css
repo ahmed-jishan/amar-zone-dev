@@ -288,6 +288,11 @@ html:not(.dark) {
 }
 
 /* ── Root ── */
+.app-shell:has(.st-root) {
+  --shell-page-canvas: var(--st-bg);
+  --shell-page-halo: var(--st-bg-elevated);
+}
+
 .st-root {
   min-height: 100dvh;
   background: var(--st-bg);

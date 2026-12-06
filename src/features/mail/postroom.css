@@ -1,5 +1,8 @@
+.app-shell:has(.postroom), .post-theme { --post-paper: #f6f5ee; }
+.dark .app-shell:has(.postroom), .dark .post-theme { --post-paper: #151e1b; }
+.app-shell:has(.postroom) { --shell-page-canvas: var(--post-paper); }
+
 .post-theme {
-  --post-paper: #f6f5ee;
   --post-surface: #fffef8;
   --post-ink: #1c302a;
   --post-muted: #52675d;
@@ -15,7 +18,6 @@
   color-scheme: light;
 }
 .dark .post-theme {
-  --post-paper: #151e1b;
   --post-surface: #1b2823;
   --post-ink: #eef1e6;
   --post-muted: #afc0b3;

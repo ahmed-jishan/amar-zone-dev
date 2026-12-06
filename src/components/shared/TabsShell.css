@@ -9,12 +9,15 @@
   --shell-mark-low: #125044;
   --shell-mark-ink: #effff5;
   --shell-notice: #a75a2b;
+  --shell-page-canvas: rgb(var(--bg));
+  --shell-page-halo: var(--shell-page-canvas);
   --shell-target: max(52px, 3.25rem);
   --shell-bottom: max(8px, env(safe-area-inset-bottom));
   --shell-overlap: calc(var(--shell-target) + 8px + var(--shell-bottom));
   display: grid;
   height: 100%;
   grid-template: "bar" auto "main" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
+  background-color: var(--shell-page-canvas);
 }
 .dark .app-shell {
   --shell-glass: 24 37 37;
@@ -32,7 +35,7 @@
   grid-area: bar;
   min-width: 0;
   padding: calc(env(safe-area-inset-top) + 5px) max(8px, env(safe-area-inset-right)) 5px max(8px, env(safe-area-inset-left));
-  background: linear-gradient(104deg, var(--shell-wash), transparent 77%), rgb(var(--bg));
+  background: radial-gradient(ellipse 34rem 11rem at 94% 100%, var(--shell-page-halo), transparent 94%), var(--shell-page-canvas);
 }
 .shell-masthead {
   display: flex;
@@ -107,6 +110,7 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior-y: contain;
+  background-color: var(--shell-page-canvas);
   margin-block-end: calc(0px - var(--shell-overlap));
   padding-block-end: calc(var(--shell-overlap) + .5rem);
   scroll-padding-block: .75rem calc(var(--shell-overlap) + .5rem);
@@ -166,7 +170,8 @@
         position: absolute;
         z-index: -1;
         inset: -12px 0 0;
-        background: linear-gradient(transparent, rgb(var(--shell-glass) / .43));
+        background: linear-gradient(transparent, var(--shell-page-canvas));
+        opacity: .65;
         pointer-events: none;
         content: '';
       }
@@ -189,7 +194,7 @@
   .app-shell { --shell-overlap: 0px; grid-template: "bar bar" auto "nav main" minmax(0, 1fr) / calc(6.4rem + env(safe-area-inset-left)) minmax(0, 1fr); }
   .shell-bar { padding-inline: max(1.6rem, env(safe-area-inset-left)) max(1.6rem, env(safe-area-inset-right)); }
   .shell-content { padding-block-end: env(safe-area-inset-bottom); scroll-padding-block-end: max(.75rem, env(safe-area-inset-bottom)); }
-  .shell-nav { overflow-y: auto; padding: .9rem .5rem var(--shell-bottom) max(.5rem, env(safe-area-inset-left)); pointer-events: auto; background: linear-gradient(175deg, var(--shell-wash), transparent 70%); }
+  .shell-nav { overflow-y: auto; padding: .9rem .5rem var(--shell-bottom) max(.5rem, env(safe-area-inset-left)); pointer-events: auto; background: linear-gradient(175deg, var(--shell-page-halo), transparent 70%); }
   /* Floating tools measure .bottom-nav. A side rail has no bottom footprint. */
   .bottom-nav { display: contents; }
   .shell-dock { border-radius: 1.75rem; }
@@ -198,7 +203,7 @@
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .shell-dock { background-color: rgb(var(--shell-glass)); background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .shell-bar { background: rgb(var(--bg)); }
+  .shell-bar { background: var(--shell-page-canvas); }
   .shell-masthead, .shell-mail-link:not([aria-current]), .shell-utilities { background: rgb(var(--shell-glass)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (forced-colors: active) {

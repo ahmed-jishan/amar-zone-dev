@@ -1,7 +1,21 @@
+.app-shell:has(.market-scene), .market-scene {
+  --market-canvas: #eef0e3;
+  --market-sun: #ddd7b1;
+}
+
+.dark .app-shell:has(.market-scene), .dark .market-scene {
+  --market-canvas: #15281e;
+  --market-sun: #414631;
+}
+
+.app-shell:has(.market-scene) {
+  --shell-page-canvas: var(--market-canvas);
+  --shell-page-halo: var(--market-sun);
+}
+
 .market-scene {
   --market-ink: #235745;
   --market-wash: #ddebdc;
-  --market-canvas: #eef0e3;
   --market-paper: #fffdf4;
   --market-text: #243b30;
   --market-muted: #506656;
@@ -11,7 +25,6 @@
   --market-up: #963e38;
   --market-glass: rgb(246 252 236 / .72);
   --market-rim: rgb(255 255 248 / .94);
-  --market-sun: #ddd7b1;
   --market-shadow: rgb(39 65 46 / .15);
   min-height: 100%;
   color: var(--market-text);
@@ -27,7 +40,6 @@
 .dark .market-scene {
   --market-ink: #a7d8b9;
   --market-wash: #2b4837;
-  --market-canvas: #15281e;
   --market-paper: #1e3327;
   --market-text: #f1f4e6;
   --market-muted: #c4d4c1;
@@ -37,7 +49,6 @@
   --market-up: #f1ada4;
   --market-glass: rgb(33 59 44 / .70);
   --market-rim: rgb(200 233 207 / .29);
-  --market-sun: #414631;
   --market-shadow: rgb(4 21 13 / .46);
 }
 

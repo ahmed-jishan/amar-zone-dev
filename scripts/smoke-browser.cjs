@@ -320,6 +320,7 @@ async function main() {
     await recipient.context.close()
     console.log('PASS: habit survives reload; downloaded file restores in fresh profile; invalid file and preview made no writes')
     const primaryRoutes = ['/tasks/', '/namaz/', '/home/', '/money/', '/settings/']
+    const themedRoots = { '/tasks/': '.az-workroom', '/namaz/': '.sahn-root', '/home/': '.home-root[data-dayline]', '/money/': '.mon-studio', '/settings/': '.st-root', '/mail/': '.postroom', '/market/': '.market-scene' }
     for (const route of [...primaryRoutes, '/analytics/', '/habits/', '/mail/', '/market/']) {
       await p.goto(origin + route, { waitUntil: 'domcontentloaded' })
       const nav = p.getByRole('navigation', { name: 'Main navigation', exact: true })
@@ -328,6 +329,21 @@ async function main() {
       assert.deepEqual(await nav.getByRole('link').evaluateAll(els => els.map(el => el.getAttribute('href'))), primaryRoutes, route)
       assert.deepEqual(await nav.locator('[aria-current="page"]').evaluateAll(els => els.map(el => el.getAttribute('href'))), primaryRoutes.includes(route) ? [route] : [], route)
       assert.deepEqual(await dockMaterial(p), todayDock, `Dock material diverged from Today on ${route}`)
+      if (themedRoots[route]) {
+        const palette = await p.locator(themedRoots[route]).evaluate(screen => {
+          const shell = screen.closest('.app-shell')
+          const scroller = screen.closest('.shell-content')
+          scroller.scrollTop = scroller.scrollHeight
+          return {
+            screen: getComputedStyle(screen).backgroundColor,
+            header: getComputedStyle(shell.querySelector('.shell-bar')).backgroundColor,
+            padding: getComputedStyle(scroller).backgroundColor,
+            backing: getComputedStyle(shell).backgroundColor,
+            atEnd: scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2,
+          }
+        })
+        assert.ok(palette.atEnd && [palette.header, palette.padding, palette.backing].every(color => color === palette.screen), `Page canvas did not match the shell at the end of ${route}: ${JSON.stringify(palette)}`)
+      }
       if (route === '/mail/') {
         const connect = p.getByRole('button', { name: 'Connect Gmail', exact: true })
         await connect.waitFor()
@@ -345,7 +361,7 @@ async function main() {
     await tablet.page.getByRole('heading', { name: 'আজকের বাজার', level: 1 }).waitFor()
     assert.ok(await tablet.page.locator('.market-page').evaluate(el => el.scrollWidth <= el.clientWidth), 'Bengali market page should not overflow its container')
     await tablet.context.close()
-    console.log('PASS: same floating dock on every route, Bengali tablet and accessible primary navigation')
+    console.log('PASS: shared dock material, matched page canvases at end of scroll, and accessible tablet navigation')
 
     const locked = await open(390, { 'selfsync-settings': JSON.stringify({ version: 0, state: { language: 'en', pinEnabled: true, pinHash: '1509442', autoLockEnabled: true, autoLockMinutes: 1 } }) })
     await locked.page.clock.install()

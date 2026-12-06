@@ -1,3 +1,13 @@
+.app-shell:has(.home-root[data-dayline]), .home-root[data-dayline] {
+  --shell-page-canvas: #eff5f2;
+  --shell-page-halo: #d5eee3;
+}
+
+.dark .app-shell:has(.home-root[data-dayline]), .dark .home-root[data-dayline] {
+  --shell-page-canvas: #101d1b;
+  --shell-page-halo: #192f2a;
+}
+
 .home-root[data-dayline] {
   --rhythm-ink: #162e2b;
   --rhythm-muted: #46625c;
@@ -30,7 +40,7 @@
   --hm-accent-strong: var(--rhythm-accent);
   --hm-accent-soft: var(--dayline-selection);
   --hm-accent-softer: var(--rhythm-plate);
-  background: radial-gradient(ellipse 34rem 25rem at 89% 4rem, #d5eee3, transparent 95%), #eff5f2;
+  background: radial-gradient(ellipse 34rem 25rem at 89% 4rem, var(--shell-page-halo), transparent 95%), var(--shell-page-canvas);
 }
 
 .dark .home-root[data-dayline] {
@@ -53,7 +63,7 @@
   --dayline-selection: rgb(127 224 190 / .17);
   --dayline-primary-top: rgb(205 253 233 / .95);
   --dayline-primary-base: rgb(160 229 206 / .92);
-  background: radial-gradient(ellipse 34rem 25rem at 90% 3rem, #192f2a, transparent 95%), #101d1b;
+  background: radial-gradient(ellipse 34rem 25rem at 90% 3rem, var(--shell-page-halo), transparent 95%), var(--shell-page-canvas);
 }
 
 .home-root[data-dayline] .today-sheet { width: min(100%, 70rem); padding-top: .85rem; }

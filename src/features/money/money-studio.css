@@ -78,6 +78,11 @@
   --studio-primary-text: #332314;
 }
 
+.app-shell:has(.mon-studio) {
+  --shell-page-canvas: var(--mon-bg);
+  --shell-page-halo: var(--studio-halo);
+}
+
 .mon-studio {
   min-height: 100%;
   color: var(--mon-text-1);

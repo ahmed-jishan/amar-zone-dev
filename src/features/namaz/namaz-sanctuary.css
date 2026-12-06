@@ -1,5 +1,19 @@
-.namaz-root.sahn-root {
+.app-shell:has(.namaz-root.sahn-root), .namaz-root.sahn-root {
   --sahn-bg: #eef2e8;
+  --sahn-halo: #ead8aa;
+}
+
+.dark .app-shell:has(.namaz-root.sahn-root), .dark .namaz-root.sahn-root {
+  --sahn-bg: #0e211c;
+  --sahn-halo: #3e4431;
+}
+
+.app-shell:has(.namaz-root.sahn-root) {
+  --shell-page-canvas: var(--sahn-bg);
+  --shell-page-halo: var(--sahn-halo);
+}
+
+.namaz-root.sahn-root {
   --sahn-paper: #fffdf5;
   --sahn-alt: #eaf1e7;
   --sahn-ink: #1e372f;
@@ -9,7 +23,6 @@
   --sahn-line: #aec3af;
   --sahn-rim: rgb(255 255 248 / .94);
   --sahn-glass: rgb(250 253 240 / .70);
-  --sahn-halo: #ead8aa;
   --sahn-cover: #e4eee0;
   --sahn-doodle-ink: #5d7961;
   --sahn-shadow: rgb(49 69 42 / .16);
@@ -34,7 +47,6 @@
 }
 
 .dark .namaz-root.sahn-root {
-  --sahn-bg: #0e211c;
   --sahn-paper: #152b25;
   --sahn-alt: #1b3830;
   --sahn-ink: #f2f4e9;
@@ -44,7 +56,6 @@
   --sahn-line: #456858;
   --sahn-rim: rgb(205 236 217 / .30);
   --sahn-glass: rgb(27 57 47 / .69);
-  --sahn-halo: #3e4431;
   --sahn-cover: #254739;
   --sahn-doodle-ink: #d1c194;
   --sahn-shadow: rgb(4 12 8 / .50);

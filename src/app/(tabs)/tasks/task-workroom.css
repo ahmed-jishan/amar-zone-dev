@@ -1,5 +1,19 @@
-:is(.az-workroom, .az-dialog) {
+.app-shell:has(.az-workroom), :is(.az-workroom, .az-dialog) {
   --az-bg: #f0f2fa;
+  --workroom-hero-glow: #c8d4f6;
+}
+
+.dark .app-shell:has(.az-workroom), .dark :is(.az-workroom, .az-dialog) {
+  --az-bg: #131827;
+  --workroom-hero-glow: #344473;
+}
+
+.app-shell:has(.az-workroom) {
+  --shell-page-canvas: var(--az-bg);
+  --shell-page-halo: var(--workroom-hero-glow);
+}
+
+:is(.az-workroom, .az-dialog) {
   --az-bg-elevated: #f9faff;
   --az-surface-1: #fbfcff;
   --az-surface-2: #edf0fa;
@@ -27,7 +41,6 @@
   --workroom-edge: rgb(163 181 237 / .32);
   --workroom-shadow: rgb(39 57 111 / .15);
   --workroom-panel: #eef2fc;
-  --workroom-hero-glow: #c8d4f6;
   --workroom-cta: #404ea0;
   --workroom-cta-end: #344289;
   --workroom-danger-ink: #fff;
@@ -36,7 +49,6 @@
 }
 
 .dark :is(.az-workroom, .az-dialog) {
-  --az-bg: #131827;
   --az-bg-elevated: #191f31;
   --az-surface-1: #1b2235;
   --az-surface-2: #232d45;
@@ -64,7 +76,6 @@
   --workroom-edge: rgb(151 177 255 / .25);
   --workroom-shadow: rgb(6 11 24 / .37);
   --workroom-panel: #232d47;
-  --workroom-hero-glow: #344473;
   --workroom-cta: #c4d0ff;
   --workroom-cta-end: #a7b8f4;
   --workroom-danger-ink: #411826;
