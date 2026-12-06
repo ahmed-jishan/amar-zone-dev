@@ -2,7 +2,7 @@
 // src/app/(tabs)/settings/page.tsx
 import { todayISO } from '@/lib/utils/helpers'
 
-import { useEffect, useMemo, useState, useCallback, useRef } from 'react'
+import { useEffect, useMemo, useState, useRef, type KeyboardEvent } from 'react'
 import dynamic from 'next/dynamic'
 import Image from 'next/image'
 import {
@@ -10,11 +10,8 @@ import {
   Trash2, ChevronDown, Check, Shield,
   Info, Palette, Bell, Eye, EyeOff, X, ExternalLink,
   Smartphone, Clock, ShieldCheck, ShieldAlert, HardDrive,
-  DownloadCloud, UploadCloud, FileSpreadsheet, Database,
-  Key, Share2, Search, MoonStar, Sun as SunIcon,
-  ShieldBan, Fingerprint, Wifi, Activity, BatteryFull,
-  Server, HardDrive as HDD, User, ChevronRight, ChevronLeft,
-  Heart, Cloud, Mail
+  DownloadCloud, UploadCloud, FileSpreadsheet, Key, Share2,
+  Search, ChevronRight, ArrowDownRight, Heart, Cloud, Mail, type LucideIcon
 } from 'lucide-react'
 import { saveAppLock, useSettingsStore, type Theme, type Language } from '@/features/settings/store/settingsStore'
 import { usePrefsStore } from '@/features/namaz/store/prefsStore'
@@ -37,9 +34,20 @@ const PRIVACY_URL = "https://ahmed-jishan.github.io/selfsync-privacy/";
 // ==================== Translations ====================
 const translations = {
   bn: {
-    customize: 'কাস্টমাইজ করুন',
     settings: 'সেটিংস',
-    sub: 'অ্যাপের পছন্দ ও ডেটা নিয়ন্ত্রণ করুন',
+    controlCenter: 'নিয়ন্ত্রণ কেন্দ্র',
+    controlSub: 'এই ডিভাইসে SelfSync-এর চেহারা, অ্যালার্ট ও ডেটা নিয়ন্ত্রণ করুন।',
+    directory: 'সেটিংসের বিভাগ',
+    searchSettings: 'সেটিংস খুঁজুন',
+    searchPlaceholder: 'সেটিংস খুঁজুন...',
+    clearSearch: 'খোঁজ মুছুন',
+    searchResults: 'মিলে যাওয়া বিভাগ',
+    noResults: 'কোনো সেটিংস মেলেনি।',
+    pinOn: 'PIN চালু',
+    pinOff: 'PIN বন্ধ',
+    alertsPreferenceOn: 'অ্যাপের পছন্দ: চালু',
+    alertsPreferenceOff: 'অ্যাপের পছন্দ: বন্ধ',
+    mailbox: 'মেইলবক্স ও মেইল পরিষ্কার',
     theme: 'থিম',
     themeLight: 'আলো',
     themeDark: 'অন্ধকার',
@@ -79,6 +87,7 @@ const translations = {
     toastBiometricOff: 'ফোন লক দিয়ে খোলা বন্ধ হয়েছে',
     autoLock: 'অটো লক',
     autoLockSub: 'নির্দিষ্ট সময় নিষ্ক্রিয় থাকলে লক হবে',
+    autoLockDelay: 'লক হতে সময়',
     dataManage: 'ডেটা ব্যবস্থাপনা',
     backup: 'ব্যাকআপ করুন',
     backupSub: 'ব্যক্তিগত JSON ফাইল বানান; পাসওয়ার্ড ও ফোন লক বাদ থাকে',
@@ -116,25 +125,30 @@ const translations = {
     toastPinSet: 'PIN সেট হয়েছে ✓',
     toastPinRemoved: 'PIN মুছে ফেলা হয়েছে',
     toastNotifBlocked: 'ব্রাউজার নোটিফিকেশন অনুমতি দেয়নি',
-    greetingMorning: 'সুপ্রভাত',
-    greetingAfternoon: 'শুভ অপরাহ্ন',
-    greetingEvening: 'শুভ সন্ধ্যা',
     secNotifications: 'আপনার সতর্কতা ও রিমাইন্ডার নিয়ন্ত্রণ করুন',
     secSecurity: 'PIN ও বায়োমেট্রিক দিয়ে অ্যাপ সুরক্ষিত করুন',
     secData: 'ব্যাকআপ, রিস্টোর ও ডেটা এক্সপোর্ট',
     secAbout: 'অ্যাপ সংক্রান্ত তথ্য',
-    searchPlaceholder: 'সেটিংস খুঁজুন...',
     healthDesc: 'এই ডিভাইসে শেষ যাচাইয়ের তথ্য',
-    darkMode: 'ডার্ক মোড',
-    quickTheme: 'থিম',
-    quickSecurity: 'সুরক্ষা',
-    quickNotifications: 'নোটিফিকেশন',
     dataHealth: 'ডেটা হেল্থ',
+    drive: 'ড্রাইভ ব্যাকআপ',
+    driveDesc: 'নিজে ব্যাকআপ সংরক্ষণ ও পুনরুদ্ধার করুন',
   },
   en: {
-    customize: 'Customize',
     settings: 'Settings',
-    sub: 'Control app preferences & data',
+    controlCenter: 'Control Center',
+    controlSub: 'Manage SelfSync’s appearance, alerts, and data on this device.',
+    directory: 'Settings sections',
+    searchSettings: 'Search settings',
+    searchPlaceholder: 'Search settings...',
+    clearSearch: 'Clear search',
+    searchResults: 'Matching sections',
+    noResults: 'No matching settings.',
+    pinOn: 'PIN on',
+    pinOff: 'PIN off',
+    alertsPreferenceOn: 'App preference: on',
+    alertsPreferenceOff: 'App preference: off',
+    mailbox: 'Mailbox & cleanup',
     theme: 'Theme',
     themeLight: 'Light',
     themeDark: 'Dark',
@@ -174,6 +188,7 @@ const translations = {
     toastBiometricOff: 'Device authentication disabled',
     autoLock: 'Auto lock',
     autoLockSub: 'Lock after inactivity',
+    autoLockDelay: 'Lock delay',
     dataManage: 'Data Management',
     backup: 'Backup',
     backupSub: 'Export a private JSON file without passwords or device locks',
@@ -211,49 +226,48 @@ const translations = {
     toastPinSet: 'PIN set ✓',
     toastPinRemoved: 'PIN removed',
     toastNotifBlocked: 'Browser notification permission denied',
-    greetingMorning: 'Good Morning',
-    greetingAfternoon: 'Good Afternoon',
-    greetingEvening: 'Good Evening',
     secNotifications: 'Manage your alerts & reminders',
     secSecurity: 'Secure your app with PIN & biometric',
     secData: 'Backup, restore & export your data',
     secAbout: 'App information & privacy',
-    searchPlaceholder: 'Search settings...',
     healthDesc: 'Verification history on this device',
-    darkMode: 'Dark Mode',
-    quickTheme: 'Theme',
-    quickSecurity: 'Security',
-    quickNotifications: 'Notifications',
     dataHealth: 'Data Health',
+    drive: 'Drive backups',
+    driveDesc: 'Save or restore a backup manually',
   }
 }
 
 // ==================== Section Definitions ====================
+type SettingsLabels = typeof translations.en
+
 interface SectionDef {
-  id: string
-  icon: React.ReactNode
-  titleKey: string
-  descKey?: string
+  icon: LucideIcon
+  titleKey: keyof SettingsLabels
+  descKey?: keyof SettingsLabels
+  keywords: string
 }
 
-const sectionDefs = (t: typeof translations.en): SectionDef[] => [
-  { id: 'theme', icon: <Palette size={16} />, titleKey: t.theme },
-  { id: 'lang', icon: <Globe size={16} />, titleKey: t.langCurrency },
-  { id: 'notifications', icon: <Bell size={16} />, titleKey: t.notifications, descKey: t.secNotifications },
-  { id: 'security', icon: <Shield size={16} />, titleKey: t.security, descKey: t.secSecurity },
-  { id: 'data', icon: <Download size={16} />, titleKey: t.dataManage, descKey: t.secData },
-  { id: 'about', icon: <Info size={16} />, titleKey: t.about, descKey: t.secAbout },
-]
+const sectionDefs = {
+  theme: { icon: Palette, titleKey: 'theme', keywords: 'appearance color dark light system mode চেহারা রং ডার্ক লাইট সিস্টেম মোড আলো অন্ধকার' },
+  lang: { icon: Globe, titleKey: 'langCurrency', keywords: 'locale bangla bengali english bdt usd taka dollar বাংলা ইংরেজি টাকা ডলার' },
+  notifications: { icon: Bell, titleKey: 'notifications', descKey: 'secNotifications', keywords: 'permission app alerts task money prayer namaz reminders quiet hours do not disturb calculator অনুমতি অ্যালার্ট এলার্ট টাস্ক মানি নামাজ প্রার্থনা রিমাইন্ডার কুইয়েট আওয়ার্স নীরব ক্যালকুলেটর' },
+  security: { icon: Shield, titleKey: 'security', descKey: 'secSecurity', keywords: 'pin passcode password lock device authentication biometric fingerprint auto lock পিন পাসওয়ার্ড লক ফোন বায়োমেট্রিক আঙুলের ছাপ সুরক্ষা' },
+  health: { icon: Heart, titleKey: 'dataHealth', descKey: 'healthDesc', keywords: 'verified check history backup restore health data ডেটা স্বাস্থ্য যাচাই ইতিহাস ব্যাকআপ রিস্টোর' },
+  cloud: { icon: Cloud, titleKey: 'drive', descKey: 'driveDesc', keywords: 'google gdrive cloud sync connect backup history গুগল ক্লাউড সিংক সিঙ্ক সংযোগ ব্যাকআপ তালিকা' },
+  data: { icon: Download, titleKey: 'dataManage', descKey: 'secData', keywords: 'file backup restore import export csv json quick transfer qr erase delete reset recovery local ফাইল ডাটা তথ্য ব্যাকআপ রিস্টোর আমদানি রপ্তানি কুইক ট্রান্সফার কিউআর স্থানান্তর মুছুন পুনরুদ্ধার' },
+  about: { icon: Info, titleKey: 'about', descKey: 'secAbout', keywords: 'privacy policy version storage size local selfsync প্রাইভেসি গোপনীয়তা নীতি সংস্করণ স্টোরেজ স্থানীয়' },
+} satisfies Record<string, SectionDef>
 
-// ==================== Helper ====================
-function getGreeting(language: Language): string {
-  const hour = new Date().getHours()
-  const t = translations[language]
-  if (hour < 12) return t.greetingMorning
-  if (hour < 17) return t.greetingAfternoon
-  return t.greetingEvening
-}
+type SectionId = keyof typeof sectionDefs
+const sectionIds = Object.keys(sectionDefs) as SectionId[]
+const sectionSearchIndex = sectionIds.map(id => {
+  const { titleKey, descKey, keywords }: SectionDef = sectionDefs[id]
+  const titles = [translations.en[titleKey], translations.bn[titleKey]].map(title => title.normalize('NFC').toLowerCase())
+  const descriptions = descKey ? [translations.en[descKey], translations.bn[descKey]] : []
+  return { id, titles, text: [...titles, ...descriptions, keywords].join(' ').normalize('NFC').toLowerCase() }
+})
 
+// ==================== Helpers ====================
 const csvEscape = (value: string) => {
   if (value.includes('"') || value.includes(',') || value.includes('\n')) {
     return `"${value.replace(/"/g, '""')}"`
@@ -279,7 +293,6 @@ export default function SettingsPage() {
     language,
     theme,
     currency,
-    currency_symbol,
     pinEnabled,
     pinHash,
     biometricLockEnabled,
@@ -307,7 +320,7 @@ export default function SettingsPage() {
   const lastDriveBackup = useSettingsStore((s) => s.lastVerifiedBackupAt)
 
   const t = translations[language]
-  const greeting = getGreeting(language)
+  const themeLabels = { light: t.themeLight, dark: t.themeDark, system: t.themeSystem }
 
   const [showPinSetup, setShowPinSetup] = useState(false)
   const [showPinDisable, setShowPinDisable] = useState(false)
@@ -321,10 +334,8 @@ export default function SettingsPage() {
   const [storageSize, setStorageSize] = useState<string | null>(null)
   const [showQuickTransfer, setShowQuickTransfer] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set())
-  const [showSearch, setShowSearch] = useState(false)
-  const searchRef = useRef<HTMLInputElement>(null)
+  const [collapsedSections, setCollapsedSections] = useState(() => new Set<SectionId>())
+  const sectionToFocus = useRef<SectionId | null>(null)
 
   useEffect(() => {
     const openQuickTransfer = () => setShowQuickTransfer(true)
@@ -466,8 +477,7 @@ export default function SettingsPage() {
     } catch { setStorageSize(null) }
   }, [backupAction, dataSummary])
 
-  // Toggle section collapse
-  const toggleSection = (id: string) => {
+  const toggleSection = (id: SectionId) => {
     setCollapsedSections(prev => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -476,191 +486,63 @@ export default function SettingsPage() {
     })
   }
 
-  // Spotlight search
-  const sectionDefsList = useMemo(() => sectionDefs(t), [t])
-  const searchResults = useMemo(() => {
-    if (!searchQuery.trim()) return []
-    const q = searchQuery.toLowerCase()
-    return sectionDefsList.filter(s => {
-      const title = s.titleKey.toLowerCase()
-      const desc = s.descKey?.toLowerCase() || ''
-      return title.includes(q) || desc.includes(q)
+  const openSection = (id: SectionId) => {
+    sectionToFocus.current = id
+    setCollapsedSections(prev => {
+      const next = new Set(prev)
+      next.delete(id)
+      return next
     })
-  }, [searchQuery, sectionDefsList])
-
-  const handleSearchSelect = (id: string) => {
-    setSearchQuery('')
-    setShowSearch(false)
-    // Scroll to section
-    const el = document.getElementById(`st-section-${id}`)
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  const handleQuickSearch = () => {
-    setShowSearch(true)
-    setTimeout(() => searchRef.current?.focus(), 100)
-  }
+  useEffect(() => {
+    const id = sectionToFocus.current
+    if (!id) return
+    sectionToFocus.current = null
+    const heading = document.getElementById(`st-head-${id}`)
+    if (!heading) return
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    heading.focus({ preventScroll: true })
+    heading.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'start', inline: 'nearest' })
+  }, [collapsedSections])
 
   return (
-    <div className="st-root">
-      {/* SVG Defs for gradients */}
-      <svg className="st-svg-defs" aria-hidden="true">
-        <defs>
-          <linearGradient id="st-ring-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="var(--st-accent)" />
-            <stop offset="100%" stopColor="var(--st-accent-2)" />
-          </linearGradient>
-        </defs>
-      </svg>
-
-      {/* Header */}
-      <div className="st-header">
-        <div className="st-header-bg" />
-        <div className="st-header-inner">
-          <p className="st-header-eyebrow">{t.customize}</p>
-          <h1 className="st-header-title">{t.settings}</h1>
-          <p className="st-header-sub">{t.sub}</p>
-        </div>
-      </div>
-
-      {/* Premium Profile Hub with Integrated Search (moved into .st-body) */}
-
+    <div className="st-root" lang={language}>
       <div className="st-body">
-        {/* Quick Toggle Dock */}
-        <div className="st-quick-dock">
-          <button
-            className={`st-quick-dock-pill ${theme === 'dark' ? 'st-quick-dock-pill--active' : ''}`}
-            onClick={() => update({ theme: theme === 'dark' ? 'light' : 'dark' as Theme })}
-          >
-            {theme === 'dark' ? <MoonStar size={14} /> : <SunIcon size={14} />}
-            {t.quickTheme}
-          </button>
-          <button
-            className={`st-quick-dock-pill ${pinEnabled ? 'st-quick-dock-pill--active' : ''}`}
-            onClick={() => pinEnabled ? setShowPinDisable(true) : setShowPinSetup(true)}
-          >
-            <Shield size={14} />
-            {t.quickSecurity}
-          </button>
-          <button
-            className="st-quick-dock-pill"
-            onClick={() => { window.location.href = '/mail/' }}
-          >
-            <Mail size={14} />
-            {language === 'bn' ? 'মেইলবক্স ও মেইল পরিষ্কার' : 'Mailbox & cleanup'}
-          </button>
-          <button
-            className={`st-quick-dock-pill ${notificationsEnabled ? 'st-quick-dock-pill--active' : ''}`}
-            onClick={() => { void handleNotificationsToggle(!notificationsEnabled) }}
-          >
-            <Bell size={14} />
-            {t.quickNotifications}
-          </button>
-          <button
-            className="st-quick-dock-pill"
-            onClick={handleQuickSearch}
-          >
-            <Search size={14} />
-            {language === 'bn' ? 'খুঁজুন' : 'Search'}
-          </button>
-        </div>
-        {/* Premium Profile Hub with Integrated Search */}
-        <div className="st-profile-hub">
-          <div className="st-profile-hub-top">
-            <div className="st-profile-avatar-wrap">
-              <div className="st-profile-avatar">
-                <span>AJ</span>
-              </div>
-              <div className="st-profile-avatar-badge" />
-            </div>
-            <div className="st-profile-info">
-              <div className="st-profile-greeting">{greeting} 👋</div>
-              <div className="st-profile-sub">{language === 'bn' ? 'আপনার সেটিংস, আপনার পছন্দ' : 'Your settings, your way'}</div>
-            </div>
-            <div className="st-profile-stats">
-              <div className="st-profile-stat-badge">
-                <Database size={9} />
-                {language === 'bn' ? 'স্থানীয়' : 'Local'}
-              </div>
-            </div>
-          </div>
-          
-          {/* Search integrated inside profile hub */}
-          <div className="st-profile-search">
-            <div className="st-spotlight-input-wrap">
-              <span className="st-spotlight-icon">
-                <Search size={14} />
-              </span>
-              <input
-                ref={searchRef}
-                className="st-spotlight-input"
-                type="text"
-                placeholder={t.searchPlaceholder}
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value)
-                  setShowSearch(true)
-                }}
-                onFocus={() => setShowSearch(true)}
-                onBlur={() => setTimeout(() => setShowSearch(false), 200)}
-              />
-              <button
-                className={`st-spotlight-clear ${searchQuery ? 'st-spotlight-clear--visible' : ''}`}
-                onClick={() => {
-                  setSearchQuery('')
-                  setShowSearch(false)
-                }}
-                aria-label="Clear search"
-              >
-                <X size={12} />
-              </button>
-            </div>
-            {showSearch && searchQuery && (
-              <div className="st-spotlight-results">
-                {searchResults.length > 0 ? (
-                  searchResults.map((s) => (
-                    <button
-                      key={s.id}
-                      className="st-spotlight-result-item"
-                      onMouseDown={() => handleSearchSelect(s.id)}
-                    >
-                      <span className="st-spotlight-result-icon">
-                        {s.icon}
-                      </span>
-                      <span>{s.titleKey}</span>
-                    </button>
-                  ))
-                ) : (
-                  <div className="st-spotlight-no-results">
-                    {language === 'bn' ? 'কোনো ফলাফল পাওয়া যায়নি' : 'No results found'}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+        <ControlCenter
+          t={t}
+          summaries={{
+            theme: themeLabels[theme],
+            lang: `${language === 'bn' ? t.bnLabel : t.enLabel} · ${currency}`,
+            notifications: notificationsEnabled ? t.alertsPreferenceOn : t.alertsPreferenceOff,
+            security: pinEnabled ? t.pinOn : t.pinOff,
+          }}
+          onSelect={openSection}
+        />
+
         {/* Theme */}
         <Section
           id="theme"
-          icon={<Palette size={16} />}
-          title={t.theme}
+          t={t}
           collapsed={collapsedSections.has('theme')}
-          onToggle={() => toggleSection('theme')}
+          onToggle={toggleSection}
         >
           <div className="st-theme-grid">
             {[
-              { val: 'light' as Theme, icon: <Sun size={22} />, label: t.themeLight },
-              { val: 'dark' as Theme,  icon: <Moon size={22} />, label: t.themeDark },
-              { val: 'system' as Theme, icon: <Monitor size={22} />, label: t.themeSystem },
-            ].map(({ val, icon, label }) => (
+              { val: 'light' as Theme, icon: Sun },
+              { val: 'dark' as Theme, icon: Moon },
+              { val: 'system' as Theme, icon: Monitor },
+            ].map(({ val, icon: Icon }) => (
               <button
                 key={val}
-                className={`st-theme-btn ${theme === val ? 'st-theme-btn--on' : ''}`}
+                type="button"
+                className="st-theme-btn"
+                aria-pressed={theme === val}
                 onClick={() => update({ theme: val })}
               >
-                <span className="st-theme-icon">{icon}</span>
-                <span className="st-theme-label">{label}</span>
-                {theme === val && <span className="st-theme-check"><Check size={10} /></span>}
+                <Icon size={21} aria-hidden="true" />
+                <span className="st-theme-label">{themeLabels[val]}</span>
+                {theme === val && <Check className="st-theme-check" size={14} aria-hidden="true" />}
               </button>
             ))}
           </div>
@@ -669,10 +551,9 @@ export default function SettingsPage() {
         {/* Language & Currency */}
         <Section
           id="lang"
-          icon={<Globe size={16} />}
-          title={t.langCurrency}
+          t={t}
           collapsed={collapsedSections.has('lang')}
-          onToggle={() => toggleSection('lang')}
+          onToggle={toggleSection}
         >
           <RowToggle
             label={t.language}
@@ -696,11 +577,9 @@ export default function SettingsPage() {
         {/* Notifications */}
         <Section
           id="notifications"
-          icon={<Bell size={16} />}
-          title={t.notifications}
-          desc={t.secNotifications}
+          t={t}
           collapsed={collapsedSections.has('notifications')}
-          onToggle={() => toggleSection('notifications')}
+          onToggle={toggleSection}
         >
           <RowSwitch
             icon={<Bell size={14} />}
@@ -748,20 +627,24 @@ export default function SettingsPage() {
           />
           {quietHoursEnabled && (
             <div className="st-time-row">
-              <div className="st-time-label">{t.quietStart}</div>
-              <input
-                className="st-time-input"
-                type="time"
-                value={quietHoursStart}
-                onChange={(e) => update({ quietHoursStart: e.target.value })}
-              />
-              <div className="st-time-label">{t.quietEnd}</div>
-              <input
-                className="st-time-input"
-                type="time"
-                value={quietHoursEnd}
-                onChange={(e) => update({ quietHoursEnd: e.target.value })}
-              />
+              <label className="st-time-field">
+                <span className="st-time-label">{t.quietStart}</span>
+                <input
+                  className="st-time-input"
+                  type="time"
+                  value={quietHoursStart}
+                  onChange={(e) => update({ quietHoursStart: e.target.value })}
+                />
+              </label>
+              <label className="st-time-field">
+                <span className="st-time-label">{t.quietEnd}</span>
+                <input
+                  className="st-time-input"
+                  type="time"
+                  value={quietHoursEnd}
+                  onChange={(e) => update({ quietHoursEnd: e.target.value })}
+                />
+              </label>
             </div>
           )}
           <div className="st-divider" />
@@ -778,11 +661,9 @@ export default function SettingsPage() {
         {/* Security */}
         <Section
           id="security"
-          icon={<Shield size={16} />}
-          title={t.security}
-          desc={t.secSecurity}
+          t={t}
           collapsed={collapsedSections.has('security')}
-          onToggle={() => toggleSection('security')}
+          onToggle={toggleSection}
         >
           {/* Security Status Card */}
           <div className="st-security-card">
@@ -831,7 +712,7 @@ export default function SettingsPage() {
           />
           {autoLockEnabled && (
             <RowChoice
-              label=""
+              label={t.autoLockDelay}
               options={[5, 10, 15, 30]}
               value={autoLockMinutes}
               onChange={(value) => update({ autoLockMinutes: value })}
@@ -841,46 +722,42 @@ export default function SettingsPage() {
 
         <Section
           id="health"
-          icon={<Heart size={16} />}
-          title={t.dataHealth}
-          desc={t.healthDesc}
+          t={t}
           collapsed={collapsedSections.has('health')}
-          onToggle={() => toggleSection('health')}
+          onToggle={toggleSection}
         >
-          <div className="st-health-score">
-            <div className="st-health-score-info">
-              <div className="st-health-score-title">{language === 'bn' ? 'সর্বশেষ যাচাইকৃত Drive ব্যাকআপ' : 'Last verified Drive backup'}</div>
-              <div className="st-health-score-desc">
+          <dl className="st-health-list">
+            <div>
+              <dt>{language === 'bn' ? 'সর্বশেষ যাচাইকৃত Drive ব্যাকআপ' : 'Last verified Drive backup'}</dt>
+              <dd>
                 {lastDriveBackup && Number.isFinite(Date.parse(lastDriveBackup)) ? new Date(lastDriveBackup).toLocaleString() : language === 'bn' ? 'যাচাইয়ের রেকর্ড নেই' : 'No verified backup recorded'}
-              </div>
-              <div className="st-health-score-title">{language === 'bn' ? 'সর্বশেষ যাচাইকৃত ফাইল রিস্টোর' : 'Last verified file restore'}</div>
-              <div className="st-health-score-desc">
-                {fileRestoredAt && Number.isFinite(Date.parse(fileRestoredAt)) ? new Date(fileRestoredAt).toLocaleString() : language === 'bn' ? 'যাচাইয়ের রেকর্ড নেই' : 'No verified restore recorded'}
-              </div>
+              </dd>
             </div>
-          </div>
+            <div>
+              <dt>{language === 'bn' ? 'সর্বশেষ যাচাইকৃত ফাইল রিস্টোর' : 'Last verified file restore'}</dt>
+              <dd>
+                {fileRestoredAt && Number.isFinite(Date.parse(fileRestoredAt)) ? new Date(fileRestoredAt).toLocaleString() : language === 'bn' ? 'যাচাইয়ের রেকর্ড নেই' : 'No verified restore recorded'}
+              </dd>
+            </div>
+          </dl>
         </Section>
 
         {/* Cloud & Sync */}
         <Section
           id="cloud"
-          icon={<Cloud size={16} />}
-          title={language === 'bn' ? 'ড্রাইভ ব্যাকআপ' : 'Drive backups'}
-          desc={language === 'bn' ? 'নিজে ব্যাকআপ সংরক্ষণ ও পুনরুদ্ধার করুন' : 'Save or restore a backup manually'}
+          t={t}
           collapsed={collapsedSections.has('cloud')}
-          onToggle={() => toggleSection('cloud')}
+          onToggle={toggleSection}
         >
-          {!collapsedSections.has('cloud') && <CloudSyncCard />}
+          <CloudSyncCard />
         </Section>
 
         {/* Data Management */}
         <Section
           id="data"
-          icon={<Download size={16} />}
-          title={t.dataManage}
-          desc={t.secData}
+          t={t}
           collapsed={collapsedSections.has('data')}
-          onToggle={() => toggleSection('data')}
+          onToggle={toggleSection}
         >
           <RowArrow
             icon={<Share2 size={14} />}
@@ -927,11 +804,9 @@ export default function SettingsPage() {
         {/* About */}
         <Section
           id="about"
-          icon={<Info size={16} />}
-          title={t.about}
-          desc={t.secAbout}
+          t={t}
           collapsed={collapsedSections.has('about')}
-          onToggle={() => toggleSection('about')}
+          onToggle={toggleSection}
         >
           <div className="st-about-card">
             <Image src="/icons/icon-192.png" width={48} height={48} alt="SelfSync" className="st-about-logo-img" />
@@ -944,13 +819,13 @@ export default function SettingsPage() {
           <div className="st-storage-ring-section">
             <div className="st-storage-ring-info">
               <div className="st-storage-ring-label">
-                <HardDrive size={14} />
-                {' '}{t.storageUsed}
+                <HardDrive size={15} aria-hidden="true" />
+                {t.storageUsed}
               </div>
               <div className="st-storage-ring-value">{storageSize ?? (language === 'bn' ? 'অজানা' : 'Not available')}</div>
               <div className="st-storage-breakdown">
                 <span className="st-storage-tag">
-                  <span className="st-storage-tag-dot" style={{ background: 'var(--st-accent)' }} />
+                  <span className="st-storage-tag-dot" aria-hidden="true" />
                   {t.dataSummary}
                 </span>
                 <span className="st-storage-tag">{dataSummary}</span>
@@ -965,8 +840,6 @@ export default function SettingsPage() {
             {t.localNote}
           </div>
         </Section>
-
-        <div style={{ height: 40 }} />
       </div>
 
       {/* Modals */}
@@ -1039,48 +912,182 @@ export default function SettingsPage() {
         />
       )}
 
-      {toast && <div className="st-toast">{toast}</div>}
+      {toast && <div className="st-toast" role="status">{toast}</div>}
     </div>
   )
 }
 
 // ==================== Sub-components ====================
-function Section({ id, icon, title, desc, children, collapsed, onToggle }: {
-  id?: string;
-  icon: React.ReactNode;
-  title: string;
-  desc?: string;
-  children: React.ReactNode;
-  collapsed?: boolean;
-  onToggle?: () => void;
+function ControlCenter({ t, summaries, onSelect }: {
+  t: SettingsLabels;
+  summaries: Partial<Record<SectionId, string>>;
+  onSelect: (id: SectionId) => void;
 }) {
-  const Header = onToggle ? 'button' : 'div'
+  const [query, setQuery] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const resultList = useRef<HTMLUListElement>(null)
+  const term = query.normalize('NFC').trim().toLowerCase()
+  const words = term.split(/\s+/)
+  const results = term ? sectionSearchIndex
+    .filter(({ text }) => words.every(word => text.includes(word)))
+    .sort((a, b) => Number(b.titles.some(title => title.includes(term))) - Number(a.titles.some(title => title.includes(term))))
+    : []
+
+  const clear = () => {
+    setQuery('')
+    input.current?.focus()
+  }
+
+  const select = (id: SectionId) => {
+    setQuery('')
+    onSelect(id)
+  }
+
+  const handleSearchKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!query || event.nativeEvent.isComposing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      clear()
+      return
+    }
+    const onInput = event.target === input.current
+    if (onInput && event.key === 'Enter' && results[0]) {
+      event.preventDefault()
+      select(results[0].id)
+      return
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    const buttons = Array.from(resultList.current?.querySelectorAll('button') ?? [])
+    const index = buttons.findIndex(button => button === event.target)
+    if (!buttons.length || (!onInput && index < 0)) return
+    event.preventDefault()
+    const down = event.key === 'ArrowDown'
+    const next = onInput ? buttons[down ? 0 : buttons.length - 1] : buttons[index + (down ? 1 : -1)]
+    const target = next ?? input.current
+    target?.focus()
+  }
+
   return (
-    <div className="st-section" id={id ? `st-section-${id}` : undefined}>
-      <Header
-        aria-expanded={onToggle ? !collapsed : undefined}
-        aria-controls={id ? `st-body-${id}` : undefined}
-        style={{ width: '100%', textAlign: 'start' }}
-        className={`st-section-head ${onToggle ? 'st-section-head--clickable' : ''}`}
-        onClick={onToggle}
-      >
-        <span className="st-section-icon">{icon}</span>
-        <span className="st-section-title-group">
-          <span className="st-section-title">{title}</span>
-          {desc && <span className="st-section-desc">{desc}</span>}
-        </span>
-        {onToggle && (
-          <span className={`st-section-chevron ${collapsed ? '' : 'st-section-chevron--open'}`}>
-            <ChevronDown size={16} />
-          </span>
-        )}
-      </Header>
-      <div id={id ? `st-body-${id}` : undefined} className={`st-section-body ${collapsed ? 'st-section-body--collapsed' : 'st-section-body--expanded'}`}>
-        <div className="st-section-body-inner">
-          {!collapsed && children}
+    <div className="st-control-center">
+      <div className="st-control-intro">
+        <div className="st-control-copy">
+          <p className="st-control-kicker">{t.settings}</p>
+          <h1>{t.controlCenter}</h1>
+          <p className="st-control-sub">{t.controlSub}</p>
         </div>
+        <svg className="st-control-trace" viewBox="0 0 128 64" fill="none" aria-hidden="true">
+          <path d="M9 26 97 7l22 11v18L31 55 9 44V26Z" fill="currentColor" fillOpacity=".12" stroke="currentColor" />
+          <path d="M9 26l22 11 88-19M31 37v18M9 50l22 11 88-19M47 26l29-6m8-2 13-3M45 44l29-6m11-3 22-5" stroke="currentColor" strokeLinecap="round" />
+          <path d="M18 33v8m5-6v8" stroke="currentColor" strokeLinecap="round" />
+        </svg>
       </div>
+
+      <div className="st-search" role="search" aria-label={t.searchSettings} onKeyDown={handleSearchKeys}>
+        <div className="st-search-field">
+          <Search size={18} className="st-search-icon" aria-hidden="true" />
+          <input
+            ref={input}
+            id="st-search"
+            type="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            aria-label={t.searchSettings}
+            aria-controls={results.length ? 'st-search-results' : undefined}
+            placeholder={t.searchPlaceholder}
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+          />
+          {query && (
+            <button type="button" className="st-search-clear" aria-label={t.clearSearch} onClick={clear}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <p role="status" className={term && !results.length ? 'st-search-empty' : 'sr-only'}>
+          {term && (results.length ? `${t.searchResults}: ${results.length}` : t.noResults)}
+        </p>
+        {results.length > 0 && (
+          <ul id="st-search-results" className="st-search-results" aria-label={t.searchResults} ref={resultList}>
+            {results.map(({ id }) => {
+              const { icon: Icon, titleKey }: SectionDef = sectionDefs[id]
+              return (
+                <li key={id}>
+                  <button type="button" className="st-search-result" aria-controls={`st-section-${id}`} onClick={() => select(id)}>
+                    <Icon size={18} aria-hidden="true" />
+                    <span>{t[titleKey]}</span>
+                    <ArrowDownRight size={15} aria-hidden="true" />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+
+      {!term && (
+        <nav className="st-directory" aria-labelledby="st-directory-title">
+          <h2 id="st-directory-title">{t.directory}</h2>
+          <ul className="st-directory-list">
+            {sectionIds.map(id => {
+              const { icon: Icon, titleKey }: SectionDef = sectionDefs[id]
+              return (
+                <li key={id}>
+                  <button type="button" className="st-directory-item" aria-controls={`st-section-${id}`} onClick={() => select(id)}>
+                    <Icon size={18} aria-hidden="true" />
+                    <span>
+                      <span className="st-directory-label">{t[titleKey]}</span>
+                      {summaries[id] && <span className="st-directory-summary">{summaries[id]}</span>}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+            <li>
+              <a className="st-directory-item" href="/mail/">
+                <Mail size={18} aria-hidden="true" />
+                <span className="st-directory-label">{t.mailbox}</span>
+              </a>
+            </li>
+          </ul>
+        </nav>
+      )}
     </div>
+  )
+}
+
+function Section({ id, t, children, collapsed, onToggle }: {
+  id: SectionId;
+  t: SettingsLabels;
+  children: React.ReactNode;
+  collapsed: boolean;
+  onToggle: (id: SectionId) => void;
+}) {
+  const { icon: Icon, titleKey, descKey }: SectionDef = sectionDefs[id]
+  return (
+    <section className="st-section" id={`st-section-${id}`}>
+      <h2 className="st-section-heading">
+        <button
+          id={`st-head-${id}`}
+          type="button"
+          aria-expanded={!collapsed}
+          aria-controls={`st-body-${id}`}
+          aria-labelledby={`st-title-${id}`}
+          aria-describedby={descKey ? `st-desc-${id}` : undefined}
+          className="st-section-head"
+          onClick={() => onToggle(id)}
+        >
+          <span className="st-section-icon" aria-hidden="true"><Icon size={17} /></span>
+          <span className="st-section-title-group">
+            <span className="st-section-title" id={`st-title-${id}`}>{t[titleKey]}</span>
+            {descKey && <span className="st-section-desc" id={`st-desc-${id}`}>{t[descKey]}</span>}
+          </span>
+          <ChevronDown className="st-section-chevron" size={17} aria-hidden="true" />
+        </button>
+      </h2>
+      <div id={`st-body-${id}`} className="st-section-body" hidden={collapsed}>
+        {children}
+      </div>
+    </section>
   )
 }
 
@@ -1095,7 +1102,7 @@ function RowSwitch({ icon, iconType, label, sub, value, onChange }: {
   return (
     <div className="st-row">
       {icon && (
-        <span className={`st-row-icon st-row-icon--${iconType || 'neutral'}`}>
+        <span className={`st-row-icon st-row-icon--${iconType || 'neutral'}`} aria-hidden="true">
           {icon}
         </span>
       )}
@@ -1103,8 +1110,8 @@ function RowSwitch({ icon, iconType, label, sub, value, onChange }: {
         <span className="st-row-label">{label}</span>
         {sub && <span className="st-row-sub">{sub}</span>}
       </div>
-      <button type="button" role="switch" aria-checked={value} className={`st-switch ${value ? 'st-switch--on' : ''}`} onClick={() => onChange(!value)} aria-label={label}>
-        <span className="st-switch-thumb" />
+      <button type="button" role="switch" aria-checked={value} className="st-switch" onClick={() => onChange(!value)} aria-label={label}>
+        <span className="st-switch-thumb" aria-hidden="true" />
       </button>
     </div>
   )
@@ -1112,11 +1119,11 @@ function RowSwitch({ icon, iconType, label, sub, value, onChange }: {
 
 function RowToggle({ label, left, right, active, onLeft, onRight }: { label: string; left: string; right: string; active: boolean; onLeft: () => void; onRight: () => void }) {
   return (
-    <div className="st-row">
+    <div className="st-row st-row--choice">
       <span className="st-row-label">{label}</span>
-      <div className="st-toggle">
-        <button className={`st-toggle-opt ${active ? 'st-toggle-opt--on' : ''}`} onClick={onLeft}>{left}</button>
-        <button className={`st-toggle-opt ${!active ? 'st-toggle-opt--on' : ''}`} onClick={onRight}>{right}</button>
+      <div className="st-toggle" role="group" aria-label={label}>
+        <button type="button" className="st-toggle-opt" aria-pressed={active} onClick={onLeft}>{left}</button>
+        <button type="button" className="st-toggle-opt" aria-pressed={!active} onClick={onRight}>{right}</button>
       </div>
     </div>
   )
@@ -1124,13 +1131,14 @@ function RowToggle({ label, left, right, active, onLeft, onRight }: { label: str
 
 function RowChoice({ label, options, value, onChange }: { label: string; options: number[]; value: number; onChange: (v: number) => void }) {
   return (
-    <div className="st-row">
+    <div className="st-row st-row--choice">
       <span className="st-row-label">{label}</span>
-      <div className="st-toggle">
+      <div className="st-toggle" role="group" aria-label={label}>
         {options.map((opt) => (
           <button
             key={opt}
-            className={`st-toggle-opt ${value === opt ? 'st-toggle-opt--on' : ''}`}
+            type="button"
+            className="st-toggle-opt"
             onClick={() => onChange(opt)}
             aria-pressed={value === opt}
           >
@@ -1153,9 +1161,9 @@ function RowArrow({ icon, iconType, label, sub, onClick, danger, accent, noArrow
   noArrow?: boolean
 }) {
   return (
-    <button className={`st-row st-row-btn ${danger ? 'st-row--danger' : ''}`} onClick={onClick}>
+    <button type="button" className={`st-row st-row-btn ${danger ? 'st-row--danger' : ''}`} onClick={onClick}>
       {icon && (
-        <span className={`st-row-icon st-row-icon--${iconType || 'neutral'}`}>
+        <span className={`st-row-icon st-row-icon--${iconType || 'neutral'}`} aria-hidden="true">
           {icon}
         </span>
       )}
@@ -1163,7 +1171,7 @@ function RowArrow({ icon, iconType, label, sub, onClick, danger, accent, noArrow
         <span className={`st-row-label ${danger ? 'st-label--danger' : ''} ${accent ? 'st-label--accent' : ''}`}>{label}</span>
         {sub && <span className="st-row-sub">{sub}</span>}
       </div>
-      {!noArrow && <ChevronRight size={15} className="st-row-arrow" />}
+      {!noArrow && <ChevronRight size={15} className="st-row-arrow" aria-hidden="true" />}
     </button>
   )
 }
@@ -1176,14 +1184,14 @@ function RowExternalLink({ label, sub, href }: { label: string; sub?: string; hr
       target="_blank"
       rel="noopener noreferrer"
     >
-      <span className="st-row-icon st-row-icon--neutral">
+      <span className="st-row-icon st-row-icon--neutral" aria-hidden="true">
         <ExternalLink size={14} />
       </span>
       <div className="st-row-info">
         <span className="st-row-label">{label}</span>
         {sub && <span className="st-row-sub">{sub}</span>}
       </div>
-      <ExternalLink size={13} className="st-row-arrow" />
+      <ExternalLink size={13} className="st-row-arrow" aria-hidden="true" />
     </a>
   )
 }

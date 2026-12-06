@@ -5,7 +5,7 @@ import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter } from 'next/navigation'
 import { Capacitor } from '@capacitor/core'
-import { Bell, CalendarDays, CheckSquare, Mail, Moon, Search, Settings, Wallet } from 'lucide-react'
+import { Bell, CalendarDays, CheckSquare, ChevronDown, Mail, Moon, Search, Settings, Wallet } from 'lucide-react'
 import AppLockGate from '@/components/security/AppLockGate'
 import DurableStorageNotice from '@/lib/store/DurableStorageNotice'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
@@ -61,6 +61,8 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   const bn = useSettingsStore((s) => s.language === 'bn')
   const calculatorEnabled = useSettingsStore((s) => s.calculatorEnabled)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [headerOpen, setHeaderOpen] = useState(false)
+  const android = Capacitor.getPlatform() === 'android'
   const isMail = route === '/mail'
   const main = useRef<HTMLElement>(null)
   const positions = useRef(new Map<string, number>())
@@ -109,8 +111,12 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-shell">
-      <header className="shell-bar">
-        <div className="shell-masthead">
+      <header className="shell-bar" data-compact={android || undefined}>
+        {android && <button type="button" className="shell-header-toggle" aria-controls="selfsync-masthead" aria-expanded={headerOpen}
+          aria-label={headerOpen ? (bn ? 'হেডার লুকান' : 'Hide header') : (bn ? 'হেডার দেখান' : 'Show header')} onClick={() => setHeaderOpen(open => !open)}>
+          <ChevronDown size={19} aria-hidden="true" />
+        </button>}
+        <div id="selfsync-masthead" className="shell-masthead" hidden={android && !headerOpen}>
           <Link className="shell-brand" href="/home/" prefetch={false} aria-label="SelfSync">
             <span className="shell-brand-mark" aria-hidden="true">
               <svg viewBox="0 0 32 32" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -156,7 +162,7 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
       </nav>
       {searchOpen && <SearchPanel bn={bn} onClose={closeSearch} onNavigate={() => setSearchOpen(false)} />}
       {route === '/money' && calculatorEnabled && <SafeRender name="Calculator"><CalculatorModal /></SafeRender>}
-      {Capacitor.getPlatform() === 'android' && <SafeRender name="Quick capture"><CaptureInbox /></SafeRender>}
+      {android && <SafeRender name="Quick capture"><CaptureInbox /></SafeRender>}
       <SafeRender name="Prayer reminders"><PrayerReminderSync /></SafeRender>
     </div>
   )

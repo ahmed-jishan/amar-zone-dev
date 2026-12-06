@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { useShallow } from 'zustand/react/shallow'
 import { useTaskStore } from '@/lib/store/taskStore'
@@ -205,7 +206,7 @@ export default function NotificationCenter({ onHeaderState }: { onHeaderState?: 
       : snooze ? { ...r, remindAt: new Date(Date.now() + 600_000).toISOString(), triggered: false, dismissed: false } : { ...r, dismissed: true }) })
   }
   const enabled = permission === 'granted' && notificationsEnabled
-  return <dialog id="shell-notification-center" ref={dialog} aria-labelledby="selfsync-alerts-title" onClose={() => setOpen(false)}
+  return createPortal(<dialog id="shell-notification-center" ref={dialog} aria-labelledby="selfsync-alerts-title" onClose={() => setOpen(false)}
     className="m-auto max-h-[82dvh] w-[min(26rem,94vw)] overflow-auto rounded-2xl border border-[rgba(var(--border),0.7)] bg-[rgb(var(--bg))] p-4 text-[rgb(var(--fg))] shadow-xl backdrop:bg-black/50">
     <header className="flex items-center justify-between gap-3"><h2 id="selfsync-alerts-title" className="text-lg font-bold">Notification center</h2>
       <button type="button" data-back-dismiss aria-label="Close notifications" className={button} onClick={() => dialog.current?.close()}>Close</button></header>
@@ -231,5 +232,5 @@ export default function NotificationCenter({ onHeaderState }: { onHeaderState?: 
         <button type="button" className={button} onClick={() => changeReminder(n, false)}>Dismiss in app</button>
       </div>}
     </article>)}
-  </dialog>
+  </dialog>, document.querySelector('.app-shell') ?? document.body)
 }

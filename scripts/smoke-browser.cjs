@@ -32,7 +32,7 @@ async function main() {
   let browser
   const base = { 'selfsync-settings': JSON.stringify({ version: 1, state: { language: 'en' } }) }
   const pageErrors = []
-  async function open(width, seed) {
+  async function open(width, seed, android = false) {
     const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 600, timezoneId: 'Asia/Dhaka', reducedMotion: 'reduce', serviceWorkers: 'block' })
     const external = new Set()
     await context.route('**/*', route => {
@@ -41,10 +41,11 @@ async function main() {
       external.add(url.host)
       return route.abort()
     })
-    await context.addInitScript(values => {
+    await context.addInitScript(({ values, android }) => {
+      if (android) window.CapacitorCustomPlatform = { name: 'android' }
       if (location.protocol !== 'http:') return
       for (const [k, v] of Object.entries(values)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v)
-    }, seed)
+    }, { values: seed, android })
     const page = await context.newPage()
     page.setDefaultTimeout(20000)
     page.on('pageerror', error => pageErrors.push(`${new URL(page.url()).pathname}: ${error.message}`))
@@ -333,16 +334,17 @@ async function main() {
         const palette = await p.locator(themedRoots[route]).evaluate(screen => {
           const shell = screen.closest('.app-shell')
           const scroller = screen.closest('.shell-content')
+          const header = getComputedStyle(shell.querySelector('.shell-bar'))
           scroller.scrollTop = scroller.scrollHeight
           return {
             screen: getComputedStyle(screen).backgroundColor,
-            header: getComputedStyle(shell.querySelector('.shell-bar')).backgroundColor,
+            headerTransparent: header.backgroundColor === 'rgba(0, 0, 0, 0)' && header.backgroundImage === 'none',
             padding: getComputedStyle(scroller).backgroundColor,
             backing: getComputedStyle(shell).backgroundColor,
             atEnd: scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2,
           }
         })
-        assert.ok(palette.atEnd && [palette.header, palette.padding, palette.backing].every(color => color === palette.screen), `Page canvas did not match the shell at the end of ${route}: ${JSON.stringify(palette)}`)
+        assert.ok(palette.atEnd && palette.headerTransparent && [palette.padding, palette.backing].every(color => color === palette.screen), `Page canvas did not match the transparent shell at the end of ${route}: ${JSON.stringify(palette)}`)
       }
       if (route === '/mail/') {
         const connect = p.getByRole('button', { name: 'Connect Gmail', exact: true })
@@ -362,6 +364,34 @@ async function main() {
     assert.ok(await tablet.page.locator('.market-page').evaluate(el => el.scrollWidth <= el.clientWidth), 'Bengali market page should not overflow its container')
     await tablet.context.close()
     console.log('PASS: shared dock material, matched page canvases at end of scroll, and accessible tablet navigation')
+
+    const nativeHeader = await open(320, base, true)
+    const nativePage = nativeHeader.page
+    await nativePage.goto(origin + '/settings/')
+    const headerToggle = nativePage.locator('.shell-header-toggle')
+    await headerToggle.waitFor()
+    const nativeMasthead = nativePage.locator('#selfsync-masthead')
+    assert.equal(await headerToggle.getAttribute('aria-expanded'), 'false')
+    assert.equal(await nativeMasthead.isVisible(), false)
+    await headerToggle.click()
+    await nativeMasthead.getByRole('button', { name: 'Notifications', exact: true }).waitFor()
+    assert.equal(await headerToggle.getAttribute('aria-expanded'), 'true')
+    await headerToggle.click()
+    await nativeMasthead.waitFor({ state: 'hidden' })
+    await nativePage.evaluate(() => window.dispatchEvent(new Event('selfsync-open-notifications')))
+    const nativeAlerts = nativePage.getByRole('dialog', { name: 'Notification center', exact: true })
+    await nativeAlerts.waitFor()
+    await nativeAlerts.getByRole('button', { name: 'Close notifications', exact: true }).click()
+    await nativeAlerts.waitFor({ state: 'hidden' })
+    assert.equal(await nativeMasthead.isVisible(), false)
+    const settingsSearch = nativePage.locator('.st-root').getByRole('searchbox')
+    await settingsSearch.fill('backup')
+    await settingsSearch.press('ArrowDown')
+    await nativePage.keyboard.press('Enter')
+    await nativePage.waitForFunction(() => Boolean(document.activeElement?.closest('[id^="st-section-"]')))
+    assert.deepEqual([...nativeHeader.external], [])
+    await nativeHeader.context.close()
+    console.log('PASS: Android header folds by default and preserves notifications; Settings search opens a section by keyboard')
 
     const locked = await open(390, { 'selfsync-settings': JSON.stringify({ version: 0, state: { language: 'en', pinEnabled: true, pinHash: '1509442', autoLockEnabled: true, autoLockMinutes: 1 } }) })
     await locked.page.clock.install()

@@ -35,7 +35,7 @@
   grid-area: bar;
   min-width: 0;
   padding: calc(env(safe-area-inset-top) + 5px) max(8px, env(safe-area-inset-right)) 5px max(8px, env(safe-area-inset-left));
-  background: radial-gradient(ellipse 34rem 11rem at 94% 100%, var(--shell-page-halo), transparent 94%), var(--shell-page-canvas);
+  background: transparent;
 }
 .shell-masthead {
   display: flex;
@@ -94,6 +94,62 @@
 .shell-mail-mark { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: .62rem; background: var(--shell-wash); box-shadow: inset 0 1px var(--shell-glint); }
 .shell-mail-copy { overflow-wrap: anywhere; }
 .shell-mail-link[aria-current] { background: var(--shell-wash); box-shadow: inset 0 -2px currentColor; }
+
+.shell-bar[data-compact] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  padding: calc(env(safe-area-inset-top) + 2px) max(2px, env(safe-area-inset-right)) 2px max(2px, env(safe-area-inset-left));
+}
+.shell-bar[data-compact] .shell-masthead, .shell-header-toggle { grid-area: 1 / 1; }
+.shell-masthead[hidden] { display: none; }
+.shell-header-toggle {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 44px;
+  min-height: 44px;
+  border-radius: .85rem;
+  color: var(--shell-accent);
+}
+.shell-header-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 8px 2px;
+  border: 1px solid var(--shell-rim);
+  border-radius: .75rem;
+  background: rgb(var(--shell-glass));
+  box-shadow: inset 0 1px var(--shell-glint);
+}
+.shell-header-toggle svg { position: relative; }
+.shell-header-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+.shell-bar[data-compact] .shell-masthead:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr);
+  gap: 0;
+  padding: 1px 2px;
+  border-radius: 1rem;
+}
+.shell-bar[data-compact] .shell-brand { grid-column: 1; gap: 4px; min-width: 0; min-height: 44px; }
+.shell-bar[data-compact] .shell-brand-mark { width: 30px; height: 30px; border-radius: .62rem; }
+.shell-bar[data-compact] .shell-brand-mark svg { width: 21px; height: 21px; }
+.shell-bar[data-compact] .shell-brand-name { font-size: .96rem; }
+.shell-bar[data-compact] .shell-brand-caption { display: none; }
+.shell-bar[data-compact] .shell-tools { grid-column: 3; justify-self: end; flex-wrap: nowrap; gap: 0; max-width: none; }
+.shell-bar[data-compact] .shell-tool { width: 44px; min-height: 44px; }
+.shell-bar[data-compact] .shell-mail-link { min-width: 44px; min-height: 44px; padding: 2px 4px; }
+.shell-bar[data-compact] .shell-mail-mark { width: 27px; height: 27px; }
+.shell-bar[data-compact] .shell-utilities { border: 0; padding: 0; box-shadow: inset 0 0 0 1px var(--shell-rim); }
+@media (max-width: 430px) {
+  .shell-bar[data-compact] .shell-mail-copy { display: none; }
+}
+@media (max-width: 319px) {
+  .shell-bar[data-compact] .shell-tools { grid-area: 2 / 1 / 3 / -1; }
+  .shell-header-toggle { align-self: start; }
+}
+
 @media (min-width: 600px) {
   .shell-brand-caption { display: block; }
   .shell-bar { padding-block-end: 6px; }
@@ -152,11 +208,11 @@
 .shell-symbol { display: grid; place-items: center; width: 2.25rem; max-width: 100%; min-height: 1.55rem; }
 .shell-destination[aria-current] { background: var(--shell-wash); color: var(--shell-accent); font-weight: 750; box-shadow: inset 0 -2px 0 currentColor; }
 .shell-destination[aria-current] svg { stroke-width: 2.3; }
-.shell-nav :focus-visible, .shell-bar :is(.shell-brand, .shell-mail-link, .shell-tool):focus-visible { outline: 2px solid var(--shell-accent); outline-offset: -2px; }
+.shell-nav :focus-visible, .shell-bar :is(.shell-brand, .shell-mail-link, .shell-tool, .shell-header-toggle):focus-visible { outline: 2px solid var(--shell-accent); outline-offset: -2px; }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
-    .shell-masthead {
-      background: linear-gradient(138deg, var(--shell-glint) -29%, transparent 45%, transparent 74%, rgb(138 215 189 / .13)), rgb(var(--shell-glass) / .72);
+    .shell-masthead, .shell-header-toggle::before {
+      background: linear-gradient(138deg, var(--shell-glint) -29%, transparent 45%, transparent 74%, rgb(138 215 189 / .13)), rgb(var(--shell-glass) / .58);
       -webkit-backdrop-filter: blur(14px) saturate(145%);
       backdrop-filter: blur(14px) saturate(145%);
     }
@@ -184,6 +240,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .shell-destination, .shell-tool, .shell-mail-link { transition: background-color 120ms ease, color 120ms ease; }
+  .shell-header-toggle svg { transition: transform 150ms ease; }
 }
 .shell-startup { max-width: 44rem; margin: auto; padding: max(30px, env(safe-area-inset-top)) 6vw; }
 .shell-skeleton-lines { display: grid; gap: .75rem; margin-top: 3rem; }
@@ -203,13 +260,12 @@
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .shell-dock { background-color: rgb(var(--shell-glass)); background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .shell-bar { background: var(--shell-page-canvas); }
-  .shell-masthead, .shell-mail-link:not([aria-current]), .shell-utilities { background: rgb(var(--shell-glass)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .shell-masthead, .shell-header-toggle::before, .shell-mail-link:not([aria-current]), .shell-utilities { background: rgb(var(--shell-glass)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (forced-colors: active) {
   .shell-dock { background: Canvas; border-color: CanvasText; box-shadow: none; }
-  .shell-masthead, .shell-utilities, .shell-mail-link, .shell-brand-mark { border: 1px solid CanvasText; box-shadow: none; }
+  .shell-masthead, .shell-header-toggle::before, .shell-utilities, .shell-mail-link, .shell-brand-mark { border: 1px solid CanvasText; box-shadow: none; }
   .shell-alert-dot { forced-color-adjust: none; background: Highlight; border-color: Canvas; }
   .shell-destination[aria-current], .shell-mail-link[aria-current], .shell-utilities [aria-expanded='true'] { outline: 1px solid Highlight; outline-offset: -1px; box-shadow: none; }
-  .shell-nav :focus-visible, .shell-bar :is(.shell-brand, .shell-mail-link, .shell-tool):focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
+  .shell-nav :focus-visible, .shell-bar :is(.shell-brand, .shell-mail-link, .shell-tool, .shell-header-toggle):focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
 }
