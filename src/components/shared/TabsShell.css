@@ -62,10 +62,6 @@
 }
 .shell-masthead[hidden] { display: none; }
 .shell-masthead :is(.shell-brand, .shell-mail-link, .shell-tool) { pointer-events: auto; }
-.shell-startup strong {
-  font: 750 1.15rem/1.2 system-ui, sans-serif;
-  letter-spacing: -.045em;
-}
 .shell-brand-name { min-width: 0; overflow-wrap: anywhere; font: 750 .96rem/1.2 system-ui, sans-serif; letter-spacing: -.035em; }
 .shell-brand { grid-column: 1; justify-self: start; display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; min-height: 44px; padding-inline: 4px; border-radius: 999px; color: rgb(var(--fg)); }
 .shell-brand-mark {
@@ -219,11 +215,22 @@
   .shell-masthead:not([hidden]) { animation: shell-reveal 155ms ease-out both; }
   @keyframes shell-reveal { from { opacity: 0; } to { opacity: 1; } }
 }
-.shell-startup { max-width: 44rem; margin: auto; padding: max(30px, env(safe-area-inset-top)) 6vw; }
-.shell-skeleton-lines { display: grid; gap: .75rem; margin-top: 3rem; }
-.shell-skeleton-lines i { background: rgb(var(--card)); border: 1px solid rgb(var(--border)); border-radius: .6rem; height: .9rem; width: 64%; }
-.shell-skeleton-lines i:first-child { width: 36%; height: 1.8rem; }
-.shell-skeleton-lines i:last-child { width: 48%; }
+.shell-startup {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: max(1.25rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1.25rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: #102822;
+  color: #effbf5;
+  text-align: center;
+}
+.shell-startup-content { display: grid; gap: .75rem; width: min(100%, 24rem); justify-items: center; }
+.shell-startup-mark { display: grid; place-items: center; width: clamp(4.25rem, 24vw, 6rem); aspect-ratio: 1; border-radius: 50%; background: #a6e7cb; color: #123d30; }
+.shell-startup-mark svg { width: 90%; height: 90%; }
+.shell-startup strong { font: 750 clamp(1.75rem, 7vw, 2.45rem)/1.1 system-ui, sans-serif; letter-spacing: -.042em; }
+.shell-startup p:not(.sr-only) { color: #d0e9dd; line-height: 1.5; font-size: .9rem; }
+.shell-startup button { min-height: 44px; padding: .5rem 1rem; border-radius: .8rem; background: #a6e7cb; color: #123d30; font-weight: 700; }
+.shell-startup button:focus-visible { outline: 2px solid #effbf5; outline-offset: 3px; }
 @media (min-width: 840px) {
   .app-shell { --shell-overlap: 0px; grid-template: "nav main" minmax(0, 1fr) / calc(6.4rem + env(safe-area-inset-left)) minmax(0, 1fr); }
   .shell-content { padding-block-end: env(safe-area-inset-bottom); scroll-padding-block-end: max(.75rem, env(safe-area-inset-bottom)); }

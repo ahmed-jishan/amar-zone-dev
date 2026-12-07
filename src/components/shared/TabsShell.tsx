@@ -30,11 +30,25 @@ const destinations = [
   { path: '/settings', icon: Settings, en: 'Settings', bn: 'সেটিংস' },
 ]
 
-function StartupSkeleton() {
+function SyncMark() {
+  return <svg viewBox="0 0 32 32" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M7.2 14.8c2.2-3.9 5-5.9 8.4-5.9 3 0 5.2 1.3 7 3.5m-.2-3.5.5 4.8-4.7-.4" />
+    <path d="M24.8 17.2c-2.2 3.9-5 5.9-8.4 5.9-3 0-5.2-1.3-7-3.5m.2 3.5-.5-4.8 4.7.4" />
+  </svg>
+}
+
+function StartupIntro({ failed = false }: { failed?: boolean }) {
+  const bn = failed && typeof document !== 'undefined' && document.documentElement.lang.startsWith('bn')
   return (
-    <main className="shell-startup" aria-busy="true" aria-label="SelfSync">
-      <strong lang="en">SelfSync</strong>
-      <div className="shell-skeleton-lines" aria-hidden="true"><i /><i /><i /></div>
+    <main className="shell-startup" aria-busy={failed ? undefined : true} aria-label="SelfSync">
+      <div className="shell-startup-content">
+        <span className="shell-startup-mark" aria-hidden="true"><SyncMark /></span>
+        <strong lang="en">SelfSync</strong>
+        {failed ? <>
+          <p role="alert">{bn ? 'অ্যাপ খুলতে সমস্যা হয়েছে। আবার চেষ্টা করলে সংরক্ষিত তথ্য রিসেট হবে না।' : 'SelfSync could not open. Retrying will not reset your stored data.'}</p>
+          <button type="button" onClick={() => window.location.reload()}>{bn ? 'আবার চেষ্টা করুন' : 'Retry'}</button>
+        </> : <p className="sr-only" role="status" lang="en">Starting SelfSync</p>}
+      </div>
     </main>
   )
 }
@@ -139,10 +153,7 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
         <div id="selfsync-masthead" className="shell-masthead" hidden={!headerOpen}>
           <Link className="shell-brand" href="/home/" prefetch={false} aria-label="SelfSync">
             <span className="shell-brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 32 32" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                <path d="M7.2 14.8c2.2-3.9 5-5.9 8.4-5.9 3 0 5.2 1.3 7 3.5m-.2-3.5.5 4.8-4.7-.4" />
-                <path d="M24.8 17.2c-2.2 3.9-5 5.9-8.4 5.9-3 0-5.2-1.3-7-3.5m.2 3.5-.5-4.8 4.7.4" />
-              </svg>
+              <SyncMark />
             </span>
             <span className="shell-brand-name" lang="en">SelfSync</span>
           </Link>
@@ -185,7 +196,11 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   )
 }
 
-export default function TabsShell({ children }: { children: React.ReactNode }) {
+function LaunchShell({ children }: { children: React.ReactNode }) {
   useTheme()
-  return <AppLockGate fallback={<StartupSkeleton />}><PrivateShell>{children}</PrivateShell></AppLockGate>
+  return <AppLockGate fallback={<StartupIntro />}><PrivateShell>{children}</PrivateShell></AppLockGate>
+}
+
+export default function TabsShell({ children }: { children: React.ReactNode }) {
+  return <SafeRender name="Application shell" fallback={<StartupIntro failed />}><LaunchShell>{children}</LaunchShell></SafeRender>
 }

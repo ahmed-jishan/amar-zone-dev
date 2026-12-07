@@ -150,6 +150,36 @@ async function main() {
   try {
     browser = await chromium.launch({ headless: true, executablePath: process.env.SELFSYNC_CHROMIUM_PATH || undefined })
     console.log('Chromium', browser.version(), '| no live accounts or external traffic')
+    const startup = await open(320, base, true)
+    let releaseStartup
+    const startupGate = new Promise(resolve => { releaseStartup = resolve })
+    await startup.context.route(`${origin}/_next/static/**`, async route => {
+      if (new URL(route.request().url()).pathname.endsWith('.js')) await startupGate
+      await route.fallback()
+    })
+    try {
+      await startup.page.goto(`${origin}/home/`, { waitUntil: 'commit' })
+      const intro = startup.page.getByRole('main', { name: 'SelfSync', exact: true })
+      await intro.waitFor()
+      assert.equal(await intro.getAttribute('aria-busy'), 'true')
+      await intro.locator('.shell-startup-mark svg').waitFor()
+      await startup.page.waitForFunction(() => {
+        const el = document.querySelector('.shell-startup')
+        return el && getComputedStyle(el).backgroundColor === 'rgb(16, 40, 34)'
+      })
+      assert.equal(await startup.page.locator('nav.shell-nav').count(), 0, 'Private content must not render before the startup gate')
+      releaseStartup()
+      await startup.page.locator('nav.shell-nav').waitFor()
+      await intro.waitFor({ state: 'hidden' })
+      await startup.page.reload({ waitUntil: 'domcontentloaded' })
+      await startup.page.locator('nav.shell-nav').waitFor()
+      await intro.waitFor({ state: 'hidden' })
+      assert.deepEqual([...startup.external], [])
+    } finally {
+      releaseStartup()
+      await startup.context.close()
+    }
+    console.log('PASS: branded intro before hydration, private navigation after handoff, and clean reload')
     const phone = await open(390, base)
     const p = phone.page
     await p.goto(origin + '/', { waitUntil: 'domcontentloaded' })

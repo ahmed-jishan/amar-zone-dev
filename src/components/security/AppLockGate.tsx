@@ -2,7 +2,6 @@
 
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Fingerprint, Lock, Unlock } from 'lucide-react'
-import { Capacitor } from '@capacitor/core'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import { verifyDeviceBiometric } from '@/features/settings/utils/biometricAuth'
 import { checkPinAttempt, hashPin, isLegacyPinHash, normalizePin, pinRetryUntil, resetPinRetries, validPin } from '@/features/settings/utils/security'
@@ -23,14 +22,7 @@ export default function AppLockGate({ children, fallback }: { children: ReactNod
   const pending = useRef(false)
   const locked = pinEnabled && (!pinHash || unlockedFor !== pinHash)
 
-  useEffect(() => {
-    setMounted(true)
-    if (!Capacitor.isNativePlatform()) return
-    const frame = requestAnimationFrame(() => {
-      void import('@capacitor/splash-screen').then(({ SplashScreen }) => SplashScreen.hide({ fadeOutDuration: 100 })).catch(() => undefined)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [])
+  useEffect(() => { setMounted(true) }, [])
 
   useEffect(() => {
     if (!pinEnabled || locked || !autoLock) return

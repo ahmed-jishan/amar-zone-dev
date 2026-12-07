@@ -38,15 +38,8 @@ const config: CapacitorConfig = {
       iconColor: '#63f18b',
     },
     SplashScreen: {
-      launchShowDuration: 650,
-      launchFadeOutDuration: 100,
-      launchAutoHide: true,
-      backgroundColor: '#0f0f13',
-      androidSplashResourceName: 'splash',
-      androidScaleType: 'CENTER_CROP',
-      showSpinner: false,
-      splashFullScreen: true,
-      splashImmersive: true,
+      // The OS launch theme hands off to the branded web frame without an overlay timer.
+      launchShowDuration: 0,
     },
   },
 };
