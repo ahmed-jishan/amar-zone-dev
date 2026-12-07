@@ -1,4 +1,4 @@
-import { MARKET_CACHE_TTL_MS, STORAGE_KEYS, type MarketCacheData, type MarketQuote } from '../types'
+import { MARKET_CACHE_TTL_MS, marketQuoteFreshUntil, STORAGE_KEYS, type MarketCacheData, type MarketQuote } from '../types'
 
 const GRAMS_PER_TROY_OUNCE = 31.1034768
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0
@@ -19,7 +19,7 @@ export function getCachedPrices(): MarketQuote | null {
 
 export async function fetchMarketPrices(force = false, signal?: AbortSignal): Promise<MarketQuote | null> {
   const cache = getCachedPrices()
-  if (signal?.aborted || offline() || (!force && cache && Date.now() - cache.timestamp < MARKET_CACHE_TTL_MS)) return cache
+  if (signal?.aborted || offline() || (!force && cache && Date.now() < marketQuoteFreshUntil(cache))) return cache
 
   const controller = new AbortController()
   const abort = () => controller.abort()
@@ -46,12 +46,10 @@ export async function fetchMarketPrices(force = false, signal?: AbortSignal): Pr
     const data: MarketCacheData = { goldPrice: gold.usdPerOunce / GRAMS_PER_TROY_OUNCE * fx.rates.BDT,
       silverPrice: silver.usdPerOunce / GRAMS_PER_TROY_OUNCE * fx.rates.BDT, timestamp, provider: 'gold-api', metalsAsOf, exchangeAsOf }
     if (!positive(data.goldPrice) || !positive(data.silverPrice)) throw new Error('Invalid converted rate')
-    if (controller.signal.aborted) return cache
+    if (controller.signal.aborted || offline()) return getCachedPrices()
     try { localStorage.setItem(STORAGE_KEYS.MARKET_CACHE, JSON.stringify(data)) } catch { /* Still usable in memory. */ }
-    // FX updates daily, unlike the spot feed. An old observation isn't live just because HTTP succeeded.
-    const delayed = timestamp - metalsAsOf > MARKET_CACHE_TTL_MS || timestamp - exchangeAsOf > 48 * 3600_000
-    return { ...data, source: offline() ? 'cached' : delayed ? 'delayed' : 'live' }
-  } catch { return cache } finally {
+    return { ...data, source: timestamp < marketQuoteFreshUntil(data) ? 'live' : 'delayed' }
+  } catch { return getCachedPrices() } finally {
     clearTimeout(timeout)
     signal?.removeEventListener('abort', abort)
     controller.abort()

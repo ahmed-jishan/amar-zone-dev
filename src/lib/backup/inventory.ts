@@ -1,3 +1,4 @@
+import { validZakatInputValue, ZAKAT_INPUT_KEYS } from '@/features/zakat/types'
 import { BACKUP_STORAGE_KEYS as K, type BackupModule, type BackupPayload, type ModuleSelection } from './types'
 
 export type Fields = Record<string, unknown>
@@ -110,6 +111,8 @@ const notes: Rule = (v, p) => {
 }
 const zikr = { arabic: str, transliteration: str, bangla: str, meaning: str, category: str, target: num, count: num, isCustom: bool, createdAt: num, updatedAt: num }
 const position = shape({ surah: integer(1, 114), ayah: integer(1, 286) }, 'surah ayah')
+const zakat = shape(Object.fromEntries(ZAKAT_INPUT_KEYS.map(key => [key,
+  (value: unknown, path: string) => validZakatInputValue(key, value) ? value : invalid(path)])))
 
 export interface Binding {
   key: typeof K[keyof typeof K]; module: BackupModule; field?: string; stateField?: string
@@ -134,8 +137,7 @@ export const inventory: readonly Binding[] = [
   { key: K.namazQuran, module: 'namazExtras', field: 'quranState', version: 0, parse: shape({ bookmarks: array(position), savedSurahs: array(integer(1, 114)), lastRead: nullable(position),
     readingTheme: choices('default', 'warm', 'cool', 'night'), ...fields('readingMode autoScroll showTranslation showPronunciation', bool) }) },
   { key: K.namazNotifications, module: 'namazExtras', field: 'notifications', parse: rows({ prayer, fireAt: num }, 'prayer fireAt') },
-  { key: K.zakat, module: 'zakat', parse: shape({ nisabMethod: choices('gold', 'silver'), marketMode: choices('live', 'manual'), goldUnit: choices('gram', 'vori', 'tola'), silverUnit: choices('gram', 'vori', 'tola'),
-    ...fields('manualGoldPrice manualSilverPrice cashInHand bankBalance mobileBanking otherSavings goldWeight goldPurity silverWeight inventoryValue saleableStock businessCash shortTermDebt outstandingPayments otherLiabilities', num) }) },
+  { key: K.zakat, module: 'zakat', parse: zakat },
   { key: K.legacyTransactions, module: 'money', field: 'legacyTransactions', parse: transactions },
   { key: K.legacyLoans, module: 'money', field: 'legacyLoans', parse: loans },
 ]

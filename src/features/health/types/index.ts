@@ -1,4 +1,6 @@
-// ── Health Feature Types ──
+export const BMI_CATEGORIES = ['underweight', 'normal', 'overweight', 'obese'] as const
+export type BMICategory = typeof BMI_CATEGORIES[number]
+export const BMI_CUTOFFS = [18.5, 25, 30] as const
 
 export interface BMIRecord {
   id: string
@@ -7,119 +9,6 @@ export interface BMIRecord {
   bmi: number
   category: BMICategory
   date: number
-}
-
-export type BMICategory =
-  | 'underweight'
-  | 'normal'
-  | 'overweight'
-  | 'obese'
-
-export interface BMICategoryInfo {
-  category: BMICategory
-  label: string
-  range: string
-  color: string
-  gradient: string
-  icon: string
-  adviceTitle: string
-  advice: string[]
-  recommendations: string[]
-}
-
-export const BMI_CATEGORIES: Record<BMICategory, BMICategoryInfo> = {
-  underweight: {
-    category: 'underweight',
-    label: 'Underweight',
-    range: '< 18.5',
-    color: '#3b82f6',
-    gradient: 'linear-gradient(135deg, #3b82f6, #60a5fa)',
-    icon: '⚠️',
-    adviceTitle: 'Focus on Nutritional Gain',
-    advice: [
-      'Your BMI indicates you may be underweight for your height.',
-      'Consider consulting a nutritionist for a personalized meal plan.',
-      'Focus on nutrient-dense foods with healthy calories.',
-    ],
-    recommendations: [
-      'Eat more frequent, smaller meals throughout the day',
-      'Incorporate healthy fats like avocados, nuts, and olive oil',
-      'Include protein-rich foods: eggs, fish, legumes, dairy',
-      'Strength training can help build healthy muscle mass',
-      'Stay hydrated but avoid filling up on water before meals',
-      'Consider tracking your daily calorie intake',
-      'Get adequate sleep for proper recovery and metabolism',
-    ],
-  },
-  normal: {
-    category: 'normal',
-    label: 'Normal Weight',
-    range: '18.5 to <25',
-    color: '#10b981',
-    gradient: 'linear-gradient(135deg, #10b981, #34d399)',
-    icon: '✅',
-    adviceTitle: 'Maintain Your Healthy Balance',
-    advice: [
-      'Great job! Your BMI is within the healthy range.',
-      'Continue maintaining your balanced lifestyle.',
-      'Keep up with regular physical activity and mindful eating.',
-    ],
-    recommendations: [
-      'Maintain a balanced diet with variety of nutrients',
-      'Aim for 150 minutes of moderate exercise per week',
-      'Stay hydrated — drink at least 8 glasses of water daily',
-      'Prioritize sleep: 7-9 hours per night',
-      'Practice mindful eating and portion control',
-      'Include strength training 2-3 times per week',
-      'Regular health check-ups to monitor your wellness',
-    ],
-  },
-  overweight: {
-    category: 'overweight',
-    label: 'Overweight',
-    range: '25 to <30',
-    color: '#f59e0b',
-    gradient: 'linear-gradient(135deg, #f59e0b, #fbbf24)',
-    icon: '⚡',
-    adviceTitle: 'Take Positive Steps Forward',
-    advice: [
-      'Your BMI suggests you are in the overweight range.',
-      'Small, consistent changes can lead to great results.',
-      'Consider a balanced approach to nutrition and activity.',
-    ],
-    recommendations: [
-      'Incorporate more whole foods: vegetables, fruits, whole grains',
-      'Reduce processed foods and added sugars',
-      'Start with 30-minute daily walks and gradually increase',
-      'Practice portion control — use smaller plates',
-      'Include both cardio and resistance training',
-      'Track your meals to identify patterns',
-      'Set realistic weekly goals for gradual progress',
-    ],
-  },
-  obese: {
-    category: 'obese',
-    label: 'Obese',
-    range: '≥ 30',
-    color: '#ef4444',
-    gradient: 'linear-gradient(135deg, #ef4444, #f87171)',
-    icon: '❤️‍🩹',
-    adviceTitle: 'Professional Guidance Recommended',
-    advice: [
-      'Your BMI indicates obesity, which may increase health risks.',
-      'We strongly recommend consulting a healthcare professional.',
-      'With proper support, significant improvement is achievable.',
-    ],
-    recommendations: [
-      'Consult a doctor for a comprehensive health assessment',
-      'Work with a registered dietitian for a personalized plan',
-      'Consider a structured exercise program with professional guidance',
-      'Focus on sustainable lifestyle changes, not quick fixes',
-      'Monitor blood pressure, blood sugar, and cholesterol regularly',
-      'Join a support group for motivation and accountability',
-      'Celebrate non-scale victories: energy, mobility, confidence',
-    ],
-  },
 }
 
 export type BMIUnit = 'metric' | 'imperial'
@@ -137,18 +26,34 @@ export function metricMeasurement(text: string, field: BMIField, unit: BMIUnit):
   const digits = text.trim().replace(/[\u09e6-\u09ef]/g, d => String(d.charCodeAt(0) - 0x9e6))
   if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(digits)) return null
   const { factor, min, max } = BMI_FIELDS[field]
-  const value = Number(digits) * (unit === 'imperial' ? factor : 1)
-  // Computing an exact imperial endpoint and converting it back can differ by one ULP.
-  if (!Number.isFinite(value) || value < min - min * Number.EPSILON || value > max + max * Number.EPSILON) return null
-  return Math.min(max, Math.max(min, value))
+  const input = Number(digits)
+  // A converted endpoint is inclusive even if multiplication loses a bit of precision.
+  if (input === fromMetric(min, field, unit)) return min
+  if (input === fromMetric(max, field, unit)) return max
+  const value = input * (unit === 'imperial' ? factor : 1)
+  return Number.isFinite(value) && value >= min && value <= max ? value : null
+}
+
+export function measurementText(value: number, field: BMIField, unit: BMIUnit): string {
+  const converted = fromMetric(value, field, unit)
+  const rounded = String(Number(converted.toFixed(3)))
+  const { min, max } = BMI_FIELDS[field]
+  return value === min || value === max || metricMeasurement(rounded, field, unit) === null
+    ? String(converted) : rounded
+}
+
+export function rawBMI(weightKg: number, heightCm: number): number | null {
+  if (!Number.isFinite(weightKg) || !Number.isFinite(heightCm) || weightKg < BMI_FIELDS.weight.min
+    || weightKg > BMI_FIELDS.weight.max || heightCm < BMI_FIELDS.height.min || heightCm > BMI_FIELDS.height.max) return null
+  const area = heightCm * heightCm
+  const raw = weightKg * 10_000 / area
+  // Use cm directly and recognize exact cutoff weights before a floating-point division can shift them.
+  return BMI_CUTOFFS.find(cutoff => weightKg === cutoff * area / 10_000) ?? raw
 }
 
 export function assessBMI(weightKg: number, heightCm: number): Pick<BMIRecord, 'bmi' | 'category'> | null {
-  if (!Number.isFinite(weightKg) || !Number.isFinite(heightCm) || weightKg < BMI_FIELDS.weight.min
-    || weightKg > BMI_FIELDS.weight.max || heightCm < BMI_FIELDS.height.min || heightCm > BMI_FIELDS.height.max) return null
-  const heightM = heightCm / 100
-  const raw = weightKg / (heightM * heightM)
-  return { bmi: Math.round(raw * 10) / 10, category: getBMICategory(raw) }
+  const raw = rawBMI(weightKg, heightCm)
+  return raw === null ? null : { bmi: Math.round(raw * 10) / 10, category: getBMICategory(raw) }
 }
 
 export function calculateBMI(weightKg: number, heightCm: number): number {
@@ -156,8 +61,17 @@ export function calculateBMI(weightKg: number, heightCm: number): number {
 }
 
 export function getBMICategory(bmi: number): BMICategory {
-  if (bmi < 18.5) return 'underweight'
-  if (bmi < 25) return 'normal'
-  if (bmi < 30) return 'overweight'
+  if (bmi < BMI_CUTOFFS[0]) return 'underweight'
+  if (bmi < BMI_CUTOFFS[1]) return 'normal'
+  if (bmi < BMI_CUTOFFS[2]) return 'overweight'
   return 'obese'
+}
+
+export function bmiDisplayValue(bmi: number, raw: number | null): { value: number; belowCutoff: boolean } {
+  if (raw === null || getBMICategory(raw) === getBMICategory(bmi)) return { value: bmi, belowCutoff: false }
+  for (const digits of [2, 3]) {
+    const value = Number(raw.toFixed(digits))
+    if (getBMICategory(value) === getBMICategory(raw)) return { value, belowCutoff: false }
+  }
+  return { value: bmi, belowCutoff: true }
 }

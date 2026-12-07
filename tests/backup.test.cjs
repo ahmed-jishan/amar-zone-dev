@@ -250,6 +250,24 @@ test('read errors and snapshot failure (quota or partial snapshot) abort before 
   blocked.mock.restore(); assert.deepEqual(storage(), initial)
 })
 
+test('Zakat backup rejects out-of-range draft values before any write and preserves legacy partial drafts', async t => {
+  const partial = { marketMode: 'manual', manualSilverPrice: 120 }
+  set(K.zakat, partial)
+  const edits = writes(t)
+  for (const [field, value] of [['goldWeight', -1], ['goldPurity', 0], ['goldPurity', 25], ['bankBalance', Number.MAX_SAFE_INTEGER + 1]]) {
+    const data = { tasks: { tasks: [] }, zakat: { [field]: value } }
+    const restored = await apply(data)
+    assert.equal(restored.success, false)
+    assert.equal(restored.error, `Invalid backup field: zakat.${field}`)
+    assert.equal((await api.validateFullBackup(await oldEnvelope('2.2.0', data))).valid, false)
+  }
+  assert.deepEqual(edits, [])
+  const update = { goldWeight: 7.5, goldPurity: 22 }
+  const staged = await api.parsePortableBackup(await oldEnvelope('2.2.0', { zakat: update }))
+  assert.equal((await apply(staged.data)).success, true)
+  assert.deepEqual(get(K.zakat), { ...partial, ...update })
+})
+
 test('failed rollback is not reported as success: a complete journal remains for verified recovery, keys-only journals are rejected', async t => {
   localStorage.setItem(K.tasks, ' {"state":{"tasks":[]},"version":0} ')
   const before = storage(), original = localStorage.setItem.bind(localStorage)

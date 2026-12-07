@@ -2,7 +2,7 @@ import { toLocalDateISO } from '@/lib/utils/helpers'
 // ── Notes Zustand Store with localStorage Persistence (Premium Enhanced) ──
 
 import { create } from 'zustand'
-import { Note, NoteType, NewNoteType, NoteCategory, NoteStatus, NoteSortKey, NoteAnalytics, noteStatus, noteWebUrl } from '../types'
+import { Note, NoteType, NewNoteType, NoteCategory, NoteStatus, NoteSortKey, NoteAnalytics, isNoteImage, noteStatus, noteWebUrl } from '../types'
 
 const STORAGE_KEY = 'az-notes'
 const READ_ERROR = 'Local notes could not be read. They have not been overwritten.'
@@ -169,7 +169,8 @@ function draftFields(type: NewNoteType, data: NoteDraft) {
     templateId: data.templateId, reminderAt: data.reminderAt }
   switch (type) {
     case 'text': return { ...common, type, body: data.body ?? '' }
-    case 'image': return { ...common, type, dataUrl: data.dataUrl ?? '', caption: data.caption ?? '' }
+    case 'image': return data.dataUrl && isNoteImage(data.dataUrl)
+      ? { ...common, type, dataUrl: data.dataUrl, caption: data.caption ?? '' } : null
     case 'link': return { ...common, type, url: data.url ?? '', description: data.description ?? '' }
   }
 }

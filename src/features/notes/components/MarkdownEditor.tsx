@@ -30,7 +30,7 @@ const ToolbarBtn = memo(function ToolbarBtn({
       title={label}
       type="button"
     >
-      <Icon size={15} />
+      <Icon size={15} aria-hidden="true" />
     </button>
   )
 })
@@ -70,7 +70,7 @@ export default function MarkdownEditor({ value, onChange, placeholder, minRows =
     <div className="hm-md-editor">
       {/* Toolbar */}
       <div className="hm-md-toolbar">
-        <div className="hm-md-toolbar-group">
+        {!preview && <div className="hm-md-toolbar-group" role="group" aria-label="Text formatting">
           <ToolbarBtn icon={Bold} label="Bold" onClick={handleBold} />
           <ToolbarBtn icon={Italic} label="Italic" onClick={handleItalic} />
           <ToolbarBtn icon={Heading1} label="Heading 1" onClick={handleH1} />
@@ -78,11 +78,12 @@ export default function MarkdownEditor({ value, onChange, placeholder, minRows =
           <ToolbarBtn icon={List} label="Bullet List" onClick={handleBulletList} />
           <ToolbarBtn icon={ListOrdered} label="Numbered List" onClick={handleNumberedList} />
           <ToolbarBtn icon={Code} label="Inline Code" onClick={handleCode} />
-        </div>
+        </div>}
         <button
           onClick={() => setPreview(!preview)}
           className={`hm-md-preview-toggle ${preview ? 'active' : ''}`}
           type="button"
+          aria-pressed={preview}
         >
           {preview ? <Edit3 size={14} /> : <Eye size={14} />}
           <span>{preview ? 'Edit' : 'Preview'}</span>

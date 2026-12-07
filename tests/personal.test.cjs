@@ -28,9 +28,9 @@ const NoteBody = require('@/features/notes/components/NoteBody').default
 const NoteReader = require('@/features/notes/components/NoteReaderModal').default
 const NotesList = require('@/features/notes/components/NotesList').default
 const { useHealthStore: health } = require('@/features/health/store/healthStore')
-const { BMI_FIELDS, fromMetric, metricMeasurement, assessBMI } = require('@/features/health/types')
+const { BMI_FIELDS, fromMetric, measurementText, metricMeasurement, assessBMI, bmiDisplayValue, rawBMI } = require('@/features/health/types')
 const { useZakatStore: zakat } = require('@/features/zakat/store/zakatStore')
-const { parseZakatNumber, computeZakat, DEFAULT_ZAKAT_INPUTS: blank, formatBDT } = require('@/features/zakat/types')
+const { parseZakatNumber, computeZakat, DEFAULT_ZAKAT_INPUTS: blank, formatBDT, MARKET_FX_TTL_MS } = require('@/features/zakat/types')
 const { fetchMarketPrices } = require('@/features/zakat/services/marketApi')
 const Disclaimer = require('@/features/zakat/components/ui/DisclaimerCard').default
 const GoldStep = require('@/features/zakat/components/steps/StepGold').default
@@ -207,6 +207,7 @@ test('BMI rejects nonfinite, empty and out-of-range values, accepts inclusive en
     for (const unit of ['imperial', 'metric']) {
       for (const endpoint of [BMI_FIELDS[field].min, BMI_FIELDS[field].max]) {
         near(metricMeasurement(String(fromMetric(endpoint, field, unit)), field, unit), endpoint)
+        assert.equal(metricMeasurement(measurementText(endpoint, field, unit), field, unit), endpoint)
       }
     }
     for (const invalid of ['', ' ', '.', '-5', '1.2.3', '50kg', 'Infinity', '0', '4000']) {
@@ -214,6 +215,8 @@ test('BMI rejects nonfinite, empty and out-of-range values, accepts inclusive en
     }
   }
   assert.deepEqual(assessBMI(99.96, 200), { bmi: 25, category: 'normal' })
+  assert.deepEqual(bmiDisplayValue(25, rawBMI(99.96, 200)), { value: 24.99, belowCutoff: false })
+  assert.deepEqual(assessBMI(64, 160), { bmi: 25, category: 'overweight' })
   assert.equal(assessBMI(100, 200).category, 'overweight')
   assert.equal(assessBMI(74, 200).category, 'normal')
   assert.equal(assessBMI(120, 200).category, 'obese')
@@ -223,6 +226,20 @@ test('BMI rejects nonfinite, empty and out-of-range values, accepts inclusive en
   assert.equal(localStorage.getItem('az-health'), null)
 })
 
+test('BMI history only clears on a committed write and rejects duplicate restored IDs', t => {
+  const saved = health.getState().calculateAndSave(64, 160)
+  const fail = t.mock.method(localStorage, 'setItem', () => { throw new Error('QuotaExceededError') })
+  assert.equal(health.getState().clearHistory(), false)
+  assert.deepEqual(health.getState().history, [saved])
+  assert.deepEqual(read('az-health'), [saved])
+  fail.mock.restore()
+  assert.equal(health.getState().clearHistory(), true)
+  assert.deepEqual(read('az-health'), [])
+  put('az-health', [saved, saved]); refresh()
+  assert.equal(health.getState().clearHistory(), false)
+  assert.deepEqual(read('az-health'), [saved, saved])
+})
+
 test('Zakat accepts fractional Bengali/ASCII amounts and matching units, never repairs invalid input into money', () => {
   for (const v of ['7.5', '৭.৫', '৭.৫ ভরি', '7.50 ভরি']) assert.equal(parseZakatNumber(v, 'ভরি'), 7.5)
   assert.equal(parseZakatNumber('৭.'), 7); assert.equal(parseZakatNumber('.৫'), 0.5)
@@ -230,6 +247,49 @@ test('Zakat accepts fractional Bengali/ASCII amounts and matching units, never r
   for (const v of ['-৭.৫', '7.5g', '৭.৫.০', '৭,৫', '1,23', '1e3', '.', '', 'Infinity', '9'.repeat(400)]) {
     assert.equal(parseZakatNumber(v, 'ভরি'), null, v)
   }
+})
+
+test('Zakat amount fields keep invalid and unsaved text visible and invalid after blur', t => {
+  const React = require('react')
+  const CurrencyInput = require('@/features/zakat/components/ui/CurrencyInput').default
+  let draft = null
+  t.mock.method(React, 'useId', () => 'zakat-field')
+  t.mock.method(React, 'useState', () => [draft, next => { draft = typeof next === 'function' ? next(draft) : next }])
+  const s = zakat.getState()
+  const propsOf = (element, type) => element?.type === type ? element.props
+    : React.Children.toArray(element?.props?.children).map(child => propsOf(child, type)).find(Boolean)
+  const view = () => CurrencyInput({ label: 'Cash', value: zakat.getState().inputs.cashInHand, onChange: n => s.setCashField('cashInHand', n) })
+  const input = () => propsOf(view(), 'input')
+  const change = value => input().onChange({ target: { value } })
+  const invalidAfterBlur = raw => {
+    assert.equal(input().value, raw)
+    input().onBlur()
+    assert.equal(input().value, raw)
+    assert.equal(input()['aria-invalid'], true)
+    assert.equal(input()['aria-describedby'], propsOf(view(), 'p').id)
+  }
+  assert.equal(s.setCashField('cashInHand', 75), true)
+  for (const raw of ['.', '1.2.3', '1000000000']) {
+    change(raw)
+    invalidAfterBlur(raw)
+    assert.equal(read('az-zakat-prefs').cashInHand, 75)
+  }
+  const write = t.mock.method(localStorage, 'setItem', () => { throw new Error('QuotaExceededError') })
+  change('\u09ee\u09e6.\u09eb')
+  invalidAfterBlur('\u09ee\u09e6.\u09eb')
+  assert.equal(zakat.getState().inputs.cashInHand, 75)
+  assert.ok(zakat.getState().storageError)
+  write.mock.restore()
+  assert.equal(s.setCashField('bankBalance', 5), true)
+  assert.equal(zakat.getState().storageError, null)
+  invalidAfterBlur('\u09ee\u09e6.\u09eb')
+  change('80.50')
+  assert.equal(input()['aria-invalid'], undefined)
+  assert.equal(read('az-zakat-prefs').cashInHand, 80.5)
+  input().onBlur()
+  assert.equal(input().value, '80.5')
+  change('')
+  assert.equal(read('az-zakat-prefs').cashInHand, 0)
 })
 
 test('Zakat uses pure gold, selected gold/silver thresholds and unchanged holdings across unit changes', () => {
@@ -249,7 +309,7 @@ test('Zakat uses pure gold, selected gold/silver thresholds and unchanged holdin
   near(silver.silverValue, 6123.6); near(silver.selectedNisabThreshold, 6123.6); near(silver.zakatDue, 153.09)
   s.setLiabilityField('shortTermDebt', 0.01); assert.equal(zakat.getState().results.isEligible, false)
   s.setLiabilityField('shortTermDebt', 9000); assert.equal(zakat.getState().results.netWealth, 0)
-  s.setSilverWeight(NaN); near(zakat.getState().inputs.silverWeight, 612.36)
+  assert.equal(s.setSilverWeight(NaN), false); near(zakat.getState().inputs.silverWeight, 612.36)
 })
 
 test('Zakat reloads legacy manual prices and the full flat draft without conflating missing rates and zero liability', () => {
@@ -279,14 +339,26 @@ test('Zakat cached price screens and result footer use the same rates, not manua
   assert.ok(render(NisabStep).includes(formatBDT(6123.6)))
 })
 
+function marketResponse(url, quotedAt, exchangeAt = quotedAt) {
+  const symbol = url.split('/').pop()
+  const data = symbol === 'USD' ? { base: 'USD', rates: { BDT: 100 }, time_last_updated: Math.floor(exchangeAt / 1000) }
+    : { currency: 'USD', symbol, price: symbol === 'XAU' ? 3110.34768 : 31.1034768, updatedAt: new Date(quotedAt).toISOString() }
+  return { ok: true, json: async () => data }
+}
+
+function captureMarketEffects(t) {
+  const React = require('react')
+  const store = require('@/features/zakat/store/zakatStore')
+  const { useMarketPrice } = require('@/features/zakat/hooks/useMarketPrice')
+  const effects = []
+  t.mock.method(React, 'useEffect', (run, deps) => effects.push({ run, deps }))
+  t.mock.method(store, 'useZakatStore', select => select(zakat.getState()))
+  return active => { useMarketPrice(active); return effects.splice(0) }
+}
+
 test('Zakat fresh online quote converts USD per troy ounce and has distinct cached/manual provenance', async t => {
   const quotedAt = Date.now() - 1200
-  const fetcher = t.mock.method(globalThis, 'fetch', async url => {
-    const symbol = url.split('/').pop()
-    const data = symbol === 'USD' ? { base: 'USD', rates: { BDT: 100 }, time_last_updated: Math.floor(quotedAt / 1000) }
-      : { currency: 'USD', symbol, price: symbol === 'XAU' ? 3110.34768 : 31.1034768, updatedAt: new Date(quotedAt).toISOString() }
-    return { ok: true, json: async () => data }
-  })
+  const fetcher = t.mock.method(globalThis, 'fetch', async url => marketResponse(url, quotedAt))
   const s = zakat.getState()
   s.setManualGoldPrice(1); s.setManualSilverPrice(2); s.setMarketMode('live'); s.setGoldWeight(7.5)
   await s.refreshMarket()
@@ -297,10 +369,67 @@ test('Zakat fresh online quote converts USD per troy ounce and has distinct cach
   await s.refreshMarket(); assert.equal(fetcher.mock.callCount(), 3)
   assert.equal(zakat.getState().results.calculationSource, 'cached')
   await s.refreshMarket(true); assert.equal(fetcher.mock.callCount(), 6)
-  navigator.onLine = false; s.markMarketCached()
+  navigator.onLine = false; s.stopMarketRefresh()
   assert.equal(zakat.getState().results.calculationSource, 'cached')
   s.setMarketMode('manual'); near(zakat.getState().results.goldValue, 87.48)
   assert.equal(zakat.getState().results.calculationSource, 'manual')
+})
+
+test('Zakat FX freshness expires the previous quote without cancelling a pending refresh', async t => {
+  let now = Date.now()
+  const expiry = Math.floor(now / 1000) * 1000 + 2000
+  let exchangeAt = expiry - MARKET_FX_TTL_MS, wait = Promise.resolve(), release
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(globalThis, 'fetch', async url => { await wait; return marketResponse(url, now - 1200, exchangeAt) })
+  const s = zakat.getState()
+  s.setMarketMode('live'); await s.refreshMarket(true)
+  assert.equal(zakat.getState().quote.source, 'live')
+  let expire, delay
+  const timer = t.mock.method(globalThis, 'setTimeout', (run, ms) => { expire = run; delay = ms; return 1 })
+  captureMarketEffects(t)(true)[1].run()
+  timer.mock.restore()
+  assert.equal(delay, expiry - now)
+  wait = new Promise(resolve => { release = resolve })
+  const fetching = s.refreshMarket(true)
+  now = exchangeAt = expiry
+  expire()
+  assert.equal(zakat.getState().quote.source, 'cached')
+  assert.equal(zakat.getState().isLiveLoading, true)
+  release(); await fetching
+  assert.equal(zakat.getState().quote.timestamp, now)
+  assert.equal(zakat.getState().quote.source, 'live')
+  expire() // A stale callback must not reclassify the replacement quote.
+  assert.equal(zakat.getState().quote.source, 'live')
+})
+
+test('Zakat cache-only sync preserves a pending fetch and draft errors and uses the latest cache on failure', async t => {
+  const cacheKey = 'az-zakat-market-cache'
+  const notify = () => window.dispatchEvent(Object.assign(new Event('storage'), { key: cacheKey }))
+  const now = Date.now()
+  put(cacheKey, { goldPrice: 100, silverPrice: 10, timestamp: now - 100, metalsAsOf: now - 100, exchangeAsOf: now - MARKET_FX_TTL_MS - 100 })
+  notify()
+  let release
+  const wait = new Promise(resolve => { release = resolve })
+  const fetcher = t.mock.method(globalThis, 'fetch', async () => { await wait; return { ok: false } })
+  const s = zakat.getState()
+  s.setMarketMode('live')
+  const fetching = s.refreshMarket()
+  assert.equal(fetcher.mock.callCount(), 3, 'a recent download with expired FX must not short-circuit the refresh')
+  const write = t.mock.method(localStorage, 'setItem', () => { throw new Error('QuotaExceededError') })
+  assert.equal(s.setMarketMode('manual'), false)
+  write.mock.restore()
+  const { inputs, reloadRevision, storageError } = zakat.getState()
+  assert.ok(storageError)
+  const replacement = { goldPrice: 120, silverPrice: 13, timestamp: now }
+  put(cacheKey, replacement); notify()
+  assert.equal(zakat.getState().isLiveLoading, true)
+  assert.equal(zakat.getState().inputs, inputs)
+  assert.equal(zakat.getState().reloadRevision, reloadRevision)
+  assert.equal(zakat.getState().storageError, storageError)
+  assert.equal(zakat.getState().quote.goldPrice, replacement.goldPrice)
+  release(); await fetching
+  assert.equal(zakat.getState().results.calculationSource, 'cached')
+  assert.equal(zakat.getState().quote.goldPrice, replacement.goldPrice)
 })
 
 test('Zakat offline, stale cache, invalid cache and incomplete provider data never become live quotes', async t => {
@@ -324,28 +453,69 @@ test('Zakat offline, stale cache, invalid cache and incomplete provider data nev
   assert.equal(await fetchMarketPrices(), null)
 })
 
-test('Old online observations are labeled delayed; a replaced draft cannot be overwritten by a late market response', async t => {
+test('Zakat delays old observations and restarts after a same-mode restore without accepting a late response', async t => {
   let release
   let wait = Promise.resolve()
   const quotes = t.mock.method(globalThis, 'fetch', async url => {
     await wait // Simulate a response already in flight even when the transport ignores abort.
-    const symbol = url.split('/').pop()
-    const data = symbol === 'USD' ? { base: 'USD', rates: { BDT: 100 }, time_last_updated: Math.floor(past / 1000) }
-      : { currency: 'USD', symbol, price: 100, updatedAt: new Date(past).toISOString() }
-    return { ok: true, json: async () => data }
+    return marketResponse(url, past)
   })
+  const effects = captureMarketEffects(t)
   const s = zakat.getState()
   s.setMarketMode('live'); await s.refreshMarket(true)
   assert.equal(zakat.getState().results.calculationSource, 'delayed')
   assert.equal(zakat.getState().quote.metalsAsOf, past)
+  const before = effects(true)[0]
   wait = new Promise(resolve => { release = resolve })
   const fetching = s.refreshMarket(true)
   assert.equal(quotes.mock.callCount(), 6)
-  const replacement = { ...blank, manualGoldPrice: 57, manualSilverPrice: 4.3, goldWeight: 3 }
+  const replacement = { ...blank, marketMode: 'live', manualGoldPrice: 57, manualSilverPrice: 4.3, goldWeight: 3 }
   put('az-zakat-prefs', replacement); localStorage.removeItem('az-zakat-market-cache'); refresh()
   release(); await fetching
   assert.deepEqual(zakat.getState().inputs, replacement)
-  assert.equal(zakat.getState().results.calculationSource, 'manual')
+  assert.equal(zakat.getState().results.calculationSource, 'unavailable')
   assert.equal(zakat.getState().isLiveLoading, false)
   assert.equal(localStorage.getItem('az-zakat-market-cache'), null)
+  const after = effects(true)[0]
+  assert.notDeepEqual(after.deps, before.deps)
+  const settled = new Promise(resolve => {
+    const unsubscribe = zakat.subscribe(s => { if (!s.isLiveLoading) { unsubscribe(); resolve() } })
+    t.after(unsubscribe)
+  })
+  t.after(after.run())
+  assert.equal(quotes.mock.callCount(), 9)
+  await settled
+  assert.equal(zakat.getState().results.calculationSource, 'delayed')
+})
+
+test('Zakat offline, panel cleanup and a committed mode change stop late quotes before writing cache', async t => {
+  let wait, release
+  const signals = []
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    signals.push(signal)
+    await wait
+    return marketResponse(url, Date.now() - 1200)
+  })
+  const effects = captureMarketEffects(t)
+  const s = zakat.getState()
+  s.setMarketMode('live')
+  for (const reason of ['offline', 'cleanup', 'mode']) {
+    navigator.onLine = true
+    wait = new Promise(resolve => { release = resolve })
+    const fetching = s.refreshMarket(true)
+    const cleanup = effects(true)[0].run()
+    if (reason === 'offline') { navigator.onLine = false; window.dispatchEvent(new Event('offline')) }
+    if (reason === 'cleanup') {
+      cleanup()
+      assert.deepEqual(effects(false).map(effect => effect.run()), [undefined, undefined])
+      window.dispatchEvent(new Event('online'))
+    }
+    if (reason === 'mode') assert.equal(s.setMarketMode('manual'), true)
+    assert.ok(signals.splice(0).every(signal => signal.aborted), reason)
+    assert.equal(zakat.getState().isLiveLoading, false)
+    release(); await fetching
+    assert.equal(zakat.getState().quote, null)
+    assert.equal(localStorage.getItem('az-zakat-market-cache'), null)
+    if (reason !== 'cleanup') cleanup()
+  }
 })

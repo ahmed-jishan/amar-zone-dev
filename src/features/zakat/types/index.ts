@@ -41,6 +41,7 @@ export const SILVER_NISAB_TOLA = 52.5
 
 /** How long market data is considered fresh (5 minutes) */
 export const MARKET_CACHE_TTL_MS = 5 * 60 * 1000
+export const MARKET_FX_TTL_MS = 48 * 60 * 60 * 1000
 
 /** localStorage keys */
 export const STORAGE_KEYS = {
@@ -68,6 +69,12 @@ export interface MarketCacheData {
 }
 
 export interface MarketQuote extends MarketCacheData { source: 'live' | 'cached' | 'delayed' }
+
+export function marketQuoteFreshUntil({ timestamp, metalsAsOf, exchangeAsOf }: MarketCacheData): number {
+  // FX is a daily observation, unlike the spot feed.
+  return Math.min(Math.min(timestamp, metalsAsOf ?? timestamp) + MARKET_CACHE_TTL_MS,
+    (exchangeAsOf ?? timestamp) + MARKET_FX_TTL_MS)
+}
 
 /** All user input fields for the Zakat calculator */
 export interface ZakatInputs {
@@ -311,12 +318,27 @@ export const DEFAULT_ZAKAT_INPUTS: ZakatInputs = {
   otherLiabilities: 0,
 }
 
+export const ZAKAT_INPUT_KEYS = Object.keys(DEFAULT_ZAKAT_INPUTS) as (keyof ZakatInputs)[]
+
+export function validZakatInputValue(key: string, value: unknown): boolean {
+  switch (key) {
+    case 'marketMode': return value === 'manual' || value === 'live'
+    case 'nisabMethod': return value === 'gold' || value === 'silver'
+    case 'goldUnit': case 'silverUnit': return value === 'gram' || value === 'vori' || value === 'tola'
+    case 'goldPurity': return typeof value === 'number' && value > 0 && value <= 24
+    default: return Object.prototype.hasOwnProperty.call(DEFAULT_ZAKAT_INPUTS, key)
+      && typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER
+  }
+}
+
 /** Format number to BDT currency string */
 export function formatBDT(amount: number): string {
   return Number.isFinite(amount) ? '৳' + amount.toLocaleString('en-BD', { maximumFractionDigits: 2 }) : 'Unavailable'
 }
 
-export function priceSourceLabel(source: ZakatResults['calculationSource']) {
+export function priceSourceLabel(source: ZakatResults['calculationSource'], bn = false) {
+  if (bn) return { live: 'অনলাইনের বাজারদর', delayed: 'উৎসের পুরোনো বাজারদর', cached: 'সংরক্ষিত বাজারদর', manual: 'নিজে দেওয়া দাম (বাজারে যাচাই করা নয়)',
+    unavailable: 'বাজারদর পাওয়া যায়নি' }[source]
   return { live: 'Online market rates', delayed: 'Older quotes from the market provider', cached: 'Cached market rates', manual: 'Manual rates (not market-verified)',
     unavailable: 'Market rates unavailable' }[source]
 }

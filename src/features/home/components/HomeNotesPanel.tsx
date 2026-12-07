@@ -4,7 +4,7 @@ import { type ComponentProps, useEffect } from 'react'
 import NotesList from '@/features/notes/components/NotesList'
 import '../home.css'
 
-export default function HomeNotesPanel({ initialAction, initialNoteId }: NonNullable<ComponentProps<typeof NotesList>>) {
+export default function HomeNotesPanel({ active, initialAction, initialNoteId }: NonNullable<ComponentProps<typeof NotesList>>) {
   useEffect(() => {
     if (!initialAction && !initialNoteId) return
     const url = new URL(location.href)
@@ -15,5 +15,5 @@ export default function HomeNotesPanel({ initialAction, initialNoteId }: NonNull
     if (initialNoteId && url.searchParams.get('note') === initialNoteId) url.searchParams.delete('note')
     if (url.href !== location.href) history.replaceState(null, '', url)
   }, [initialAction, initialNoteId])
-  return <NotesList initialAction={initialAction} initialNoteId={initialNoteId} />
+  return <NotesList active={active} initialAction={initialAction} initialNoteId={initialNoteId} />
 }
