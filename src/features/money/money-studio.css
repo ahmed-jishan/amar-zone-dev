@@ -81,12 +81,12 @@
 .app-shell:has(.mon-studio) {
   --shell-page-canvas: var(--mon-bg);
   --shell-page-halo: var(--studio-halo);
+  --shell-page-gradient: radial-gradient(ellipse 35rem 27rem at 96% -.8rem, var(--shell-page-halo), transparent 98%);
 }
 
 .mon-studio {
   min-height: 100%;
   color: var(--mon-text-1);
-  background: radial-gradient(ellipse 35rem 27rem at 96% -.8rem, var(--studio-halo), transparent 98%), var(--mon-bg);
 }
 .mon-studio-content { width: min(100%, 68rem); margin-inline: auto; padding: clamp(1rem, 3vw, 2rem) clamp(.75rem, 3vw, 1.65rem) 2.2rem; }
 .mon-studio-header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .65rem 1.2rem; margin-bottom: .9rem; }

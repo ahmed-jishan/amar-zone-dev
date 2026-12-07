@@ -200,7 +200,7 @@ export default function QuranView() {
     return (
       <div key={selectedSurah.number} className={`space-y-4 qz-bg ${themeClass}`}>
         {/* ─── Surah Header ─── */}
-        <div className="sticky top-0 z-20 qz-glass rounded-2xl p-4">
+        <div className="sticky top-[var(--shell-headroom,0px)] z-20 qz-glass rounded-2xl p-4">
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"

@@ -1,11 +1,13 @@
-.app-shell:has(.home-root[data-dayline]), .home-root[data-dayline] {
+.app-shell:has(.home-root[data-dayline]) {
   --shell-page-canvas: #eff5f2;
   --shell-page-halo: #d5eee3;
+  --shell-page-gradient: radial-gradient(ellipse 34rem 25rem at 89% 4rem, var(--shell-page-halo), transparent 95%);
 }
 
-.dark .app-shell:has(.home-root[data-dayline]), .dark .home-root[data-dayline] {
+.dark .app-shell:has(.home-root[data-dayline]) {
   --shell-page-canvas: #101d1b;
   --shell-page-halo: #192f2a;
+  --shell-page-gradient: radial-gradient(ellipse 34rem 25rem at 90% 3rem, var(--shell-page-halo), transparent 95%);
 }
 
 .home-root[data-dayline] {
@@ -40,7 +42,7 @@
   --hm-accent-strong: var(--rhythm-accent);
   --hm-accent-soft: var(--dayline-selection);
   --hm-accent-softer: var(--rhythm-plate);
-  background: radial-gradient(ellipse 34rem 25rem at 89% 4rem, var(--shell-page-halo), transparent 95%), var(--shell-page-canvas);
+  background: none;
 }
 
 .dark .home-root[data-dayline] {
@@ -63,7 +65,6 @@
   --dayline-selection: rgb(127 224 190 / .17);
   --dayline-primary-top: rgb(205 253 233 / .95);
   --dayline-primary-base: rgb(160 229 206 / .92);
-  background: radial-gradient(ellipse 34rem 25rem at 90% 3rem, var(--shell-page-halo), transparent 95%), var(--shell-page-canvas);
 }
 
 .home-root[data-dayline] .today-sheet { width: min(100%, 70rem); padding-top: .85rem; }
@@ -143,8 +144,8 @@
 .home-root[data-dayline] :is(a, button, select, summary):focus-visible { outline: 2px solid var(--rhythm-accent); outline-offset: 3px; }
 
 @media (min-height: 500px) {
-  .home-root[data-dayline] .today-tabs { position: sticky; inset-block-start: .5rem; z-index: 2; }
-  .app-shell:has(.home-root[data-dayline]) .shell-content { scroll-padding-block-start: max(4.5rem, 70px); }
+  .home-root[data-dayline] .today-tabs { position: sticky; inset-block-start: calc(var(--shell-headroom, 0px) + .5rem); z-index: 2; }
+  .app-shell:has(.home-root[data-dayline]) .shell-content { scroll-padding-block-start: calc(var(--shell-headroom) + max(4.5rem, 70px)); }
 }
 
 @media (min-width: 840px) {

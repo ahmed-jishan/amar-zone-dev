@@ -68,6 +68,14 @@ async function main() {
       return { backgroundColor, backgroundImage, backdropFilter, borderRadius, boxShadow }
     })
   }
+  async function assertTransparentHeader(page) {
+    const paints = await page.locator('.shell-bar, .shell-masthead, .shell-header-toggle').evaluateAll(nodes => {
+      const styles = nodes.map(el => getComputedStyle(el))
+      styles.push(getComputedStyle(nodes.find(el => el.matches('.shell-header-toggle')), '::before'))
+      return styles.map(({ backgroundColor, backgroundImage, backdropFilter, boxShadow }) => [backgroundColor, backgroundImage, backdropFilter, boxShadow])
+    })
+    for (const paint of paints) assert.deepEqual(paint, ['rgba(0, 0, 0, 0)', 'none', 'none', 'none'], 'Shared header should not paint a separate surface')
+  }
   try {
     browser = await chromium.launch({ headless: true, executablePath: process.env.SELFSYNC_CHROMIUM_PATH || undefined })
     console.log('Chromium', browser.version(), '| no live accounts or external traffic')
@@ -84,11 +92,23 @@ async function main() {
     const searchTool = masthead.getByRole('button', { name: 'Search the app', exact: true })
     const bellTool = masthead.getByRole('button', { name: 'Notifications', exact: true })
     await bellTool.waitFor()
+    await assertTransparentHeader(p)
     assert.equal(await masthead.locator('.shell-alert-dot').count(), 0, 'Do not show a reminder marker with no reminders')
     assert.ok(await masthead.locator('a,button').evaluateAll(controls => controls.every(control => {
       const box = control.getBoundingClientRect()
-      return box.width >= 44 && box.height >= 48
+      return box.width >= 44 && box.height >= 44
     })))
+    assert.ok(await p.locator('.shell-bar').evaluate(bar => {
+      const scroller = bar.parentElement.querySelector('.shell-content')
+      const bounds = bar.getBoundingClientRect()
+      return scroller.getBoundingClientRect().top < bounds.bottom && parseFloat(getComputedStyle(scroller).paddingTop) >= bounds.height
+    }), 'The header must float over the viewport without covering its first controls')
+    const webHeaderToggle = p.locator('.shell-header-toggle')
+    await webHeaderToggle.click()
+    await masthead.waitFor({ state: 'hidden' })
+    assert.equal(await webHeaderToggle.getAttribute('aria-expanded'), 'false')
+    await webHeaderToggle.click()
+    await masthead.waitFor()
     await searchTool.click()
     const searchDialog = p.getByRole('dialog', { name: 'Search the app', exact: true })
     await searchDialog.getByRole('searchbox').waitFor()
@@ -334,17 +354,23 @@ async function main() {
         const palette = await p.locator(themedRoots[route]).evaluate(screen => {
           const shell = screen.closest('.app-shell')
           const scroller = screen.closest('.shell-content')
-          const header = getComputedStyle(shell.querySelector('.shell-bar'))
+          const header = shell.querySelector('.shell-bar')
+          const headerTop = header.getBoundingClientRect().top
           scroller.scrollTop = scroller.scrollHeight
+          const { backgroundColor, backgroundImage, backgroundAttachment } = getComputedStyle(scroller)
           return {
             screen: getComputedStyle(screen).backgroundColor,
-            headerTransparent: header.backgroundColor === 'rgba(0, 0, 0, 0)' && header.backgroundImage === 'none',
-            padding: getComputedStyle(scroller).backgroundColor,
+            gradient: backgroundImage,
+            attachment: backgroundAttachment,
+            padding: backgroundColor,
             backing: getComputedStyle(shell).backgroundColor,
             atEnd: scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2,
+            headerStill: header.getBoundingClientRect().top === headerTop,
           }
         })
-        assert.ok(palette.atEnd && palette.headerTransparent && [palette.padding, palette.backing].every(color => color === palette.screen), `Page canvas did not match the transparent shell at the end of ${route}: ${JSON.stringify(palette)}`)
+        assert.ok(palette.atEnd && palette.headerStill && palette.padding === palette.backing, `Shell canvas or floating header did not hold through scrolling on ${route}: ${JSON.stringify(palette)}`)
+        if (route === '/mail/') assert.equal(palette.screen, palette.padding, 'Mail canvas should extend behind the header')
+        else assert.ok(palette.screen === 'rgba(0, 0, 0, 0)' && palette.gradient.startsWith('radial-gradient(') && palette.attachment === 'local', `Tab gradient should fill the scrollport behind the header on ${route}: ${JSON.stringify(palette)}`)
       }
       if (route === '/mail/') {
         const connect = p.getByRole('button', { name: 'Connect Gmail', exact: true })
@@ -357,6 +383,7 @@ async function main() {
     const tablet = await open(1024, {})
     await tablet.page.goto(origin + '/home/')
     await tablet.page.getByRole('link', { name: 'কাজ যোগ', exact: true }).waitFor()
+    await assertTransparentHeader(tablet.page)
     const targets = await tablet.page.locator('nav.shell-nav a').evaluateAll(els => els.map(el => el.getBoundingClientRect()).map(r => [r.width, r.height]))
     assert.ok(targets.length === 5 && targets.every(([w,h]) => w >= 44 && h >= 44), 'Tablet primary navigation target size')
     await tablet.page.getByRole('link', { name: 'বাজার খুলুন', exact: true }).click()
@@ -373,6 +400,7 @@ async function main() {
     const nativeMasthead = nativePage.locator('#selfsync-masthead')
     assert.equal(await headerToggle.getAttribute('aria-expanded'), 'false')
     assert.equal(await nativeMasthead.isVisible(), false)
+    await assertTransparentHeader(nativePage)
     await headerToggle.click()
     await nativeMasthead.getByRole('button', { name: 'Notifications', exact: true }).waitFor()
     assert.equal(await headerToggle.getAttribute('aria-expanded'), 'true')

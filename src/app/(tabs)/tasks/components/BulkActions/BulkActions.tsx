@@ -36,7 +36,7 @@ export default function BulkActions({ tasks, filter }: { tasks: readonly Task[];
 
   return <>
     {(selecting || message || undoLabel) && (
-      <div className="az-control-surface sticky top-0 z-30 border border-[var(--az-glass-border)] p-2 shadow-[var(--az-shadow-lg)]">
+      <div className="az-control-surface sticky top-[var(--shell-headroom,0px)] z-30 border border-[var(--az-glass-border)] p-2 shadow-[var(--az-shadow-lg)]">
         {selecting && <div className="flex flex-wrap items-center gap-2">
           <span className="px-2 text-sm font-semibold text-[var(--az-text-1)]" aria-live="polite">{bn ? `এই ফল থেকে ${count.toLocaleString('bn-BD')}টি বাছাই` : `${count} selected in these results`}</span>
           {count > 0 && <>

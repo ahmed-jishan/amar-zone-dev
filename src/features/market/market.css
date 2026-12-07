@@ -11,6 +11,7 @@
 .app-shell:has(.market-scene) {
   --shell-page-canvas: var(--market-canvas);
   --shell-page-halo: var(--market-sun);
+  --shell-page-gradient: radial-gradient(ellipse 37rem 28rem at 93% -3rem, var(--shell-page-halo), transparent 96%);
 }
 
 .market-scene {
@@ -28,7 +29,6 @@
   --market-shadow: rgb(39 65 46 / .15);
   min-height: 100%;
   color: var(--market-text);
-  background: radial-gradient(ellipse 37rem 28rem at 93% -3rem, var(--market-sun), transparent 96%), var(--market-canvas);
 }
 
 .market-page {
@@ -232,6 +232,6 @@
 }
 
 @media (min-width: 760px) and (min-height: 600px) {
-  .market-tabs { position: sticky; inset-block-start: .4rem; z-index: 4; }
-  .shell-content:has(.market-scene) { scroll-padding-block-start: 5.6rem; }
+  .market-tabs { position: sticky; inset-block-start: calc(var(--shell-headroom, 0px) + .4rem); z-index: 4; }
+  .shell-content:has(.market-scene) { scroll-padding-block-start: calc(var(--shell-headroom) + 5.6rem); }
 }

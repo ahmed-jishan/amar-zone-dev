@@ -278,7 +278,7 @@ html:not(.dark) {
   100% { transform: translateY(-10px); }
 }
 
-/* The Settings canvas also colors its shell; other tabs retain their palettes. */
+/* The shell paints the Settings canvas under the shared header. */
 .app-shell:has(.st-root),
 .st-root {
   --st-bg: #edf1f8;
@@ -294,6 +294,7 @@ html:not(.dark) {
 .app-shell:has(.st-root) {
   --shell-page-canvas: var(--st-bg);
   --shell-page-halo: var(--st-bg-elevated);
+  --shell-page-gradient: radial-gradient(ellipse 45rem 24rem at 50% 0%, var(--shell-page-halo), transparent 96%);
 }
 
 .st-root {
@@ -326,7 +327,6 @@ html:not(.dark) {
   --st-gold: #76551b;
 
   min-height: 100%;
-  background: radial-gradient(ellipse 45rem 24rem at 50% 0%, var(--st-bg-elevated), transparent 96%), var(--st-bg);
   color: var(--st-text-1);
   font-family: var(--font-ubuntu), 'Siyam Rupali', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
 }

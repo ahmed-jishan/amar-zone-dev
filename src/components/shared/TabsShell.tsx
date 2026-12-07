@@ -61,12 +61,31 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   const bn = useSettingsStore((s) => s.language === 'bn')
   const calculatorEnabled = useSettingsStore((s) => s.calculatorEnabled)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [headerOpen, setHeaderOpen] = useState(false)
+  const [headerPreference, setHeaderPreference] = useState<boolean | null>(null)
   const android = Capacitor.getPlatform() === 'android'
+  const headerOpen = headerPreference ?? !android
   const isMail = route === '/mail'
+  const shell = useRef<HTMLDivElement>(null)
+  const header = useRef<HTMLElement>(null)
   const main = useRef<HTMLElement>(null)
   const positions = useRef(new Map<string, number>())
   const searchButton = useRef<HTMLButtonElement>(null)
+  const headerToggle = useRef<HTMLButtonElement>(null)
+
+  useLayoutEffect(() => {
+    const root = shell.current
+    const bar = header.current
+    if (!root || !bar) return
+    const measure = () => root.style.setProperty('--shell-headroom', `${Math.ceil(bar.getBoundingClientRect().height)}px`)
+    measure()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [headerOpen])
 
   useLayoutEffect(() => {
     if (main.current) main.current.scrollTop = positions.current.get(route) ?? 0
@@ -101,7 +120,8 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   const closeSearch = () => {
     setSearchOpen(false)
     if (history.state?.selfsyncSearch === true && location.hash === '#app-search') history.back()
-    searchButton.current?.focus({ preventScroll: true })
+    const focusTarget = headerOpen ? searchButton.current : headerToggle.current
+    focusTarget?.focus({ preventScroll: true })
   }
 
   const openSearch = () => {
@@ -110,13 +130,13 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="app-shell">
-      <header className="shell-bar" data-compact={android || undefined}>
-        {android && <button type="button" className="shell-header-toggle" aria-controls="selfsync-masthead" aria-expanded={headerOpen}
-          aria-label={headerOpen ? (bn ? 'হেডার লুকান' : 'Hide header') : (bn ? 'হেডার দেখান' : 'Show header')} onClick={() => setHeaderOpen(open => !open)}>
-          <ChevronDown size={19} aria-hidden="true" />
-        </button>}
-        <div id="selfsync-masthead" className="shell-masthead" hidden={android && !headerOpen}>
+    <div className="app-shell" ref={shell}>
+      <header className="shell-bar" ref={header}>
+        <button ref={headerToggle} type="button" className="shell-header-toggle" aria-controls="selfsync-masthead" aria-expanded={headerOpen}
+          aria-label={headerOpen ? (bn ? 'হেডার লুকান' : 'Hide header') : (bn ? 'হেডার দেখান' : 'Show header')} onClick={() => setHeaderPreference(!headerOpen)}>
+          <ChevronDown size={17} aria-hidden="true" />
+        </button>
+        <div id="selfsync-masthead" className="shell-masthead" hidden={!headerOpen}>
           <Link className="shell-brand" href="/home/" prefetch={false} aria-label="SelfSync">
             <span className="shell-brand-mark" aria-hidden="true">
               <svg viewBox="0 0 32 32" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -124,10 +144,7 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
                 <path d="M24.8 17.2c-2.2 3.9-5 5.9-8.4 5.9-3 0-5.2-1.3-7-3.5m.2 3.5-.5-4.8 4.7.4" />
               </svg>
             </span>
-            <span className="shell-brand-copy">
-              <span className="shell-brand-name" lang="en">SelfSync</span>
-              <span className="shell-brand-caption" aria-hidden="true">{bn ? 'নিজের দিনের ছন্দ' : 'Your daily workspace'}</span>
-            </span>
+            <span className="shell-brand-name" lang="en">SelfSync</span>
           </Link>
           <div className="shell-tools">
             <Link className="shell-mail-link" href="/mail/" prefetch={false} scroll={false} aria-label={bn ? 'মেইল' : 'Mail'} aria-current={isMail ? 'page' : undefined}>

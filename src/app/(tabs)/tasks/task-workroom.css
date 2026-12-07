@@ -11,6 +11,7 @@
 .app-shell:has(.az-workroom) {
   --shell-page-canvas: var(--az-bg);
   --shell-page-halo: var(--workroom-hero-glow);
+  --shell-page-gradient: radial-gradient(ellipse 36rem 25rem at 92% 0, var(--shell-page-halo), transparent 95%);
 }
 
 :is(.az-workroom, .az-dialog) {
@@ -85,7 +86,6 @@
 .az-workroom.az-root {
   min-height: 100%;
   overflow: clip;
-  background: radial-gradient(ellipse 36rem 25rem at 92% 0, var(--workroom-hero-glow), transparent 95%), var(--az-bg);
 }
 .az-workroom-content { width: min(100%, 66rem); margin-inline: auto; padding: clamp(.95rem, 3vw, 1.85rem) max(1rem, env(safe-area-inset-right)) 2.4rem max(1rem, env(safe-area-inset-left)); }
 .az-workroom-header { margin-bottom: 1rem; }

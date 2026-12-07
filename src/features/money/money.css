@@ -574,7 +574,7 @@ html:not(.dark) {
   padding: 0 4px;
   margin-bottom: 16px;
   position: sticky;
-  top: 0;
+  top: var(--shell-headroom, 0px);
   z-index: 20;
   padding-top: 12px;
   padding-bottom: 4px;
@@ -1040,7 +1040,7 @@ html:not(.dark) {
 /* ── Sticky Section Header ── */
 .mon-sticky-header {
   position: sticky;
-  top: 56px;
+  top: calc(var(--shell-headroom, 0px) + 56px);
   z-index: 10;
   padding: 8px 0;
   background: var(--mon-bg);
