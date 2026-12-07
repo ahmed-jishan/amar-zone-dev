@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Archive, ArrowUpRight, BriefcaseBusiness, Check, ChevronDown, FilePenLine, Inbox, Mail, MailCheck, MailPlus, PenLine, Send, ShieldAlert, SlidersHorizontal, Star, Trash2, UsersRound, X } from 'lucide-react'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
+import { spamReviewPending, takeSpamReview } from '@/features/commands/spamReviewRequest'
 import { gmailAuth, gmailUnavailable, type MailAccount } from '@/lib/mail/gmailAuth'
 import type { MailFolder } from '@/lib/mail/mailbox'
 import type { MailSource } from '@/app/(tabs)/tasks/types'
@@ -62,6 +63,7 @@ function Workspace({ account, bn, initial, remember, recovery, linked, clearRequ
   const replies = useReplyTracker(account,bn)
   const [selection, setSelection] = useState<MailSelection>(), [reader, setReader] = useState<{ id: string; source?: MailSource; expectedThread?: string } | null>(null), [seed, setSeed] = useState<ComposeSeed | null>(null)
   const [initialPreset, setInitialPreset] = useState<'spam'>()
+  const [commandReview, setCommandReview] = useState<'opening' | 'active' | 'expired' | 'idle'>(() => spamReviewPending() ? 'opening' : 'idle')
   const [unsent, setUnsent] = useState(() => { const copy = recovery.get(account.id); return copy?.email === account.email ? copy.fields : undefined })
   const [restoring, setRestoring] = useState(false), [discarding, setDiscarding] = useState(false)
   const [notice, setNotice] = useState(''), [revision, setRevision] = useState(0)
@@ -69,9 +71,16 @@ function Workspace({ account, bn, initial, remember, recovery, linked, clearRequ
   const folder = folders.find(f => f.id === view.folder) || folders[0]
   useEffect(() => { if (linked?.accountId === account.id) setReader({ id: linked.messageId, source: linked }) }, [account.id, linked])
   useEffect(() => { if (showReplies) { setMode('replies'); setReader(null) } }, [showReplies])
+  useEffect(() => {
+    const request = takeSpamReview(account)
+    if (request === 'open') {
+      setReader(null); setSelection(undefined); setInitialPreset('spam'); setMode('cleanup')
+    }
+    setCommandReview(previous => request === 'open' ? 'active' : request === 'expired' ? 'expired' : previous === 'opening' ? 'idle' : previous)
+  }, [account])
   function update(next: View) { setView(next); remember(next); setNotice('') }
   function openFolder(id: Folder) { setMode('mailbox'); setSelection(undefined); setReader(null); update({ ...inbox, folder: id }) }
-  function cleanup(selected?: MailSelection, preset?: 'spam') { setReader(null); setSelection(selected); setInitialPreset(preset); setMode('cleanup'); setNotice('') }
+  function cleanup(selected?: MailSelection, preset?: 'spam') { setReader(null); setSelection(selected); setInitialPreset(preset); setMode('cleanup'); setNotice(''); setCommandReview('idle') }
   function openJobs() { setReader(null); setSelection(undefined); setNotice(''); setMode('jobs'); if (mode !== 'jobs') void jobs.sync() }
   function openReplies() { setReader(null); setSelection(undefined); setNotice(''); setMode('replies'); if (mode !== 'replies') void replies.sync() }
   function compose() { openEditor({kind:'new'}) }
@@ -113,7 +122,9 @@ function Workspace({ account, bn, initial, remember, recovery, linked, clearRequ
       <div className="post-tool-row"><button type="button" className="post-btn post-btn--ink" onClick={resume}>{bn ? 'অসমাপ্ত লেখা খুলুন' : 'Resume unsent text'}</button>
         {discarding ? <><button type="button" className="post-btn post-btn--danger" onClick={clearCopy}>{bn ? 'স্থানীয় কপি বাদ দেওয়া নিশ্চিত করুন' : 'Confirm discard local copy'}</button><button type="button" className="post-btn" onClick={() => setDiscarding(false)}>{bn ? 'রাখুন' : 'Keep copy'}</button></> : <button type="button" className="post-btn" onClick={() => setDiscarding(true)}>{bn ? 'স্থানীয় কপি বাদ দিন' : 'Discard local copy'}</button>}
       </div></section>}
-    {mode === 'cleanup' ? <TriagePanel account={account} bn={bn} selection={selection?.ids} listedMessage={selection?.single} initialPreset={initialPreset} reviewOnEntry={selection !== undefined || initialPreset === 'spam'} onRefresh={refresh} onBack={() => { setMode('mailbox'); setSelection(undefined); refresh() }} />
+    {commandReview === 'expired' && <p role="status" className="post-notice">{bn ? 'Spam যাচাইয়ের অনুরোধটির মেয়াদ শেষ অথবা মেইলবক্স বদলেছে। কোনো চিঠি সরানো হয়নি।' : 'The Spam request expired or the mailbox changed. No mail was moved.'}</p>}
+    {commandReview === 'opening' ? <p role="status" className="post-notice">{bn ? 'Spam যাচাইয়ের জন্য প্রস্তুত হচ্ছে…' : 'Preparing Spam review…'}</p>
+      : mode === 'cleanup' ? <TriagePanel account={account} bn={bn} selection={selection?.ids} listedMessage={selection?.single} initialPreset={initialPreset} reviewOnEntry={selection !== undefined || initialPreset === 'spam'} fromCommand={commandReview === 'active'} onRefresh={refresh} onBack={() => { setMode('mailbox'); setSelection(undefined); refresh() }} />
       : mode === 'jobs' ? <JobsPanel email={account.email} bn={bn} enabled={jobs.enabled} cards={jobs.cards} lastSync={jobs.lastSync} busy={jobs.busy} progress={jobs.progress} error={jobs.error}
           onEnable={jobs.enable} onDisable={jobs.disable} onSync={() => void jobs.sync()} onCancel={jobs.cancel}
           onOpen={(card, messageId?: string) => { try {

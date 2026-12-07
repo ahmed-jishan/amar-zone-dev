@@ -500,8 +500,8 @@ async function compose(page, f, owner, sending) {
 }
 
 async function reviewedTrash(page, f, source) {
-  const owner = 'b', box = f.boxes[owner], room = workspace(page), preset = source === 'spam'
-  const [folder, ids] = { reader: ['Inbox', ['shared-letter']], bulk: ['All mail', ['selected-letter', 'archived-letter']], spam: ['Spam', ['spam-letter']] }[source]
+  const owner = 'b', box = f.boxes[owner], room = workspace(page), preset = source === 'spam' || source === 'command'
+  const [folder, ids] = { reader: ['Inbox', ['shared-letter']], bulk: ['All mail', ['selected-letter', 'archived-letter']], spam: ['Spam', ['spam-letter']] }[preset ? 'spam' : source]
   const targets = ids.map(id => box.messages.get(id)), count = ids.length, start = f.writes.length
   const labelsOf = mailbox => Object.fromEntries([...mailbox.messages].map(([id, row]) => [id, [...row.labels].sort()]))
   const before = labelsOf(box), other = labelsOf(f.boxes.a), oldTrash = box.messages.get('untouched-trash')
@@ -514,7 +514,18 @@ async function reviewedTrash(page, f, source) {
   async function enterReview() {
     for (const row of targets) await readRow(page, row.title).waitFor()
     let launcher
-    if (source === 'reader') {
+    if (source === 'command') {
+      await switchTo(page, f.boxes.a)
+      await page.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('link', { name: 'Today', exact: true }).click()
+      await button(page, 'Command').click()
+      const input = page.getByRole('dialog', { name: 'Command', exact: true })
+      const beforeCommand = f.reads.length
+      await input.getByLabel('Command text', { exact: true }).fill(`Clean spam for ${box.email}`)
+      await button(input, 'Review command').click()
+      await input.getByText(box.email, { exact: true }).waitFor()
+      assert.equal(f.reads.length, beforeCommand, 'The command panel must not read Gmail before the mailbox is reviewed')
+      launcher = button(input, 'Review Spam in Mail')
+    } else if (source === 'reader') {
       const opened = f.reads.length, reader = await openLetter(page, box)
       assert.deepEqual(f.reads.slice(opened).filter(r => r.format === 'full').map(r => [r.owner, r.endpoint]), [[owner, `messages/${ids[0]}`]])
       await reader.getByText('More actions',{exact:true}).click()
@@ -538,6 +549,10 @@ async function reviewedTrash(page, f, source) {
     if (preset) {
       const searches = reads.filter(r => r.endpoint === 'messages')
       assert.equal(searches.length, 1); assert.match(searches[0].q, /\bin:spam\b/)
+      if (source === 'command') {
+        assert.equal(new URL(page.url()).search, '', 'The command and mailbox identity must not be in the URL')
+        await desk.getByRole('region', { name: 'Spam command progress', exact: true }).getByText('Ready for review. Confirm before moving mail.', { exact: true }).waitFor()
+      }
       await button(preview, 'Move to Trash').click()
       await confirm.getByText(box.email, { exact: true }).waitFor()
     } else {
@@ -552,6 +567,7 @@ async function reviewedTrash(page, f, source) {
   await button(confirm, 'Cancel').click()
   await confirm.waitFor({ state: 'hidden' })
   if (preset) await button(desk, 'Back to mailbox').click()
+  if (source === 'command') await chooseFolder(page, folder)
   await readRow(page, targets[0].title).waitFor()
   assert.equal(f.writes.length, start, 'Cancel must not create a label or move a message')
   assert.deepEqual(labelsOf(box), before)
@@ -564,10 +580,12 @@ async function reviewedTrash(page, f, source) {
   const entries = desk.getByRole('article').filter({ has: page.getByRole('heading', { name: preset ? 'Spam' : 'Selected messages', exact: true }) })
   const moved = entries.filter({ hasText: `${count} moved, 0 restored` })
   await button(moved, 'Undo / check').waitFor()
+  if (source === 'command') await desk.getByRole('region', { name: 'Spam command progress', exact: true }).getByText('Result ready. See the recovery ledger.', { exact: true }).waitFor()
   assert.equal(f.permission, null, 'Not all confirmed IDs reached Gmail')
   assert.equal(listReads(), beforeMove, 'Moving mail must not re-run a reviewed search')
   const operationId = box.labels.get(move.marker).name.slice('SelfSync-Recovery-'.length)
-  const record = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), `selfsync-gmail-op-v1:synthetic-sub-${owner}:${operationId}`)
+  const operationKey = `selfsync-gmail-op-v1:synthetic-sub-${owner}:${operationId}`
+  const record = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), operationKey)
   assert.equal(record?.id, operationId, 'Recovery name must contain the actual saved operation ID')
   assert.equal(record.marker, move.marker, 'The journal must preserve the exact opaque Gmail label ID')
   const expected = { ...before }
@@ -576,6 +594,7 @@ async function reviewedTrash(page, f, source) {
   assert.deepEqual(labelsOf(f.boxes.a), other, 'Same-ID mail in the other account must not move')
 
   await button(desk, 'Back to mailbox').click()
+  if (source === 'command') await chooseFolder(page, folder)
   await room.getByRole('heading', { name: folder, exact: true }).waitFor()
   await chooseFolder(page, 'Trash')
   for (const row of [oldTrash, ...targets]) await readRow(page, row.title).waitFor()
@@ -589,7 +608,10 @@ async function reviewedTrash(page, f, source) {
   assert.equal(f.writes.length, writes, 'Undo preview must not mutate Gmail')
   f.permission = { owner, action: 'undo', remaining: new Set(ids), before, marker: move.marker }
   await button(undo, 'Confirm Undo').click()
-  await entries.filter({ hasText: `0 moved, ${count} restored` }).waitFor()
+  await page.waitForFunction(({ key, count }) => {
+    const operation = JSON.parse(localStorage.getItem(key))
+    return operation?.entries?.length === count && operation.entries.every(entry => entry.state === 'restored')
+  }, { key: operationKey, count })
   assert.equal(f.permission, null, 'Undo must cover every confirmed ID')
   assert.equal(listReads(), beforeUndo, 'Undo must not search for new IDs')
   assert.deepEqual(labelsOf(box), before, 'Undo must restore each original location and preserve other labels, including old Trash')
@@ -708,7 +730,7 @@ async function journey(page, f) {
 
   await followUpJourney(page,f)
 
-  for (const source of ['reader', 'bulk', 'spam']) await reviewedTrash(page, f, source)
+  for (const source of ['reader', 'bulk', 'spam', 'command']) await reviewedTrash(page, f, source)
   await switchTo(page, a)
   await button(workbar(page), 'Cleanup').click()
   await room.getByText('No saved cleanups for this mailbox.', { exact: true }).waitFor()

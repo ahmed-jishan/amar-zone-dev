@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CaptureInboxPlugin.class);
         registerPlugin(GmailConsentPlugin.class);
         registerPlugin(PrayerAddressPlugin.class);
+        registerPlugin(CommandVoicePlugin.class);
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
     }

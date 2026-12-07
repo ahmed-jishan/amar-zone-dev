@@ -12,7 +12,7 @@ import type { MailHeading } from './MailboxList'
 import { subjectLine } from './mailFormat'
 import './triage.css'
 
-type Props = { account: MailAccount; bn: boolean; selection?: readonly string[]; listedMessage?: MailHeading; initialPreset?: 'spam'; reviewOnEntry?: boolean; onRefresh: () => void; onBack: () => void }
+type Props = { account: MailAccount; bn: boolean; selection?: readonly string[]; listedMessage?: MailHeading; initialPreset?: 'spam'; reviewOnEntry?: boolean; fromCommand?: boolean; onRefresh: () => void; onBack: () => void }
 type Confirmation = { kind: 'move'; preview: GmailPreview } | { kind: 'undo' | 'retry'; item: MailHistory }
 type Task = Confirmation | { kind: 'review' } | { kind: 'protect'; sender: string; value: boolean }
 type Notice = 'stopped' | 'stopped-write' | 'protected' | 'unprotected' | 'finished' | 'invalidated'
@@ -44,7 +44,7 @@ export default function TriagePanel(props: Props) {
   return <Desk key={JSON.stringify([props.account.id, props.account.email, props.selection ?? null, props.initialPreset])} {...props} />
 }
 
-function Desk({ account: owner, selection, listedMessage, bn, onRefresh, onBack, initialPreset, reviewOnEntry }: Props) {
+function Desk({ account: owner, selection, listedMessage, bn, onRefresh, onBack, initialPreset, reviewOnEntry, fromCommand }: Props) {
   const [account] = useState<MailAccount>(() => Object.freeze({ id: owner.id, email: owner.email }))
   const uid = useId(), t = (en: string, bengali: string) => bn ? bengali : en
   const n = (value: number) => value.toLocaleString(bn ? 'bn-BD' : 'en-US')
@@ -159,6 +159,19 @@ function Desk({ account: owner, selection, listedMessage, bn, onRefresh, onBack,
       : t(`Undo this ${n(pending.item.total)}-message cleanup?`, `${n(pending.item.total)}টি চিঠির এই কাজটি ফেরাবেন?`)
   const actionLabel = !pending ? '' : pending.kind === 'move' ? moveLabel
     : pending.kind === 'retry' ? t('Confirm retry', 'আবার চেষ্টা নিশ্চিত করুন') : t('Confirm Undo', 'ফেরানো নিশ্চিত করুন')
+  const commandStatus = closed ? t('Mailbox session ended.', 'মেইলবক্সের সেশন শেষ হয়েছে।')
+    : stopping ? t('Stopping after the current request.', 'চলতি অনুরোধের পরে থামবে।')
+    : busy === 'review' ? t('Checking Spam. No mail is moving.', 'Spam যাচাই হচ্ছে। কোনো চিঠি সরানো হচ্ছে না।')
+    : busy === 'move' || busy === 'retry' ? t('Moving reviewed mail to Trash…', 'যাচাই করা চিঠি ট্র্যাশে সরানো হচ্ছে…')
+    : busy === 'undo' ? t('Checking and restoring mail…', 'চিঠি যাচাই করে ফেরানো হচ্ছে…')
+    : busy ? t('Updating mailbox protections…', 'মেইলবক্সের সুরক্ষা আপডেট হচ্ছে…')
+    : error ? t('The request stopped. Check the details below.', 'কাজ থেমেছে। নিচের বিস্তারিত দেখুন।')
+    : notice === 'finished' ? t('Result ready. See the recovery ledger.', 'ফলাফল প্রস্তুত। পুনরুদ্ধার খাতা দেখুন।')
+    : notice === 'stopped-write' ? t('Stopped. Check the recovery ledger.', 'থামানো হয়েছে। পুনরুদ্ধার খাতা দেখুন।')
+    : pending || preview?.entries.length ? t('Ready for review. Confirm before moving mail.', 'যাচাই প্রস্তুত। চিঠি সরানোর আগে নিশ্চিত করুন।')
+    : preview ? t('No eligible Spam to move.', 'সরানোর মতো যোগ্য Spam নেই।')
+    : notice ? t('Start a fresh Spam review to continue.', 'চালাতে Spam নতুন করে যাচাই করুন।')
+    : t('Preparing Spam review…', 'Spam যাচাইয়ের জন্য প্রস্তুত হচ্ছে…')
 
   return <section className="triage-desk" aria-labelledby={`${uid}-title`} lang={bn ? 'bn' : 'en'}>
     <header className="td-header">
@@ -167,6 +180,10 @@ function Desk({ account: owner, selection, listedMessage, bn, onRefresh, onBack,
         <h2 id={`${uid}-title`}>{t('Cleaning desk', 'চিঠি বাছাই ডেস্ক')}</h2></div><span className="td-stamp" aria-hidden><Stamp size={29} strokeWidth={1.5} /></span></div>
       {!closed && <p className="td-account"><Inbox aria-hidden size={16} /><bdi dir="ltr">{account.email}</bdi></p>}
     </header>
+    {fromCommand && preset === 'spam' && <section className="td-note td-command-progress" data-working={!!busy}
+      aria-label={t('Spam command progress', 'Spam কমান্ডের অগ্রগতি')}>
+      <p className="td-eyebrow">{t('From Command', 'কমান্ড থেকে')}</p><strong>{commandStatus}</strong>
+    </section>}
 
     {closed ? <p className="td-note" role="status">{t('This mailbox session ended. Reopen the desk from the active mailbox. Saved Undo history stays on this device.', 'এই ডাকবাক্সের সেশন শেষ। সক্রিয় ডাকবাক্স থেকে ডেস্কটি আবার খুলুন। ফেরানোর খাতা এই ডিভাইসেই থাকবে।')}</p> : <>
       {pending && <section className={`td-confirm ${pending.kind === 'undo' ? 'td-restore' : ''}`} aria-labelledby={`${uid}-confirm`}

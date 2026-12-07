@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { ListPlus, NotebookPen, ReceiptText } from 'lucide-react'
 import { useLocalDay } from '@/app/(tabs)/tasks/hooks/useLocalDay'
 import SafeRender from '@/components/shared/SafeRender'
+import CommandLauncher from '@/features/commands/CommandLauncher'
 import { HomePanelLink } from './HomeTabs'
 import TodayDayline from './TodayDayline'
 import NamazPulseCard from './NamazPulseCard'
@@ -18,7 +19,10 @@ export default function DashboardView({ bn, path }: { bn: boolean; path: string 
   return (
     <>
       <SafeRender name="Dayline" fallback={<h1 className="today-heading">{bn ? 'আজ' : 'Today'}</h1>}><TodayDayline bn={bn} today={today} date={date} /></SafeRender>
-      <p className="rhythm-section-label">{bn ? 'দ্রুত যোগ করুন' : 'Quick capture'}</p>
+      <div className="rhythm-capture-heading">
+        <p className="rhythm-section-label">{bn ? 'দ্রুত যোগ করুন' : 'Quick capture'}</p>
+        <CommandLauncher bn={bn} />
+      </div>
       <nav className="today-actions" aria-label={bn ? 'দ্রুত যোগ করুন' : 'Quick capture'}>
         <Link href="/tasks/?action=add" prefetch={false}><ListPlus size={19} aria-hidden="true" />{bn ? 'কাজ যোগ' : 'Add task'}</Link>
         <Link href="/money/?action=expense" prefetch={false}><ReceiptText size={19} aria-hidden="true" />{bn ? 'খরচ লিখুন' : 'Log expense'}</Link>

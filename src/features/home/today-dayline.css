@@ -135,6 +135,16 @@
 .rhythm-detail { border: 1px solid var(--dayline-edge); background: var(--rhythm-paper); color: var(--rhythm-ink); box-shadow: inset 0 1px var(--rhythm-rim); }
 
 .rhythm-section-label { margin: 1.05rem 0 .4rem; color: var(--rhythm-muted); font-size: .82rem; font-weight: 690; }
+.rhythm-capture-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem; margin: .7rem 0 .35rem; }
+.rhythm-capture-heading .rhythm-section-label { margin: 0; }
+.rhythm-command-launchers { display: flex; align-items: center; flex-wrap: wrap; gap: .32rem; max-width: 100%; }
+.rhythm-command-launch {
+  display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; padding: .35rem .69rem;
+  border: 1px solid var(--rhythm-line); border-radius: 999px; background: var(--rhythm-paper); color: var(--rhythm-accent);
+  box-shadow: inset 0 1px var(--rhythm-rim); font-size: .84rem; font-weight: 700;
+}
+.rhythm-command-launch svg { flex: none; }
+.rhythm-command-voice { background: var(--rhythm-accent); color: var(--rhythm-paper); border-color: transparent; }
 .rhythm-overview-title { margin: 1.15rem 0 .45rem; color: var(--rhythm-ink); font-size: 1.26rem; font-weight: 720; }
 .home-root[data-dayline] .today-actions { gap: .2rem; margin-bottom: 0; padding: .18rem; border-radius: 1.6rem; }
 .home-root[data-dayline] .today-actions a { position: relative; min-height: 58px; border: 0; border-radius: 1.4rem; background: transparent; line-height: 1.35; overflow-wrap: anywhere; }

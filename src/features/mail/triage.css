@@ -103,6 +103,9 @@
 .triage-desk .td-ledger-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--td-teal); font-weight: 650; text-decoration: underline; }
 .triage-desk .td-mailbox { display: block; font-size: .92rem; color: var(--td-ink); }
 .triage-desk .td-job { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
+.triage-desk .td-command-progress { display: grid; gap: .16rem; }
+.triage-desk .td-command-progress strong { color: var(--td-ink); font-size: .91rem; }
+.triage-desk .td-command-progress[data-working='true'] strong { color: var(--td-teal); }
 .triage-desk .td-job p { flex: 1 1 10rem; }
 .triage-desk .td-job progress { flex: 1 1 6rem; min-width: 0; max-width: 100%; height: .55rem; accent-color: var(--td-teal); }
 @container triage (min-width: 32rem) {

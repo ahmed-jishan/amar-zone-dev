@@ -1280,6 +1280,142 @@ async function main() {
     await onlinePlace.context.close()
     console.log('PASS: 12-hour prayer card and explicit rounded address fallback without a native geocoder')
 
+    const commands = await open(320, { ...base, 'selfsync-money-v2': JSON.stringify({ version: 0, state: { wallets: planWallets, transactions: [] } }) }, true)
+    const cp = commands.page
+    await commands.context.addInitScript(() => {
+      window.commandVoiceFixture = { requests: [], cancellations: 0, settings: [] }
+      window.Capacitor = {
+        PluginHeaders: [{ name: 'CommandVoice', methods: [
+          ...['availability', 'recognize', 'cancel', 'openSettings', 'removeListener'].map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' },
+        ] }],
+        nativeCallback(plugin, method, options, callback) {
+          if (plugin === 'CommandVoice' && method === 'addListener' && options.eventName === 'voiceState') window.commandVoiceFixture.status = callback
+          return 'command-voice-state'
+        },
+        async nativePromise(plugin, method, options) {
+          if (plugin !== 'CommandVoice') throw new Error('Unexpected plugin in command fixture')
+          if (method === 'availability') return { onDevice: true, system: true }
+          if (method === 'cancel') { window.commandVoiceFixture.cancellations++; return }
+          if (method === 'openSettings') { window.commandVoiceFixture.settings.push(options.target); return { opened: true } }
+          if (method === 'removeListener') return
+          window.commandVoiceFixture.requests.push(options)
+          return new Promise(resolve => { window.commandVoiceFixture.finish = resolve })
+        },
+      }
+    })
+    await cp.goto(origin + '/home/')
+    const launcher = cp.getByRole('button', { name: 'Command', exact: true })
+    await launcher.click()
+    const commandPanel = cp.getByRole('dialog', { name: 'Command', exact: true })
+    const commandText = commandPanel.getByLabel('Command text', { exact: true })
+    const commandReview = commandPanel.getByRole('button', { name: 'Review command', exact: true })
+    const commandMoney = () => cp.evaluate(() => JSON.parse(localStorage.getItem('selfsync-money-v2')).state)
+    const commandStep = () => commandPanel.getByRole('list', { name: 'Command progress', exact: true }).locator('[aria-current="step"]')
+    await cp.setViewportSize({ width: 320, height: 390 })
+    await assertPrayerSheet(commandPanel)
+    await commandText.fill('Add 1000 or 500 taka income today')
+    await commandReview.click()
+    await commandPanel.getByRole('alert').waitFor()
+    assert.equal((await commandMoney()).transactions.length, 0)
+    await commandText.fill('ajke 1000 taka income hoyece, eita add koro')
+    await commandReview.click()
+    await commandPanel.getByRole('heading', { name: 'Review income', exact: true }).waitFor()
+    await commandPanel.getByText('Not saved yet', { exact: true }).waitFor()
+    assert.match(await commandStep().innerText(), /Review/)
+    assert.equal(await commandPanel.getByLabel('Amount (BDT)', { exact: true }).inputValue(), '1000')
+    const incomeWallet = commandPanel.getByRole('combobox', { name: 'Wallet', exact: true })
+    assert.equal(await incomeWallet.inputValue(), 'default')
+    assert.equal(await incomeWallet.locator('option[value="dollars"]').count(), 0)
+    assert.equal((await commandMoney()).transactions.length, 0, 'Parsing or reviewing does not post income')
+    await commandPanel.getByRole('button', { name: 'Save income', exact: true }).evaluate(button => {
+      const form = button.form
+      form.requestSubmit(button)
+      form.requestSubmit(button)
+    })
+    await commandPanel.getByRole('heading', { name: 'Income added', exact: true }).waitFor()
+    await commandPanel.getByText('Saved to Money', { exact: true }).waitFor()
+    assert.match(await commandStep().innerText(), /Result/)
+    const commandPosted = await commandMoney()
+    assert.equal(commandPosted.transactions.length, 1)
+    assert.equal(commandPosted.transactions[0].amount, 1000)
+    assert.equal(commandPosted.wallets.find(w => w.id === 'default').balance, 6000)
+    await commandPanel.getByRole('button', { name: 'Undo income', exact: true }).click()
+    await commandPanel.getByRole('heading', { name: 'Income undone', exact: true }).waitFor()
+    assert.equal((await commandMoney()).transactions.length, 0)
+    assert.equal((await commandMoney()).wallets.find(w => w.id === 'default').balance, 5000)
+
+    await commandPanel.getByRole('button', { name: 'Close command', exact: true }).click()
+    await commandPanel.waitFor({ state: 'hidden' })
+    await cp.getByRole('button', { name: 'Voice command', exact: true }).click()
+    const mic = commandPanel.getByRole('button', { name: 'Start listening', exact: true })
+    await commandPanel.getByText('Voice is ready', { exact: true }).waitFor()
+    assert.equal(await commandPanel.getByRole('button', { name: 'Voice', exact: true }).getAttribute('aria-pressed'), 'true')
+    assert.equal(await cp.evaluate(() => window.commandVoiceFixture.requests.length), 0, 'Opening Voice must not start the microphone')
+    await commandPanel.getByLabel('Speech language', { exact: true }).selectOption('bn')
+    await mic.click()
+    await commandPanel.getByText('Preparing microphone…', { exact: true }).waitFor()
+    await cp.waitForFunction(() => typeof window.commandVoiceFixture.finish === 'function' && typeof window.commandVoiceFixture.status === 'function')
+    const signal = (phase, stale = false) => cp.evaluate(({ phase, stale }) => {
+      const fixture = window.commandVoiceFixture
+      fixture.status({ phase, requestId: stale ? 'old-attempt' : fixture.requests.at(-1).requestId })
+    }, { phase, stale })
+    await signal('listening', true)
+    assert.equal(await commandPanel.getByText('Listening…', { exact: true }).count(), 0, 'A stale attempt must not announce listening')
+    await signal('permission')
+    await commandPanel.getByText('Waiting for microphone permission…', { exact: true }).waitFor()
+    await signal('listening')
+    await commandPanel.getByText('Listening…', { exact: true }).waitFor()
+    assert.equal(await commandPanel.locator('.cmd-voice-wave i').first().evaluate(el => getComputedStyle(el).animationName), 'none')
+    await signal('processing')
+    await commandPanel.getByText('Processing speech…', { exact: true }).waitFor()
+    await cp.evaluate(() => window.commandVoiceFixture.finish({ status: 'ok', text: 'আজ এক হাজার টাকা আয় হয়েছে' }))
+    await commandPanel.getByText('Transcript ready', { exact: true }).waitFor()
+    await commandPanel.getByText(/check what was heard/i).waitFor()
+    assert.equal(await commandText.inputValue(), 'আজ এক হাজার টাকা আয় হয়েছে')
+    assert.equal((await commandMoney()).transactions.length, 0, 'A final voice transcript is editable, never a save action')
+    assert.deepEqual(await cp.evaluate(() => window.commandVoiceFixture.requests.map(({ language, mode }) => ({ language, mode }))), [{ language: 'bn', mode: 'on-device' }])
+    await commandReview.click()
+    await commandPanel.getByRole('heading', { name: 'Review income', exact: true }).waitFor()
+    await commandPanel.getByRole('button', { name: 'Save income', exact: true }).click()
+    await commandPanel.getByRole('heading', { name: 'Income added', exact: true }).waitFor()
+    assert.equal((await commandMoney()).transactions.length, 1)
+
+    await commandPanel.getByRole('button', { name: 'New command', exact: true }).click()
+    await mic.click()
+    await cp.waitForFunction(() => window.commandVoiceFixture.requests.length === 2)
+    await cp.evaluate(() => window.commandVoiceFixture.finish({ status: 'permission-denied' }))
+    await commandPanel.getByText('Microphone permission needed', { exact: true }).waitFor()
+    await commandPanel.getByRole('button', { name: 'Microphone settings' }).click()
+    assert.deepEqual(await cp.evaluate(() => window.commandVoiceFixture.settings), ['microphone'])
+    await mic.click()
+    await cp.waitForFunction(() => window.commandVoiceFixture.requests.length === 3)
+    await commandPanel.getByRole('button', { name: 'Cancel voice', exact: true }).click()
+    await commandPanel.getByText('Voice stopped. No command was sent.', { exact: true }).waitFor()
+    await cp.evaluate(() => window.commandVoiceFixture.finish({ status: 'ok', text: 'Add 500 taka income today' }))
+    assert.equal(await commandText.inputValue(), '', 'A late transcript may not replace text after cancel')
+    assert.equal((await commandMoney()).transactions.length, 1)
+    await commandText.fill('Clean my spam folder')
+    await commandReview.click()
+    await commandPanel.getByRole('heading', { name: 'Review Gmail Spam', exact: true }).waitFor()
+    await commandPanel.getByText(/Gmail is not configured in this Android build/).waitFor()
+    assert.equal(await commandPanel.getByRole('button', { name: 'Review Spam in Mail', exact: true }).count(), 0)
+    await cp.keyboard.press('Escape')
+    await commandPanel.waitFor({ state: 'hidden' })
+    assert.ok(await cp.getByRole('button', { name: 'Voice command', exact: true }).evaluate(el => el === document.activeElement))
+    assert.deepEqual([...commands.external], [], 'Command parsing and tested voice must not call an AI endpoint or Gmail')
+    await commands.context.close()
+    const noVoice = await open(320, base, true)
+    await noVoice.page.goto(origin + '/home/')
+    await noVoice.page.getByRole('button', { name: 'Voice command', exact: true }).click()
+    const fallbackPanel = noVoice.page.getByRole('dialog', { name: 'Command', exact: true })
+    await fallbackPanel.getByText('Use your keyboard microphone', { exact: true }).waitFor()
+    await fallbackPanel.getByRole('button', { name: 'Open keyboard', exact: true }).click()
+    assert.ok(await fallbackPanel.getByLabel('Command text', { exact: true }).evaluate(el => el === document.activeElement))
+    await fallbackPanel.getByRole('button', { name: 'Voice settings', exact: true }).click()
+    await fallbackPanel.getByText(/Open Android keyboard settings/).waitFor()
+    await noVoice.context.close()
+    console.log('PASS: visible Voice entry, native listening and processing, confirmed Money outcome, cancellation and missing-voice fallback')
+
     assert.deepEqual(pageErrors, [], 'Unexpected uncaught browser errors')
   } finally { if (browser) await browser.close(); server.close() }
 }

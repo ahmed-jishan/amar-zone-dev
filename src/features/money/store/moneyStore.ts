@@ -42,7 +42,7 @@ interface MoneyState {
   filterType: 'all' | 'income' | 'expense'
 
   // ── Actions: Transactions ──
-  addTransaction: (t: NewTransaction) => MoneyResult
+  addTransaction: (t: NewTransaction, receiptId?: string) => MoneyResult
   updateTransaction: (id: string, updates: Partial<Transaction>) => MoneyResult
   deleteTransaction: (id: string) => MoneyResult
   bulkDeleteTransactions: (ids: string[]) => MoneyResult
@@ -288,10 +288,12 @@ export const useMoneyStore = create<MoneyState>()(
       // ── Transactions ──
       // ──────────────────────────────────────────
 
-      addTransaction: (t) => commit(s => {
+      addTransaction: (t, receiptId) => commit(s => {
         if (!validDate(t.date)) return 'Choose a valid transaction date.'
         if (managedPosting(t)) return 'Use Wallet Tools, Loans or Goals to record this movement.'
+        if (receiptId && s.transactions.some(row => row.id === receiptId)) return 'This reviewed entry was already saved.'
         const txn = makePosting({ ...t, walletId: t.walletId ?? defaultWalletId(s) })
+        if (receiptId) txn.id = receiptId
         const wallets = postWalletChanges(s.wallets, [txn])
         return typeof wallets === 'string' ? wallets : { wallets, transactions: [txn, ...s.transactions] }
       }),
