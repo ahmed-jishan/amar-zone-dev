@@ -1,4 +1,5 @@
 import type { PrayerAlarm } from '@/lib/native/azan';
+import { formatPrayerTime12h } from './prayerSchedule';
 
 export type BlockedPrayerChannels = PrayerAlarm['kind'][] | 'unknown';
 
@@ -43,9 +44,11 @@ export function readNativePrayerDelivery(requested: PrayerAlarm[], result: unkno
 export function formatPrayerAlertTime(time: number, timezone: string | undefined, language: 'bn' | 'en') {
   if (!timezone || !Number.isFinite(time)) return null;
   try {
-    return new Intl.DateTimeFormat(language === 'bn' ? 'bn-BD' : 'en-GB', {
-      timeZone: timezone, year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    const date = new Intl.DateTimeFormat(language === 'bn' ? 'bn-BD' : 'en-GB', {
+      timeZone: timezone, year: 'numeric', month: 'short', day: 'numeric',
     }).format(time);
+    const clock = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(time);
+    return `${date}, ${formatPrayerTime12h(clock, { banglaDigits: language === 'bn' })}`;
   } catch {
     return null;
   }

@@ -1,128 +1,69 @@
-// app/(tabs)/namaz/components/CalendarView/DayDetailModal.tsx
 'use client';
 
-import { useState } from 'react';
-import { X, Clock, Users, CheckCircle, Circle, AlertCircle } from 'lucide-react';
-import { getPrayerStatusFromLog, getCompletedPrayerCount, useLogsStore, TRACKED_PRAYERS } from '../../store/logsStore';
-import { formatLocalDateKey } from '../../utils/dateHelpers';
-import type { PrayerName, PrayerStatus } from '../../types/prayer.types';
+import { useId, useState } from 'react';
+import { ArrowUpRight, Pencil } from 'lucide-react';
+import type { Language } from '@/features/settings/store/settingsStore';
+import { PRAYER_NAME_LABELS } from '../../constants/prayerNames';
+import { getCompletedPrayerCount, getPrayerStatusFromLog, TRACKED_PRAYERS, useLogsStore } from '../../store/logsStore';
+import PrayerStatusBadge, { statusLabels, statusOptions } from '../LogsView/PrayerStatusBadge';
+import PrayerDialog from '../PrayerDialog';
+import { formatPrayerDay, isLoggableDay } from './prayerDates';
 
-interface DayDetailModalProps {
-  date: Date;
-  onClose: () => void;
-}
+export default function DayDetailModal({ day, today, language, onDismiss, onOpenLogs }: {
+  day: string;
+  today: string;
+  language: Language;
+  onDismiss: () => void;
+  onOpenLogs?: (day: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const allowed = isLoggableDay(day, today);
+  const log = useLogsStore(state => allowed ? state.logs[day] : undefined);
+  const updatePrayer = useLogsStore(state => state.updatePrayer);
+  const id = useId();
+  const bn = language === 'bn';
+  const number = new Intl.NumberFormat(language);
 
-const prayerNames: Record<PrayerName, string> = {
-  Fajr: 'ফজর',
-  Dhuhr: 'যোহর',
-  Asr: 'আসর',
-  Maghrib: 'মাগরিব',
-  Isha: 'এশা',
-  fajr: 'ফজর',
-  dhuhr: 'যোহর',
-  asr: 'আসর',
-  maghrib: 'মাগরিব',
-  isha: 'এশা',
-};
-
-const statusIcons: Record<PrayerStatus, React.ReactNode> = {
-  pending: <Circle size={18} className="text-gray-400" />,
-  onTime: <CheckCircle size={18} className="text-emerald-600" />,
-  late: <Clock size={18} className="text-amber-600" />,
-  missed: <AlertCircle size={18} className="text-red-500" />,
-  jamaat: <Users size={18} className="text-blue-600" />,
-};
-
-const statusLabels: Record<PrayerStatus, string> = {
-  pending: 'পেন্ডিং',
-  onTime: 'সময়মত',
-  late: 'দেরি',
-  missed: 'মিস/কাজা',
-  jamaat: 'জামাত',
-};
-
-const statusOptions = Object.keys(statusLabels) as PrayerStatus[];
-
-export default function DayDetailModal({ date, onClose }: DayDetailModalProps) {
-  const dateKey = formatLocalDateKey(date);
-  const dailyLog = useLogsStore((state) => state.logs[dateKey]);
-  const updatePrayer = useLogsStore((state) => state.updatePrayer);
-  const [isEditing, setIsEditing] = useState(false);
-
-  const getStatus = (prayer: PrayerName): PrayerStatus => getPrayerStatusFromLog(dailyLog, prayer);
-
-  const completedCount = getCompletedPrayerCount(dailyLog);
-
-  const statusCounts = {
-    onTime: TRACKED_PRAYERS.filter((p) => getStatus(p) === 'onTime').length,
-    late: TRACKED_PRAYERS.filter((p) => getStatus(p) === 'late').length,
-    missed: TRACKED_PRAYERS.filter((p) => getStatus(p) === 'missed').length,
-    jamaat: TRACKED_PRAYERS.filter((p) => getStatus(p) === 'jamaat').length,
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm transition-all" onClick={onClose}>
-      <div
-        className="rounded-2xl w-full max-w-md shadow-2xl transform transition-all nz-card"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex justify-between items-center p-4 border-b nz-divider rounded-t-2xl nz-soft">
-          <div>
-            <h3 className="text-xl font-bold nz-text">
-              {date.toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' })}
-            </h3>
-            <p className="text-sm nz-muted">{date.toLocaleDateString('en-US', { weekday: 'long' })}</p>
-          </div>
-          <button onClick={onClose} className="p-1 rounded-full hover:bg-emerald-100/10 transition">
-            <X size={20} className="nz-text" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-4 gap-2 p-4 nz-soft">
-          <div className="text-center"><p className="text-xs nz-muted">সম্পন্ন</p><p className="font-bold nz-text">{completedCount}/৫</p></div>
-          <div className="text-center"><p className="text-xs nz-muted">সময়মত</p><p className="font-bold nz-accent">{statusCounts.onTime}</p></div>
-          <div className="text-center"><p className="text-xs nz-muted">দেরি</p><p className="font-bold text-amber-500">{statusCounts.late}</p></div>
-          <div className="text-center"><p className="text-xs nz-muted">জামাত</p><p className="font-bold text-blue-500">{statusCounts.jamaat}</p></div>
-        </div>
-
-        <div className="p-4 max-h-96 overflow-y-auto">
-          <div className="space-y-3">
-            {TRACKED_PRAYERS.map((prayer) => {
-              const currentStatus = getStatus(prayer);
-              return (
-                <div key={prayer} className="flex justify-between items-center border-b nz-divider pb-2">
-                  <span className="font-medium nz-text">{prayerNames[prayer]}</span>
-                  {isEditing ? (
-                    <select
-                      value={currentStatus}
-                      onChange={(e) => updatePrayer(dateKey, prayer, e.target.value as PrayerStatus)}
-                      className="px-2 py-1 rounded-lg border text-sm nz-soft nz-text focus:outline-none focus:ring-2 focus:ring-emerald-300"
-                    >
-                      {statusOptions.map((value) => (
-                        <option key={value} value={value}>{statusLabels[value]}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      {statusIcons[currentStatus]}
-                      <span className="text-sm nz-muted">{statusLabels[currentStatus]}</span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="p-4 border-t nz-divider flex gap-3">
-          <button
-            onClick={() => setIsEditing((value) => !value)}
-            className="w-full py-2 rounded-xl font-medium transition nz-chip"
-          >
-            {isEditing ? 'দেখুন' : 'সম্পাদনা করুন'}
-          </button>
-        </div>
-      </div>
+  return <PrayerDialog
+    title={formatPrayerDay(day, language)}
+    description={editing ? (bn ? 'পরিবর্তন সাথে সাথেই সংরক্ষিত হয়।' : 'Changes save as you select each status.') : (bn ? 'দিনের নামাজের হিসাব' : 'Daily prayer record')}
+    onDismiss={onDismiss}
+    footer={allowed && <>
+      <button type="button" className="prayer-button" aria-controls={id} onClick={() => setEditing(value => !value)}>
+        <Pencil size={17} aria-hidden="true" />
+        {editing ? (bn ? 'সম্পাদনা শেষ' : 'Done editing') : (bn ? 'অবস্থা বদলান' : 'Edit statuses')}
+      </button>
+      {onOpenLogs && <button type="button" className="prayer-button prayer-primary" onClick={() => onOpenLogs(day)}>
+        {bn ? 'নামাজের লগে দেখুন' : 'Open in prayer logs'}<ArrowUpRight size={17} aria-hidden="true" />
+      </button>}
+    </>}
+  >
+    <div className="prayer-stack">
+      <p className="prayer-inset prayer-muted flex flex-wrap items-baseline gap-x-2">
+        <strong className="text-2xl font-bold tabular-nums text-[var(--prayer-accent)]">{number.format(getCompletedPrayerCount(log))}/{number.format(TRACKED_PRAYERS.length)}</strong>
+        {bn ? 'ওয়াক্ত সম্পন্ন' : 'prayers completed'}
+      </p>
+      <ul id={id} className="grid gap-2">
+        {TRACKED_PRAYERS.map(prayer => {
+          const status = getPrayerStatusFromLog(log, prayer);
+          const name = PRAYER_NAME_LABELS[prayer][language];
+          const fieldId = `${id}-${prayer}`;
+          return <li key={prayer} className="prayer-inset flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            {editing && allowed ? <>
+              <label htmlFor={fieldId} className="font-semibold">{name}</label>
+              <select id={fieldId} className="prayer-field ms-auto" value={status} onChange={event => {
+                const next = statusOptions.find(option => option === event.target.value);
+                if (next && next !== status && isLoggableDay(day, today)) updatePrayer(day, prayer, next);
+              }}>
+                {statusOptions.map(option => <option value={option} key={option}>{statusLabels[language][option]}</option>)}
+              </select>
+            </> : <>
+              <span className="font-semibold">{name}</span>
+              <PrayerStatusBadge status={status} language={language} />
+            </>}
+          </li>;
+        })}
+      </ul>
     </div>
-  );
+  </PrayerDialog>;
 }

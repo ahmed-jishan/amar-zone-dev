@@ -1,0 +1,40 @@
+.prayer-month { display: grid; gap: clamp(.5rem, 2vw, .9rem); min-width: 0; }
+.prayer-month-nav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .45rem; text-align: center; }
+.prayer-month-grid { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: clamp(.15rem, .7vw, .45rem); }
+.prayer-month-grid th { padding-block: .3rem; text-align: center; color: var(--prayer-muted); font-size: clamp(.69rem, 1.6vw, .88rem); font-weight: 650; overflow-wrap: anywhere; }
+.prayer-month-grid td { padding: 0; vertical-align: middle; }
+.prayer-month-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .15rem;
+  width: 100%;
+  min-height: clamp(3.05rem, 8vw, 5.25rem);
+  padding: .25rem 0;
+  border: 1px solid var(--prayer-line);
+  border-radius: clamp(.48rem, 1.7vw, .9rem);
+  color: var(--prayer-ink);
+  background: var(--prayer-paper);
+  box-shadow: inset 0 1px var(--prayer-rim);
+  touch-action: manipulation;
+}
+.prayer-month[data-picker] .prayer-month-cell { min-height: 2.65rem; }
+.prayer-month-cell:disabled { border-style: dashed; color: var(--prayer-muted); background: var(--prayer-soft); cursor: not-allowed; box-shadow: none; }
+.prayer-month-cell[data-selected] { border-color: var(--prayer-accent); background: var(--prayer-soft); box-shadow: inset 0 -2px var(--prayer-accent); }
+.prayer-month-day-number { display: grid; place-items: center; min-width: 1.38rem; min-height: 1.38rem; padding-inline: .13rem; border-radius: 99px; font-size: clamp(.85rem, 2vw, 1.05rem); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.prayer-month-cell[aria-current='date'] .prayer-month-day-number { background: var(--prayer-accent); color: var(--prayer-on-accent); }
+.prayer-month-marker { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .15rem; font-size: clamp(.64rem, 1.65vw, .84rem); line-height: 1.05; font-weight: 650; font-variant-numeric: tabular-nums; }
+.prayer-month-marker svg { width: .8rem; height: .8rem; stroke-width: 2.5; }
+.prayer-month-legend { display: flex; flex-wrap: wrap; gap: .4rem .9rem; padding-block-start: .65rem; border-top: 1px solid var(--prayer-line); color: var(--prayer-muted); font-size: .82rem; }
+.prayer-month-legend li { display: inline-flex; align-items: center; gap: .3rem; }
+.prayer-month-legend svg { flex: none; }
+
+@media (hover: hover) {
+  .prayer-month-cell:not(:disabled):hover { background: var(--prayer-soft); border-color: var(--prayer-accent); }
+}
+@media (forced-colors: active) {
+  .prayer-month-cell { border-color: ButtonText; }
+  .prayer-month-cell:disabled { border-color: GrayText; }
+  .prayer-month-cell[data-selected], .prayer-month-cell[aria-current='date'] .prayer-month-day-number { outline: 1px solid Highlight; outline-offset: -2px; }
+}

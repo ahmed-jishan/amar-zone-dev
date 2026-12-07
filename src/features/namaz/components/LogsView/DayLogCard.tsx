@@ -1,67 +1,51 @@
-// DayLogCard.tsx
 'use client';
 
+import { useId } from 'react';
+import { Moon, Pencil, Sun, Sunrise, Sunset } from 'lucide-react';
+import type { Language } from '@/features/settings/store/settingsStore';
+import { normalizePrayerName, PRAYER_NAME_LABELS } from '../../constants/prayerNames';
+import { getPrayerStatusFromLog, TRACKED_PRAYERS } from '../../store/logsStore';
+import type { DailyPrayerLog, PrayerName } from '../../types/prayer.types';
+import PrayerStatusBadge, { editStatusLabel, prayerStatusLabel } from './PrayerStatusBadge';
 
-import { useState } from 'react';
-import PrayerStatusBadge from './PrayerStatusBadge';
-import { formatLocalDateKey } from '../../utils/dateHelpers';
-import type { PrayerName, PrayerStatus } from '@/features/namaz/types/prayer.types';
+const prayerIcons = { fajr: Sunrise, dhuhr: Sun, asr: Sun, maghrib: Sunset, isha: Moon };
 
-interface Props {
-  date: Date;
-  getPrayerStatus: (date: string, prayer: PrayerName) => PrayerStatus;
-  onPrayerUpdate: (prayer: PrayerName, status: PrayerStatus) => void;
-}
-
-const prayerOrder: PrayerName[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
-const prayerNamesBn: Record<string, string> = {
-  Fajr: 'ফজর',
-  Dhuhr: 'যোহর',
-  Asr: 'আসর',
-  Maghrib: 'মাগরিব',
-  Isha: 'এশা',
-  fajr: 'ফজর',
-  dhuhr: 'যোহর',
-  asr: 'আসর',
-  maghrib: 'মাগরিব',
-  isha: 'এশা',
-};
-
-export default function DayLogCard({ date, getPrayerStatus, onPrayerUpdate }: Props) {
-  const dateKey = formatLocalDateKey(date);
-  const [openDropdown, setOpenDropdown] = useState<PrayerName | null>(null);
-
-  const handleStatusChange = (prayer: PrayerName, newStatus: PrayerStatus) => {
-    onPrayerUpdate(prayer, newStatus);
-  };
-
-  const isToday = date.toDateString() === new Date().toDateString();
-
-  return (
-    <div className="rounded-2xl nz-card">
-      <div className="px-5 py-3 border-b nz-divider nz-soft">
-        <h3 className="font-semibold nz-text flex items-center gap-2">
-          <span>{isToday ? '🌟 আজকের' : ''} দিনের নামাজের বিস্তারিত</span>
-        </h3>
-      </div>
-      <div className="divide-y nz-divider">
-        {prayerOrder.map((prayer) => (
-          <div key={prayer} className="flex justify-between items-center p-4 hover:bg-emerald-100/10 transition">
-            <div>
-              <p className="font-medium nz-text">{prayerNamesBn[prayer]}</p>
-              <p className="text-xs nz-muted">
-                {getPrayerStatus(dateKey, prayer) !== 'pending' ? 'মার্ক করা হয়েছে' : 'মার্ক করা হয়নি'}
-              </p>
-            </div>
-            <PrayerStatusBadge
-              status={getPrayerStatus(dateKey, prayer)}
-              onStatusChange={(newStatus) => handleStatusChange(prayer, newStatus)}
-              isOpen={openDropdown === prayer}
-              onOpenChange={(open) => setOpenDropdown(open ? prayer : null)}
-            />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+export default function DayLogCard({ className, log, language, onEdit }: {
+  className: string;
+  log: DailyPrayerLog | undefined;
+  language: Language;
+  onEdit: (prayer: PrayerName) => void;
+}) {
+  const titleId = useId();
+  const bn = language === 'bn';
+  return <section className={`prayer-glass grid gap-3 ${className}`} aria-labelledby={titleId}>
+    <header>
+      <h2 id={titleId} className="prayer-title">{bn ? 'পাঁচ ওয়াক্তের হিসাব' : 'Five daily prayers'}</h2>
+      <p className="prayer-muted mt-1">{bn ? 'অবস্থা বদলাতে নামাজের পাশের বোতামটি চাপুন।' : 'Select a prayer’s status to update it.'}</p>
+    </header>
+    <ul className="grid gap-1.5">
+      {TRACKED_PRAYERS.map(prayer => {
+        const status = getPrayerStatusFromLog(log, prayer);
+        const PrayerIcon = prayerIcons[normalizePrayerName(prayer)];
+        return <li key={prayer} className="prayer-inset flex flex-wrap items-center justify-between gap-x-3 gap-y-2 !px-2 !py-1.5 sm:!px-3">
+          <span className="inline-flex min-w-0 items-center gap-2.5 font-semibold [overflow-wrap:anywhere]">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-[var(--prayer-line)] bg-[var(--prayer-soft)] text-[var(--prayer-accent)]">
+              <PrayerIcon size={17} aria-hidden="true" />
+            </span>
+            {PRAYER_NAME_LABELS[prayer][language]}
+          </span>
+          <button
+            type="button"
+            className="prayer-button ms-auto"
+            aria-haspopup="dialog"
+            aria-label={`${editStatusLabel(prayer, language)}: ${prayerStatusLabel(status, language)}`}
+            onClick={() => onEdit(prayer)}
+          >
+            <PrayerStatusBadge status={status} language={language} />
+            <Pencil size={14} className="text-[var(--prayer-muted)]" aria-hidden="true" />
+          </button>
+        </li>;
+      })}
+    </ul>
+  </section>;
 }

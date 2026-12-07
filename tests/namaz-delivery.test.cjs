@@ -64,16 +64,16 @@ test('the card shows the acknowledged type and actual saved-zone date and clock,
   const render = (language = 'en') => renderToStaticMarkup(React.createElement(PrayerReminderStatus, { language, days }))
 
   const english = render()
-  assert.match(english, /Next alarm armed by Android.*Fajr · Azan.*<time[^>]*>3 Dec 2026, 05:54<\/time> · Asia\/Dhaka/)
+  assert.match(english, /Next alarm armed by Android.*Fajr · Azan.*<time[^>]*>3 Dec 2026, 5:54 AM<\/time> · Asia\/Dhaka/)
   assert.match(english, /2026-12-02T23:54:00\.000Z/)
   assert.match(english, /Blocked channels: Reminder/)
   assert.match(english, /does not verify delivery or sound/)
-  assert.doesNotMatch(english, /Next prayer|06:02|05:52/)
-  assert.match(render('bn'), /০৫:৫৪.*Asia\/Dhaka/)
-  assert.equal(formatPrayerAlertTime(offsetAzan.time, 'America/New_York', 'en'), '2 Dec 2026, 18:54')
+  assert.doesNotMatch(english, /Next prayer|6:02 AM|5:52 AM/)
+  assert.match(render('bn'), /৫:৫৪ AM.*Asia\/Dhaka/)
+  assert.equal(formatPrayerAlertTime(offsetAzan.time, 'America/New_York', 'en'), '2 Dec 2026, 6:54 PM')
   assert.equal(formatPrayerAlertTime(offsetAzan.time, undefined, 'en'), null)
   assert.equal(formatPrayerAlertTime(offsetAzan.time, 'Not/A_Zone', 'en'), null)
-  assert.equal(formatPrayerAlertTime(reminder.time, 'Asia/Dhaka', 'en'), '3 Dec 2026, 05:52')
+  assert.equal(formatPrayerAlertTime(reminder.time, 'Asia/Dhaka', 'en'), '3 Dec 2026, 5:52 AM')
 
   time = offsetAzan.time
   assert.match(render(), /No upcoming Android alarm is confirmed/)

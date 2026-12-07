@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(QuranMediaNotificationPlugin.class);
         registerPlugin(CaptureInboxPlugin.class);
         registerPlugin(GmailConsentPlugin.class);
+        registerPlugin(PrayerAddressPlugin.class);
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
     }

@@ -1,117 +1,126 @@
-// app/(tabs)/namaz/components/LogsView/index.tsx
 'use client';
 
-import { useState, useCallback } from 'react';
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import DayLogCard from './DayLogCard';
+import { useId, useState } from 'react';
+import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, ListChecks } from 'lucide-react';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { getCompletedPrayerCount, getPrayerStatusFromLog, TRACKED_PRAYERS, useLogsStore } from '../../store/logsStore';
+import type { PrayerName, PrayerStatus } from '../../types/prayer.types';
+import { shiftDateKey } from '../../utils/dateHelpers';
+import { FIRST_PRAYER_DAY, formatPrayerDay, isLoggableDay } from '../CalendarView/prayerDates';
+import PrayerToolHeader from '../PrayerToolHeader';
 import DatePicker from './DatePicker';
-import { useLogs } from '@/features/namaz/hooks/useLogs';
-import { formatLocalDateKey, parseLocalDateKey } from '@/features/namaz/utils/dateHelpers';
-import { getCompletedPrayerCount, getPrayerStatusFromLog, TRACKED_PRAYERS } from '../../store/logsStore';
-import type { PrayerName, PrayerStatus } from '@/features/namaz/types/prayer.types';
+import DayLogCard from './DayLogCard';
+import PrayerStatusBadge, { PrayerStatusDialog, statusOptions } from './PrayerStatusBadge';
 
-export default function LogsView({ today }: { today: string }) {
-  const [dateOverride, setSelectedDate] = useState<Date | null>(null);
-  const selectedDate = dateOverride ?? parseLocalDateKey(today);
-  const { logs, updatePrayer, getPrayerStatus } = useLogs();
-  
-  const dateKey = formatLocalDateKey(selectedDate);
-  const todayLog = logs[dateKey];
+type LogDialog = { kind: 'date' } | { kind: 'status'; day: string; prayer: PrayerName };
 
-  // Summary calculation
-  const summary = {
-    total: 5,
-    completed: 0,
-    onTime: 0,
-    late: 0,
-    missed: 0,
-  };
+export default function LogsView({ today, initialDay, onOpenCalendar }: {
+  today: string;
+  initialDay?: string;
+  onOpenCalendar?: (day: string) => void;
+}) {
+  const [selection, setSelection] = useState(() => isLoggableDay(initialDay, today) ? initialDay : undefined);
+  const day = isLoggableDay(selection, today) ? selection : today;
+  const [dialog, setDialog] = useState<LogDialog | null>(null);
+  const log = useLogsStore(state => state.logs[day]);
+  const updatePrayer = useLogsStore(state => state.updatePrayer);
+  const language = useSettingsStore(state => state.language);
+  const dateHeading = useId();
+  const summaryHeading = useId();
+  const bn = language === 'bn';
+  const number = new Intl.NumberFormat(language);
+  const todaySelected = day === today;
+  const completed = getCompletedPrayerCount(log);
+  const statuses = TRACKED_PRAYERS.map(prayer => getPrayerStatusFromLog(log, prayer));
+  const edited = dialog?.kind === 'status' && dialog.day === day ? dialog : null;
 
-  if (todayLog) {
-    const statuses = TRACKED_PRAYERS.map(p => getPrayerStatusFromLog(todayLog, p));
-    summary.completed = getCompletedPrayerCount(todayLog);
-    summary.onTime = statuses.filter(s => s === 'onTime').length;
-    summary.late = statuses.filter(s => s === 'late').length;
-    summary.missed = statuses.filter(s => s === 'missed').length;
+  if (dialog?.kind === 'status' && !edited) setDialog(null);
+
+  function selectDate(date: string) {
+    if (!isLoggableDay(date, today)) return;
+    setSelection(date === today ? undefined : date);
+    setDialog(null);
   }
 
-  // Handle prayer status change from DayLogCard
-  const handlePrayerUpdate = useCallback((prayer: PrayerName, status: PrayerStatus) => {
-    updatePrayer(dateKey, prayer, status);
-  }, [dateKey, updatePrayer]);
+  return <div className="prayer-stack">
+    <PrayerToolHeader
+      title={bn ? 'নামাজের লগ' : 'Prayer logs'}
+      eyebrow={bn ? 'দৈনিক হিসাব' : 'Daily record'}
+      description={bn ? 'একটি দিন বেছে নিয়ে পাঁচ ওয়াক্তের নামাজের হিসাব দেখুন বা বদলান।' : 'Review a day and record how you performed each prayer.'}
+      icon={ListChecks}
+      action={<button type="button" className="prayer-button prayer-primary" aria-haspopup="dialog" onClick={() => setDialog({ kind: 'date' })}>
+        <CalendarDays size={18} aria-hidden="true" />{bn ? 'তারিখ বেছে নিন' : 'Choose date'}
+      </button>}
+    />
 
-  const changeDate = (days: number) => {
-    const newDate = new Date(selectedDate);
-    newDate.setDate(selectedDate.getDate() + days);
-    setSelectedDate(newDate);
-  };
-
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-xl nz-accent-bg">
-            <Calendar className="nz-accent" size={24} />
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold nz-text">নামাজের লগ</h2>
-            <p className="nz-muted text-sm">প্রতিদিনের নামাজের অবস্থা দেখুন ও এডিট করুন</p>
-          </div>
+    <div className="prayer-stack lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[auto_1fr]">
+      <section className="prayer-glass grid gap-3 lg:col-start-1 lg:row-start-1" aria-labelledby={dateHeading}>
+        <div aria-live="polite" aria-atomic="true">
+          <p className="prayer-tag">{todaySelected ? (bn ? 'আজ' : 'Today') : (bn ? 'নির্বাচিত দিন' : 'Selected day')}</p>
+          <h2 id={dateHeading} className="prayer-title mt-2"><time dateTime={day} aria-current={todaySelected ? 'date' : undefined}>{formatPrayerDay(day, language)}</time></h2>
         </div>
-        <DatePicker today={today} selectedDate={selectedDate} onDateChange={setSelectedDate} />
-      </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            className="prayer-button prayer-icon-button"
+            type="button"
+            aria-label={bn ? 'আগের দিন' : 'Previous day'}
+            disabled={day <= FIRST_PRAYER_DAY}
+            onClick={() => selectDate(shiftDateKey(day, -1))}
+          ><ChevronLeft size={19} aria-hidden="true" /></button>
+          <button className="prayer-button" type="button" disabled={todaySelected} onClick={() => selectDate(today)}>{bn ? 'আজ' : 'Today'}</button>
+          <button
+            className="prayer-button prayer-icon-button"
+            type="button"
+            aria-label={bn ? 'পরের দিন' : 'Next day'}
+            disabled={todaySelected}
+            onClick={() => selectDate(shiftDateKey(day, 1))}
+          ><ChevronRight size={19} aria-hidden="true" /></button>
+        </div>
+        {onOpenCalendar && <button type="button" className="prayer-button justify-self-start" onClick={() => onOpenCalendar(day)}>
+          {bn ? 'ক্যালেন্ডারে দেখুন' : 'View in calendar'}<ArrowUpRight size={16} aria-hidden="true" />
+        </button>}
+      </section>
 
-      {/* Date Navigation Buttons */}
-      <div className="flex items-center justify-between rounded-xl p-3 nz-surface">
-        <button
-          onClick={() => changeDate(-1)}
-          className="flex items-center gap-1 px-3 py-2 rounded-lg nz-text hover:bg-emerald-100/20 transition"
-        >
-          <ChevronLeft size={18} />
-          <span>গতকাল</span>
-        </button>
-        <div className="text-center">
-          <p className="text-sm nz-muted">পঞ্জিকা তারিখ</p>
-          <p className="font-semibold nz-text">
-            {selectedDate.toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' })}
+      <DayLogCard
+        className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
+        log={log}
+        language={language}
+        onEdit={prayer => setDialog({ kind: 'status', day, prayer })}
+      />
+
+      <section className="prayer-glass grid gap-3 lg:col-start-1 lg:row-start-2" aria-labelledby={summaryHeading}>
+        <div>
+          <h2 id={summaryHeading} className="prayer-title">{bn ? 'দিনের অগ্রগতি' : 'Day at a glance'}</h2>
+          <p className="prayer-muted mt-2 flex flex-wrap items-baseline gap-x-2">
+            <strong className="text-3xl font-bold tabular-nums text-[var(--prayer-accent)]">{number.format(completed)}/{number.format(TRACKED_PRAYERS.length)}</strong>
+            {bn ? 'ওয়াক্ত সম্পন্ন' : 'prayers completed'}
           </p>
         </div>
-        <button
-          onClick={() => changeDate(1)}
-          className="flex items-center gap-1 px-3 py-2 rounded-lg nz-text hover:bg-emerald-100/20 transition"
-        >
-          <span>আগামীকাল</span>
-          <ChevronRight size={18} />
-        </button>
-      </div>
-
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-xl p-3 text-center nz-card">
-          <p className="text-xs nz-muted">সম্পন্ন</p>
-          <p className="text-2xl font-bold nz-text">{summary.completed}/{summary.total}</p>
+        <div className="grid grid-cols-5 gap-1.5" aria-hidden="true">
+          {TRACKED_PRAYERS.map((prayer, i) => <span key={prayer} className={`h-2 rounded-full border ${i < completed ? 'border-[var(--prayer-accent)] bg-[var(--prayer-accent)]' : 'border-[var(--prayer-line)] bg-[var(--prayer-soft)]'}`} />)}
         </div>
-        <div className="rounded-xl p-3 text-center nz-card">
-          <p className="text-xs nz-muted">সময়মত</p>
-          <p className="text-2xl font-bold nz-accent">{summary.onTime}</p>
-        </div>
-        <div className="rounded-xl p-3 text-center nz-card">
-          <p className="text-xs nz-muted">দেরি</p>
-          <p className="text-2xl font-bold text-amber-500">{summary.late}</p>
-        </div>
-        <div className="rounded-xl p-3 text-center nz-card">
-          <p className="text-xs nz-muted">মিস/কাজা</p>
-          <p className="text-2xl font-bold text-rose-400">{summary.missed}</p>
-        </div>
-      </div>
-
-      {/* Day Log Card - passes getPrayerStatus and update handler */}
-      <DayLogCard
-        date={selectedDate}
-        getPrayerStatus={getPrayerStatus}
-        onPrayerUpdate={handlePrayerUpdate}
-      />
+        <dl className="grid grid-cols-2 gap-1.5">
+          {statusOptions.filter(status => status !== 'pending').map(status => <div key={status} className="prayer-inset grid gap-0.5 !px-2 !py-1.5 sm:!px-3">
+            <dt><PrayerStatusBadge status={status} language={language} /></dt>
+            <dd className="text-lg font-bold tabular-nums">{number.format(statuses.filter(value => value === status).length)}</dd>
+          </div>)}
+        </dl>
+      </section>
     </div>
-  );
+
+    {dialog?.kind === 'date' && <DatePicker today={today} selectedDay={day} language={language} onSelect={selectDate} onDismiss={() => setDialog(null)} />}
+    {edited && <PrayerStatusDialog
+      day={edited.day}
+      prayer={edited.prayer}
+      language={language}
+      status={getPrayerStatusFromLog(log, edited.prayer)}
+      onDismiss={() => setDialog(null)}
+      onSelect={(status: PrayerStatus) => {
+        if (edited.day === day && isLoggableDay(edited.day, today) && getPrayerStatusFromLog(log, edited.prayer) !== status) {
+          updatePrayer(edited.day, edited.prayer, status);
+        }
+        setDialog(null);
+      }}
+    />}
+  </div>;
 }

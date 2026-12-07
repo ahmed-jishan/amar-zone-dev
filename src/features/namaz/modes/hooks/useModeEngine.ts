@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useSyncExternalStore } from 'react';
 import { usePrefsStore } from '../../store/prefsStore';
 import { usePrayerTimes } from '../../hooks/usePrayerTimes';
 import { computeModeEffects } from '../combined';
@@ -16,11 +16,53 @@ import { computeIftarSehriTimes, formatIftarCountdown } from '../ramadan';
 import type { ModeEffects, IftarSehriTimes, PrayerCombination } from '../types';
 import type { PrayerTimesResponse } from '../../types/prayer.types';
 
+const TRAVEL_PREFERENCE_KEY = 'travel_combination_pref';
+const TRAVEL_PREFERENCE_EVENT = 'namaz:travel-combination-changed';
+const DATA_REFRESH_EVENT = 'selfsync:data-refreshed';
+
+function isTravelCombination(value: unknown): value is PrayerCombination {
+  return value === 'dhuhr_asr' || value === 'maghrib_isha' || value === 'none';
+}
+
+function readCombinationPreference() {
+  try {
+    const value = window.localStorage.getItem(TRAVEL_PREFERENCE_KEY);
+    return isTravelCombination(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function subscribeToCombinationPreference(onChange: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === TRAVEL_PREFERENCE_KEY || event.key === null) onChange();
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(TRAVEL_PREFERENCE_EVENT, onChange);
+  window.addEventListener(DATA_REFRESH_EVENT, onChange);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(TRAVEL_PREFERENCE_EVENT, onChange);
+    window.removeEventListener(DATA_REFRESH_EVENT, onChange);
+  };
+}
+
+function setCombinationPreference(pref: PrayerCombination) {
+  if (!isTravelCombination(pref) || typeof window === 'undefined') return false;
+  try {
+    window.localStorage.setItem(TRAVEL_PREFERENCE_KEY, pref);
+  } catch {
+    return false;
+  }
+  window.dispatchEvent(new Event(TRAVEL_PREFERENCE_EVENT));
+  return true;
+}
+
 type ModeEngineResult = ModeEffects & {
   iftarCountdownString: string | null;
   toggleRamadanMode: () => void;
   toggleTravelMode: () => void;
-  setCombinationPreference: (pref: PrayerCombination) => void;
+  setCombinationPreference: (pref: PrayerCombination) => boolean;
 };
 
 /**
@@ -42,6 +84,7 @@ export function useModeEngineFromPrayerTimes(prayerTimes: PrayerTimesResponse | 
   const travelMode = usePrefsStore((s) => s.travelMode);
   const location = usePrefsStore((s) => s.location);
   const setSpecialMode = usePrefsStore((s) => s.setSpecialMode);
+  const combination = useSyncExternalStore(subscribeToCombinationPreference, readCombinationPreference, () => undefined);
 
   // Compute effects
   const modeEffects = useMemo(() => {
@@ -51,9 +94,9 @@ export function useModeEngineFromPrayerTimes(prayerTimes: PrayerTimesResponse | 
       { latitude: location.latitude, longitude: location.longitude },
       undefined, // fastingLogs — will be connected when fastingStore is created
       undefined, // quranKhatamCompletedJuz
-      undefined  // travelCombinationPreference
+      combination
     );
-  }, [ramadanMode, travelMode, prayerTimes, location.latitude, location.longitude]);
+  }, [ramadanMode, travelMode, prayerTimes, location.latitude, location.longitude, combination]);
 
   // Compute iftar countdown string — updates every second via re-render
   const iftarCountdownString = useMemo(() => {
@@ -72,11 +115,6 @@ export function useModeEngineFromPrayerTimes(prayerTimes: PrayerTimesResponse | 
   const toggleTravelMode = useCallback(() => {
     setSpecialMode('travelMode', !travelMode);
   }, [setSpecialMode, travelMode]);
-
-  const setCombinationPreference = useCallback((pref: PrayerCombination) => {
-    // Store preference — will be persisted via localStorage in future
-    localStorage.setItem('travel_combination_pref', pref);
-  }, []);
 
   return {
     ...modeEffects,

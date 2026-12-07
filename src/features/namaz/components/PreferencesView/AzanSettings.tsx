@@ -1,91 +1,48 @@
 'use client';
 
-import { BellRing, Volume2, VolumeX } from 'lucide-react';
-import { usePrefsStore } from '../../store/prefsStore';
+import { useState } from 'react';
+import { Volume2 } from 'lucide-react';
 import { requestAppNotificationPermission } from '@/lib/native/notifications';
-
-const RECITERS = [
-  { id: 'alafasy', name: 'Mishary Alafasy', note: 'Clear and calm' },
-  { id: 'husary', name: 'Mahmoud Khalil Al-Husary', note: 'Measured tajweed' },
-  { id: 'sudais', name: 'Abdul Rahman Al-Sudais', note: 'Haram style' },
-] as const;
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { usePrefsStore } from '../../store/prefsStore';
+import { PreferenceSwitch } from './PreferenceControls';
 
 export default function AzanSettings() {
-  const azanEnabled = usePrefsStore((state) => state.azanEnabled);
-  const setAzanEnabled = usePrefsStore((state) => state.setAzanEnabled);
-  const quranReciter = usePrefsStore((state) => state.quranReciter);
-  const setQuranReciter = usePrefsStore((state) => state.setQuranReciter);
+  const enabled = usePrefsStore(s => s.azanEnabled);
+  const setAzanEnabled = usePrefsStore(s => s.setAzanEnabled);
+  const bn = useSettingsStore(s => s.language === 'bn');
+  const [pending, setPending] = useState(false);
+  const [feedback, setFeedback] = useState<'permission' | 'error' | null>(null);
 
-  const toggleAzan = async () => {
-    const next = !azanEnabled;
-    if (next) {
-      const permission = await requestAppNotificationPermission();
-      if (permission !== 'granted') {
-        setAzanEnabled(false);
-        return;
+  async function toggle(next: boolean) {
+    setFeedback(null);
+    try {
+      if (next) {
+        setPending(true);
+        if (await requestAppNotificationPermission() !== 'granted') {
+          setAzanEnabled(false);
+          setFeedback('permission');
+          return;
+        }
       }
+      setAzanEnabled(next);
+    } catch {
+      setFeedback('error');
+    } finally {
+      setPending(false);
     }
-    setAzanEnabled(next);
-  };
+  }
 
-  return (
-    <section className="rounded-2xl p-5 space-y-5 nz-card">
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 nz-text">
-            <BellRing size={18} />
-            <h3 className="text-lg font-semibold">Azan System</h3>
-          </div>
-          <p className="mt-1 text-sm nz-muted">
-            Automatic prayer-time audio with device permission awareness.
-          </p>
-        </div>
+  const message = pending ? (bn ? 'নোটিফিকেশনের অনুমতি যাচাই হচ্ছে...' : 'Checking notification permission...')
+    : feedback === 'permission' ? (bn ? 'নোটিফিকেশনের অনুমতি দিয়ে আবার আজান চালু করুন।' : 'Allow notifications in device or browser settings, then enable Azan again.')
+    : feedback === 'error' ? (bn ? 'আজানের সেটিংস বদলানো যায়নি। আবার চেষ্টা করুন।' : 'Could not update Azan. Try again.')
+    : '';
 
-        <button
-          type="button"
-          onClick={toggleAzan}
-          aria-pressed={azanEnabled}
-          className={`relative h-9 w-16 shrink-0 rounded-full p-1 transition ${
-            azanEnabled ? 'nz-primary' : 'nz-soft border border-[var(--nz-border)]'
-          }`}
-        >
-          <span
-            className={`flex h-7 w-7 items-center justify-center rounded-full bg-white shadow-sm transition ${
-              azanEnabled ? 'translate-x-7 text-emerald-700' : 'translate-x-0 text-slate-500'
-            }`}
-          >
-            {azanEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
-          </span>
-        </button>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl p-3 nz-soft">
-          <p className="text-xs font-semibold uppercase tracking-wide nz-muted">Status</p>
-          <p className={`mt-1 text-lg font-bold ${azanEnabled ? 'nz-accent' : 'nz-muted'}`}>
-            {azanEnabled ? 'ON' : 'OFF'}
-          </p>
-        </div>
-        <div className="rounded-xl p-3 nz-soft">
-          <p className="text-xs font-semibold uppercase tracking-wide nz-gold">Mode</p>
-          <p className="mt-1 text-sm font-semibold nz-text">Non-blocking audio</p>
-        </div>
-      </div>
-
-      <label className="block">
-        <span className="text-sm font-semibold nz-text">Quran reciter</span>
-        <select
-          value={quranReciter}
-          onChange={(event) => setQuranReciter(event.target.value as typeof quranReciter)}
-          className="mt-2 w-full rounded-xl px-3 py-3 text-sm outline-none nz-control"
-        >
-          {RECITERS.map((reciter) => (
-            <option key={reciter.id} value={reciter.id}>
-              {reciter.name} - {reciter.note}
-            </option>
-          ))}
-        </select>
-      </label>
-    </section>
-  );
+  return <div className="nprefs-switch-group">
+    <PreferenceSwitch icon={Volume2} label={bn ? 'আজান' : 'Azan'} checked={enabled} pending={pending} onChange={toggle}
+      description={enabled
+        ? (bn ? 'আজান চাওয়া হয়েছে। ডেলিভারির অবস্থা নিচে দেখুন।' : 'Requested. Check delivery status below.')
+        : (bn ? 'নির্ধারিত আজানের সময় অ্যালার্ট চালু করুন।' : 'Request an alert at your configured Azan time.')} />
+    <p className="prayer-feedback nprefs-feedback" role="status" data-tone={!pending && message ? 'warning' : undefined}>{message}</p>
+  </div>;
 }

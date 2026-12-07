@@ -1,0 +1,217 @@
+.insights-view { --insights-late: #9b581c; --insights-missed: var(--prayer-danger, #943749); }
+.dark .insights-view { --insights-late: #efbe77; }
+
+.insights-summary { display: grid; gap: 1rem; }
+.insights-period-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem 1rem;
+}
+.insights-kicker {
+  color: var(--prayer-accent);
+  font-size: .78rem;
+  font-weight: 750;
+  line-height: 1.4;
+}
+.insights-period-head .prayer-title { margin-block: .1rem; font-size: clamp(1.45rem, 4vw, 2.25rem); }
+.insights-period-dates { font-variant-numeric: tabular-nums; }
+.insights-period-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .38rem;
+  min-inline-size: 0;
+  inline-size: min(100%, 21rem);
+}
+.insights-period-controls select { inline-size: 100%; }
+.insights-period-controls button[aria-disabled='true'] { opacity: .56; cursor: not-allowed; }
+
+.insights-scorecard, .insights-metrics { display: grid; gap: .5rem; min-width: 0; }
+.insights-view .insights-score {
+  display: grid;
+  align-content: center;
+  gap: .38rem;
+  min-width: 0;
+  padding: .8rem clamp(.8rem, 2.1vw, 1.1rem);
+  background: radial-gradient(ellipse at 100% 0%, var(--prayer-wash), transparent 73%), var(--prayer-paper);
+}
+.insights-score-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .2rem .55rem; }
+.insights-score-value {
+  color: var(--prayer-ink);
+  font-size: clamp(2.25rem, 7vw, 3.5rem);
+  font-weight: 765;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.insights-score-value[data-empty] { font-size: clamp(1.45rem, 4.7vw, 2.2rem); }
+.insights-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.insights-metrics > div { display: grid; align-content: center; gap: .12rem; padding: .68rem clamp(.55rem, 2vw, .85rem); }
+.insights-metrics dt { color: var(--prayer-muted); font-size: .83rem; font-weight: 675; overflow-wrap: anywhere; }
+.insights-metrics dd, .insights-day-prayers dd, .insights-method dd { margin: 0; }
+.insights-metrics dd { color: var(--prayer-muted); font-size: .84rem; font-variant-numeric: tabular-nums; }
+.insights-metrics dd strong { color: var(--prayer-ink); font-size: clamp(1.35rem, 4.5vw, 1.98rem); font-weight: 745; line-height: 1.24; }
+.insights-metrics .insights-streak-date { font-size: .75rem; }
+.insights-streak { grid-column: 1 / -1; }
+@media (max-width: 489px) {
+  .insights-streak { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: .55rem; }
+  .insights-streak dd:first-of-type { grid-area: 1 / 2 / 3 / 3; }
+}
+@media (min-width: 490px) {
+  .insights-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .insights-streak { grid-column: auto; }
+}
+@media (min-width: 790px) {
+  .insights-scorecard { grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr); }
+}
+
+.insights-charts {
+  display: grid;
+  gap: var(--prayer-gap, .8rem);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.insights-chart { display: grid; gap: .84rem; }
+.insights-chart-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .57rem; }
+.insights-chart-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border: 1px solid var(--prayer-line);
+  border-radius: .74rem;
+  color: var(--prayer-accent);
+  background: var(--prayer-soft);
+}
+@media (min-width: 820px) {
+  .insights-charts { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); }
+}
+
+.insights-days, .insights-week { display: grid; gap: clamp(.22rem, .7vw, .36rem); }
+.insights-week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.insights-week button { inline-size: 100%; }
+.insights-weekday { padding-block: .12rem .23rem; color: var(--prayer-muted); font-size: .72rem; font-weight: 690; text-align: center; }
+.insights-day, .insights-cell-key {
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+  border: 1px solid var(--prayer-line);
+  color: var(--prayer-ink);
+  background: var(--prayer-paper);
+}
+.insights-day {
+  align-content: center;
+  gap: .05rem;
+  min-block-size: clamp(2.75rem, 8vw, 3.3rem);
+  padding: .1rem 0;
+  border-radius: clamp(.45rem, 1.5vw, .7rem);
+  font-size: .93rem;
+  font-weight: 700;
+  line-height: 1.22;
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+}
+.insights-day-marker { display: grid; place-items: center; min-height: 13px; font-size: .69rem; font-weight: 650; }
+.insights-view [data-state='future'] { border-style: dashed; background: transparent; color: var(--prayer-muted); }
+.insights-view [data-state='unrecorded'] { color: var(--prayer-muted); }
+.insights-view [data-state='missed'] {
+  border-color: color-mix(in srgb, var(--insights-missed) 55%, var(--prayer-line));
+  background: var(--prayer-paper);
+  background: color-mix(in srgb, var(--insights-missed) 12%, var(--prayer-paper));
+  color: var(--insights-missed);
+}
+.insights-view [data-state='completed'] {
+  background: var(--prayer-soft);
+  background: color-mix(in srgb, var(--prayer-accent) var(--insights-fill, 10%), var(--prayer-paper));
+  border-color: color-mix(in srgb, var(--prayer-accent) 33%, var(--prayer-line));
+}
+.insights-view [data-completed='2'] { --insights-fill: 16%; }
+.insights-view [data-completed='3'] { --insights-fill: 23%; }
+.insights-view [data-completed='4'] { --insights-fill: 30%; }
+.insights-view [data-completed='5'] { background: var(--prayer-accent); color: var(--prayer-on-accent); }
+.insights-day[aria-current='date'] { outline: 2px solid var(--prayer-accent); outline-offset: 1px; }
+.insights-view button.insights-day:focus-visible { outline: 2px solid var(--prayer-ink); outline-offset: 1px; z-index: 1; }
+@media (hover: hover) {
+  button.insights-day:hover { box-shadow: inset 0 0 0 1px currentColor; }
+}
+
+.insights-legend, .insights-prayer-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .34rem .84rem;
+  padding: 0;
+  color: var(--prayer-muted);
+  font-size: .77rem;
+  font-weight: 610;
+  list-style: none;
+}
+.insights-legend li, .insights-prayer-counts li { display: flex; align-items: center; gap: .3rem; }
+.insights-cell-key { flex: none; inline-size: 1.05rem; block-size: 1.05rem; border-radius: .3rem; }
+
+.insights-view .insights-table-disclosure { padding: 0 .58rem; }
+.insights-table-disclosure summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .3rem;
+  min-block-size: 44px;
+  padding: .23rem .15rem;
+  color: var(--prayer-accent);
+  font-size: .88rem;
+  font-weight: 690;
+  cursor: pointer;
+  list-style: none;
+}
+.insights-table-disclosure summary::-webkit-details-marker { display: none; }
+.insights-table-disclosure[open] summary svg { transform: rotate(180deg); }
+.insights-table { inline-size: 100%; table-layout: fixed; border-collapse: collapse; font-size: .79rem; font-variant-numeric: tabular-nums; }
+.insights-table :is(th, td) { padding: .42rem .13rem; border-top: 1px solid var(--prayer-line); text-align: center; overflow-wrap: anywhere; }
+.insights-table thead { color: var(--prayer-muted); }
+.insights-table th:first-child { inline-size: 30%; padding-inline-start: .15rem; text-align: start; }
+.insights-table td[colspan] { text-align: start; padding-inline-start: .5rem; color: var(--prayer-muted); }
+
+.insights-prayers { padding: 0; list-style: none; }
+.insights-prayer { display: grid; gap: .4rem; padding-block: .66rem; border-top: 1px solid var(--prayer-line); }
+.insights-prayer-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: .47rem; }
+.insights-prayer-index { color: var(--prayer-accent); font-size: .72rem; font-weight: 720; font-variant-numeric: tabular-nums; }
+.insights-prayer h3 { font-weight: 715; overflow-wrap: anywhere; }
+.insights-prayer-rate { color: var(--prayer-muted); font-size: .82rem; font-weight: 610; text-align: end; }
+.insights-prayer-rate strong { color: var(--prayer-ink); font-weight: 750; font-variant-numeric: tabular-nums; }
+.insights-track { display: flex; min-width: 0; block-size: .52rem; overflow: hidden; border-radius: 999px; background: var(--prayer-soft); }
+.insights-prayer .insights-track > span { flex-basis: 0; }
+.insights-view :is([data-tone='punctual'], [data-tone='onTime'], [data-tone='jamaat']) { --insights-tone: var(--prayer-accent); }
+.insights-view [data-tone='late'] { --insights-tone: var(--insights-late); }
+.insights-view [data-tone='missed'] { --insights-tone: var(--insights-missed); }
+.insights-track > span, .insights-count-dot { background: var(--insights-tone); }
+.insights-count-dot { flex: none; inline-size: .47rem; block-size: .47rem; border-radius: 50%; }
+.insights-highlight { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .52rem; overflow-wrap: anywhere; }
+.insights-highlight svg { margin-block-start: .12rem; color: var(--prayer-accent); }
+.insights-highlight strong { font-weight: 720; }
+.insights-highlight .prayer-muted { margin-block-start: .1rem; }
+
+.insights-day-totals { margin-block-end: .35rem; }
+.insights-day-prayers > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .3rem .6rem;
+  padding-block: .52rem;
+  border-bottom: 1px solid var(--prayer-line);
+}
+.insights-day-prayers > div:last-child { border-bottom: 0; }
+.insights-day-prayers dt, .insights-method dt { font-weight: 715; }
+.insights-day-prayers .prayer-tag { color: var(--insights-tone, var(--prayer-muted)); }
+.insights-method { display: grid; gap: .72rem; }
+.insights-method dd { color: var(--prayer-muted); font-size: .9rem; line-height: 1.55; }
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .insights-view .insights-score { background: var(--prayer-paper); }
+}
+@media (forced-colors: active) {
+  .insights-view :is(.insights-day, .insights-cell-key, .insights-track) { border: 1px solid CanvasText; }
+  .insights-day[aria-current='date'], .insights-view button.insights-day:focus-visible { outline-color: Highlight; }
+  .insights-track > span, .insights-count-dot { background: Highlight; forced-color-adjust: none; }
+}

@@ -1,236 +1,101 @@
-'use client';
-
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle, Copy, Loader2, Share2, Trash2, Volume2 } from 'lucide-react';
-import { type DuaItem } from './index';
+import { useState } from 'react';
+import { Check, Circle, Copy, ScrollText, Share2, Square, Trash2, Volume2 } from 'lucide-react';
+import type { DuaItem } from '../../store/duaStore';
+import { duaMeaning } from './useDuaSpeech';
 
 interface DuaCardProps {
   dua: DuaItem;
+  index: number;
+  bn: boolean;
   isRead: boolean;
+  locked: boolean;
+  playing: boolean;
+  speechNotice?: string;
   onToggleRead: () => void;
+  onListen: () => void;
   onDelete?: () => void;
 }
 
-export default function DuaCard({ dua, isRead, onToggleRead, onDelete }: DuaCardProps) {
-  const [copied, setCopied] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [voicesLoaded, setVoicesLoaded] = useState(false);
-  const synthRef = useRef<SpeechSynthesis | null>(null);
-  const arabicVoiceRef = useRef<SpeechSynthesisVoice | null>(null);
-  const banglaVoiceRef = useRef<SpeechSynthesisVoice | null>(null);
+type ClipStatus = 'copied' | 'share-copied' | 'copy-failed' | 'share-failed';
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    synthRef.current = window.speechSynthesis;
+export default function DuaCard({ dua, index, bn, isRead, locked, playing, speechNotice, onToggleRead, onListen, onDelete }: DuaCardProps) {
+  const t = (en: string, bangla: string) => bn ? bangla : en;
+  const [clipboardStatus, setClipboardStatus] = useState<ClipStatus | null>(null);
+  const meaning = duaMeaning(dua, bn);
+  const source = t('Source', 'সূত্র');
+  const content = [dua.arabic, dua.transliteration, meaning.text, dua.reference && `${source}: ${dua.reference}`].filter(Boolean).join('\n\n');
+  const number = index.toLocaleString(bn ? 'bn-BD' : 'en-US', { minimumIntegerDigits: 2 });
 
-    const loadVoices = () => {
-      const voices = synthRef.current?.getVoices() || [];
-      arabicVoiceRef.current =
-        voices.find((voice) => voice.lang === 'ar-SA') ??
-        voices.find((voice) => voice.lang.startsWith('ar')) ??
-        null;
-      banglaVoiceRef.current =
-        voices.find((voice) => voice.lang === 'bn-BD') ??
-        voices.find((voice) => voice.lang.startsWith('bn')) ??
-        null;
-      setVoicesLoaded(true);
-    };
-
-    if (synthRef.current.getVoices().length) {
-      loadVoices();
-    } else {
-      synthRef.current.addEventListener('voiceschanged', loadVoices);
-    }
-
-    return () => {
-      synthRef.current?.removeEventListener('voiceschanged', loadVoices);
-      synthRef.current?.cancel();
-    };
-  }, []);
-
-  const speakDuaWithMeaning = useCallback(() => {
-    const synth = synthRef.current;
-    if (!synth) {
-      setErrorMsg('আপনার ডিভাইসে টেক্সট-টু-স্পিচ সাপোর্ট পাওয়া যায়নি।');
-      setTimeout(() => setErrorMsg(null), 3000);
-      return;
-    }
-
-    synth.cancel();
-    setIsPlaying(false);
-
-    setTimeout(() => {
-      const arabicUtterance = new SpeechSynthesisUtterance(dua.arabic);
-      arabicUtterance.lang = 'ar';
-      arabicUtterance.rate = 0.86;
-      arabicUtterance.pitch = 1;
-      if (arabicVoiceRef.current) arabicUtterance.voice = arabicVoiceRef.current;
-
-      const meaningUtterance = new SpeechSynthesisUtterance(dua.translation);
-      meaningUtterance.lang = 'bn-BD';
-      meaningUtterance.rate = 0.92;
-      meaningUtterance.pitch = 1;
-      if (banglaVoiceRef.current) meaningUtterance.voice = banglaVoiceRef.current;
-
-      arabicUtterance.onstart = () => {
-        setIsPlaying(true);
-        setErrorMsg(null);
-      };
-      arabicUtterance.onend = () => {
-        if (dua.translation.trim()) {
-          synth.speak(meaningUtterance);
-          return;
-        }
-        setIsPlaying(false);
-      };
-      arabicUtterance.onerror = (event) => {
-        setIsPlaying(false);
-        setErrorMsg(event.error === 'not-allowed' ? 'স্পিচ ব্লক হয়েছে। পৃষ্ঠা রিলোড করে আবার চেষ্টা করুন।' : 'অডিও চালু করা যায়নি।');
-        setTimeout(() => setErrorMsg(null), 4000);
-      };
-      meaningUtterance.onend = () => setIsPlaying(false);
-      meaningUtterance.onerror = () => setIsPlaying(false);
-
-      try {
-        if (synth.paused) synth.resume();
-        synth.speak(arabicUtterance);
-      } catch {
-        setErrorMsg('স্পিচ শুরু করা যায়নি।');
-        setIsPlaying(false);
-      }
-    }, 100);
-  }, [dua.arabic, dua.translation]);
-
-  const handleSpeak = () => {
-    if (isPlaying) {
-      synthRef.current?.cancel();
-      setIsPlaying(false);
-      return;
-    }
-
-    if (!voicesLoaded) {
-      setErrorMsg('ভয়েস লোড হচ্ছে, একটু পরে চেষ্টা করুন।');
-      setTimeout(() => setErrorMsg(null), 2000);
-      return;
-    }
-
-    speakDuaWithMeaning();
-  };
-
-  const handleCopy = async () => {
+  async function copy(forShare = false) {
+    setClipboardStatus(null);
     try {
-      await navigator.clipboard.writeText(`${dua.arabic}\n${dua.transliteration}\n${dua.translation}`);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(content);
+      setClipboardStatus(forShare ? 'share-copied' : 'copied');
     } catch {
-      setErrorMsg('কপি করা যায়নি।');
-      setTimeout(() => setErrorMsg(null), 2000);
+      setClipboardStatus(forShare ? 'share-failed' : 'copy-failed');
     }
-  };
+  }
 
-  const handleShare = async () => {
-    if (navigator.share) {
+  async function share() {
+    setClipboardStatus(null);
+    if (typeof navigator.share === 'function') {
       try {
-        await navigator.share({
-          title: 'দোয়া',
-          text: `${dua.arabic}\n${dua.transliteration}\n${dua.translation}`,
-        });
-      } catch {
-        // User cancelled share sheet.
+        await navigator.share({ title: t('Dua', 'দোয়া'), text: content });
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return;
       }
-      return;
     }
+    await copy(true);
+  }
 
-    await handleCopy();
-  };
+  const clipMessage = clipboardStatus === 'copied' ? t('Dua copied to clipboard.', 'দোয়া ক্লিপবোর্ডে কপি হয়েছে।')
+    : clipboardStatus === 'share-copied' ? t('Sharing is unavailable. Dua copied to clipboard.', 'শেয়ার করা যাচ্ছে না। দোয়া ক্লিপবোর্ডে কপি হয়েছে।')
+    : clipboardStatus === 'copy-failed' ? t('Could not copy. Select the text to copy it manually.', 'কপি করা যায়নি। লেখাটি নির্বাচন করে কপি করুন।')
+    : clipboardStatus === 'share-failed' ? t('Could not share or copy. Select the text to copy it manually.', 'শেয়ার বা কপি করা যায়নি। লেখাটি নির্বাচন করে কপি করুন।') : '';
+  const clipFailed = clipboardStatus === 'copy-failed' || clipboardStatus === 'share-failed';
 
-  return (
-    <div
-      className={`rounded-2xl border bg-white/75 backdrop-blur-sm transition dark:bg-emerald-950/20 ${
-        isRead ? 'border-emerald-200 bg-emerald-50/50' : 'border-emerald-100 dark:border-emerald-900/40'
-      }`}
-    >
-      <div className="p-5">
-        <p className="text-right text-2xl leading-loose text-emerald-950 dark:text-emerald-50" dir="rtl">
-          {dua.arabic}
-        </p>
-
-        <p className="mt-3 border-l-2 border-emerald-300 pl-3 text-sm italic text-emerald-700 dark:text-emerald-200">
-          {dua.transliteration}
-        </p>
-
-        <p className="mt-2 text-sm leading-6 text-gray-700 dark:text-emerald-50/80">{dua.translation}</p>
-
-        {dua.reference && <p className="mt-2 text-xs text-emerald-500">রেফারেন্স: {dua.reference}</p>}
-
-        {errorMsg && (
-          <div className="mt-3 flex items-center gap-1 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
-            <AlertCircle size={14} />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        <div className="mt-4 flex flex-wrap gap-2 border-t border-emerald-100 pt-3 dark:border-emerald-900/40">
-          <button
-            type="button"
-            onClick={onToggleRead}
-            className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition ${
-              isRead
-                ? 'bg-emerald-100 text-emerald-700'
-                : 'border border-emerald-200 bg-white text-emerald-600 hover:bg-emerald-50'
-            }`}
-          >
-            <CheckCircle size={14} />
-            {isRead ? 'পড়া হয়েছে' : 'পড়া শেষ'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="flex items-center gap-1 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs text-emerald-600 transition hover:bg-emerald-50"
-          >
-            <Copy size={14} />
-            {copied ? 'কপি হয়েছে' : 'কপি'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleShare}
-            className="flex items-center gap-1 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs text-emerald-600 transition hover:bg-emerald-50"
-          >
-            <Share2 size={14} />
-            শেয়ার
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSpeak}
-            disabled={!voicesLoaded && !isPlaying}
-            className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-xs transition ${
-              isPlaying
-                ? 'bg-emerald-600 text-white'
-                : 'border border-emerald-200 bg-white text-emerald-600 hover:bg-emerald-50'
-            } disabled:cursor-not-allowed disabled:opacity-50`}
-          >
-            {isPlaying ? <Loader2 size={14} className="animate-spin" /> : <Volume2 size={14} />}
-            {isPlaying ? 'শোনা যাচ্ছে...' : 'শুনুন'}
-          </button>
-
-          {onDelete && (
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm('এই দোয়া মুছে ফেলবেন?')) onDelete();
-              }}
-              className="flex items-center gap-1 rounded-full border border-rose-200 bg-white px-3 py-1.5 text-xs text-rose-600 transition hover:bg-rose-50"
-            >
-              <Trash2 size={14} />
-              মুছুন
-            </button>
-          )}
-        </div>
-      </div>
+  return <article className="prayer-glass dua-card" data-read={isRead}>
+    <div className="dua-card-top">
+      <h3 className="dua-card-number">{t(`Dua ${number}`, `দোয়া ${number}`)}</h3>
+      {isRead && <span className="prayer-tag"><Check size={14} aria-hidden="true" />{t('Read', 'পড়া হয়েছে')}</span>}
     </div>
-  );
+
+    <div className="dua-reading">
+      <p className="dua-arabic" dir="rtl" lang="ar" translate="no">{dua.arabic}</p>
+      {dua.transliteration && <div className="dua-gloss">
+        <p className="dua-gloss-label">{t('Transliteration', 'উচ্চারণ')}</p>
+        <p className="dua-transliteration" dir="auto" translate="no">{dua.transliteration}</p>
+      </div>}
+      {meaning.text && <div className="dua-gloss">
+        <p className="dua-gloss-label">{t('Translation', 'অর্থ')}</p>
+        <p className="dua-translation" dir="auto" lang={meaning.lang} translate="no">{meaning.text}</p>
+      </div>}
+      {dua.reference && <p className="dua-source">
+        <ScrollText size={16} aria-hidden="true" /><span><strong>{source}:</strong> <bdi translate="no">{dua.reference}</bdi></span>
+      </p>}
+    </div>
+
+    <div className="dua-actions">
+      <button type="button" className={`prayer-button${isRead ? '' : ' prayer-primary'}`} disabled={locked} onClick={onToggleRead}>
+        {isRead ? <Check size={17} aria-hidden="true" /> : <Circle size={17} aria-hidden="true" />}
+        {isRead ? t('Mark as unread', 'অপঠিত করুন') : t('Mark as read', 'পড়া হয়েছে চিহ্নিত করুন')}
+      </button>
+      <button type="button" className="prayer-button" onClick={onListen}>
+        {playing ? <Square size={16} aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}
+        {playing ? t('Stop listening', 'শোনা বন্ধ করুন') : t('Listen', 'শুনুন')}
+      </button>
+      <button type="button" className="prayer-button" onClick={() => void copy()}>
+        <Copy size={16} aria-hidden="true" />{t('Copy', 'কপি')}
+      </button>
+      <button type="button" className="prayer-button" onClick={() => void share()}>
+        <Share2 size={16} aria-hidden="true" />{t('Share', 'শেয়ার')}
+      </button>
+      {onDelete && <button type="button" className="prayer-button" disabled={locked} onClick={onDelete}>
+        <Trash2 size={16} aria-hidden="true" />{t('Remove dua', 'দোয়া মুছুন')}
+      </button>}
+    </div>
+    {clipMessage && <p className="prayer-feedback" role={clipFailed ? 'alert' : 'status'}>{clipMessage}</p>}
+    {speechNotice && <p className="prayer-feedback" role="status">{speechNotice}</p>}
+  </article>;
 }

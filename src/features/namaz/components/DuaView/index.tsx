@@ -1,203 +1,170 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { BookOpen, ChevronDown, Plus, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { BookOpen, Plus, Volume2 } from 'lucide-react';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { CUSTOM_CATEGORY_ID, isDuaMarked, useDuaStore, type DuaItem } from '../../store/duaStore';
+import { NAMAZ_STORAGE_KEYS } from '../../constants/storageKeys';
+import PrayerDialog from '../PrayerDialog';
+import PrayerToolHeader from '../PrayerToolHeader';
 import DuaCard from './DuaCard';
-import { useDuaStore, type DuaItem } from '../../store/duaStore';
+import DuaCategoryList from './DuaCategoryList';
+import { useDuaSpeech } from './useDuaSpeech';
+import './dua.css';
 
-const EMPTY_FORM = {
-  arabic: '',
-  transliteration: '',
-  translation: '',
-  reference: '',
-};
+const BLANK = { arabic: '', transliteration: '', translation: '', reference: '' };
+const SPEECH_COPY = {
+  unsupported: ['Text-to-speech is unavailable on this device.', 'এই ডিভাইসে লেখা থেকে শোনার সুবিধা নেই।'],
+  'no-voices': ['No speech voices are available yet. Try again or check your device speech settings.', 'এখনো কোনো কণ্ঠ পাওয়া যাচ্ছে না। আবার চেষ্টা করুন বা ডিভাইসের স্পিচ সেটিংস দেখুন।'],
+  'no-arabic': ['No Arabic speech voice is available on this device.', 'এই ডিভাইসে আরবি কণ্ঠ পাওয়া যাচ্ছে না।'],
+  'no-translation': ['Arabic only. A matching voice for the translation is unavailable.', 'শুধু আরবি শোনা যাবে। অর্থের ভাষার জন্য উপযুক্ত কণ্ঠ নেই।'],
+  blocked: ['Playback was blocked by the device. Tap Listen to try again.', 'ডিভাইস অডিও চালাতে দেয়নি। আবার শুনুন বোতাম চাপুন।'],
+  failed: ['Arabic playback could not start. Check your device speech settings.', 'আরবি অডিও চালু হয়নি। ডিভাইসের স্পিচ সেটিংস দেখুন।'],
+  'translation-failed': ['The Arabic played, but the translation could not be spoken.', 'আরবি শোনা গেছে, কিন্তু অর্থের অডিও চালানো যায়নি।'],
+} as const;
 
-export type { DuaItem } from '../../store/duaStore';
-export type { DuaCategory } from '../../store/duaStore';
+type DuaDialog = { kind: 'add' } | { kind: 'remove'; dua: DuaItem };
 
 export default function DuaView() {
+  const bn = useSettingsStore((state) => state.language === 'bn');
+  const t = (en: string, bangla: string) => bn ? bangla : en;
   const categories = useDuaStore((state) => state.categories);
   const read = useDuaStore((state) => state.read);
+  const storageError = useDuaStore((state) => state.storageError);
   const addCustomDua = useDuaStore((state) => state.addCustomDua);
   const deleteCustomDua = useDuaStore((state) => state.deleteCustomDua);
   const toggleRead = useDuaStore((state) => state.toggleRead);
-
-  const [activeCategoryId, setActiveCategoryId] = useState(categories[0]?.id ?? '');
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [isAdding, setIsAdding] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [loaded, setLoaded] = useState(false);
+  const [activeCategoryId, setActiveCategoryId] = useState('');
+  const [dialog, setDialog] = useState<DuaDialog | null>(null);
+  const [draft, setDraft] = useState(BLANK);
+  const [invalid, setInvalid] = useState<'arabic' | 'translation' | null>(null);
+  const [status, setStatus] = useState('');
+  const picker = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
-    if (!categories.some((category) => category.id === activeCategoryId)) {
-      setActiveCategoryId(categories[0]?.id ?? '');
-    }
-  }, [activeCategoryId, categories]);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === NAMAZ_STORAGE_KEYS.dua) useDuaStore.persist.rehydrate();
+    };
+    useDuaStore.persist.rehydrate();
+    setLoaded(true);
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
-  const activeCategory = useMemo(
-    () => categories.find((category) => category.id === activeCategoryId) ?? categories[0],
-    [activeCategoryId, categories]
-  );
+  const active = categories.find((category) => category.id === activeCategoryId) ?? categories[0];
+  const { speech, listen, stop } = useDuaSpeech(active.duas, bn);
+  const locked = !loaded || storageError === 'read';
 
-  const activeDuas = activeCategory?.duas ?? [];
+  function select(id: string) {
+    stop();
+    setStatus('');
+    setActiveCategoryId(id);
+  }
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const arabic = form.arabic.trim();
-    const transliteration = form.transliteration.trim();
-    const translation = form.translation.trim();
-    const reference = form.reference.trim();
+    const arabic = draft.arabic.trim();
+    const translation = draft.translation.trim();
+    const issue = !arabic ? 'arabic' : !translation ? 'translation' : null;
+    setInvalid(issue);
+    if (issue) {
+      event.currentTarget.querySelector<HTMLElement>(`#dua-${issue}`)?.focus();
+      return;
+    }
+    if (!addCustomDua({ arabic, translation, transliteration: draft.transliteration.trim(), reference: draft.reference.trim() || undefined })) return;
+    setActiveCategoryId(CUSTOM_CATEGORY_ID);
+    setDialog(null);
+    setStatus(t('Custom dua added.', 'নিজের দোয়া যোগ হয়েছে।'));
+  }
 
-    if (!arabic || !translation) return;
+  function update(field: keyof typeof BLANK, value: string) {
+    setDraft((current) => ({ ...current, [field]: value }));
+    if (invalid === field) setInvalid(null);
+  }
 
-    addCustomDua({
-      arabic,
-      transliteration: transliteration || 'Custom dua / zikr',
-      translation,
-      reference: reference || undefined,
-    });
-    setForm(EMPTY_FORM);
-    setIsAdding(false);
-    setActiveCategoryId('custom-duas');
-  };
+  const addLabel = t('Add custom dua', 'নিজের দোয়া যোগ করুন');
+  const removeLabel = t('Remove dua', 'দোয়া মুছুন');
+  const errorText = storageError === 'read' ? t('Saved duas could not be read. No saved data was changed.', 'সংরক্ষিত দোয়া পড়া যায়নি। কোনো সংরক্ষিত তথ্য বদলায়নি।')
+    : storageError === 'write' ? t('Could not save to this device. Your previous collection is unchanged.', 'এই ডিভাইসে সংরক্ষণ করা যায়নি। আগের সংগ্রহ বদলায়নি।')
+    : storageError === 'changed' ? t('Saved duas changed elsewhere. Review the updated collection before trying again.', 'অন্য জায়গা থেকে সংরক্ষিত দোয়া বদলেছে। আবার চেষ্টা করার আগে নতুন সংগ্রহ দেখুন।')
+    : storageError === 'invalid' ? t('Enter the Arabic text and its translation.', 'আরবি পাঠ ও তার অর্থ লিখুন।') : '';
+  const alert = errorText && <p className="prayer-feedback" role="alert">{errorText}</p>;
+  const cancel = <button id="dua-cancel" type="button" className="prayer-button" onClick={() => setDialog(null)}>{t('Cancel', 'বাতিল')}</button>;
 
-  const updateForm = (field: keyof typeof EMPTY_FORM, value: string) => {
-    setForm((current) => ({ ...current, [field]: value }));
-  };
+  return <div className="prayer-stack dua-library">
+    <PrayerToolHeader title={t('Duas & Zikr', 'দোয়া ও যিকির')} eyebrow={t('Devotional collection', 'দোয়ার সংকলন')}
+      description={t('Read with meaning, or keep a personal collection of your own.', 'অর্থসহ পড়ুন, আর নিজের দোয়াগুলো এক জায়গায় রাখুন।')}
+      icon={BookOpen} action={<button type="button" className="prayer-button" disabled={locked} onClick={() => {
+        stop();
+        setDraft(BLANK);
+        setInvalid(null);
+        setStatus('');
+        setDialog({ kind: 'add' });
+      }}><Plus size={17} aria-hidden="true" />{addLabel}</button>} />
 
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-emerald-100 p-2 dark:bg-emerald-900/30">
-            <BookOpen className="text-emerald-700 dark:text-emerald-300" size={24} />
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold nz-text">দোয়া ও যিকির</h2>
-            <p className="text-sm nz-muted">অর্থসহ পড়ুন, শুনুন, নিজের দোয়া যোগ করুন</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setIsAdding((value) => !value)}
-          className="inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold nz-primary"
-        >
-          {isAdding ? <X size={16} /> : <Plus size={16} />}
-          {isAdding ? 'বন্ধ করুন' : 'নতুন যোগ করুন'}
-        </button>
-      </div>
+    <DuaCategoryList active={active} categories={categories} readCount={active.duas.filter((dua) => isDuaMarked(read, dua.id)).length}
+      picker={picker} bn={bn} onSelect={select} />
+    {!dialog && alert}
+    {status && <p className="prayer-feedback" role="status">{status}</p>}
+    <p className="prayer-muted dua-speech-note"><Volume2 size={16} aria-hidden="true" />{t(
+      'Listen uses your device’s text-to-speech voices, not a recorded recitation.', 'শুনুন বোতামটি ডিভাইসের কৃত্রিম কণ্ঠ ব্যবহার করে, রেকর্ড করা তিলাওয়াত নয়।',
+    )}</p>
 
-      {isAdding && (
-        <form onSubmit={handleSubmit} className="space-y-3 rounded-2xl p-4 nz-card">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 sm:col-span-2">
-              <span className="text-xs font-semibold nz-muted">আরবি দোয়া / যিকির</span>
-              <textarea
-                value={form.arabic}
-                onChange={(event) => updateForm('arabic', event.target.value)}
-                rows={3}
-                dir="rtl"
-                className="w-full rounded-xl border border-emerald-100 bg-white/80 px-3 py-2 text-right text-lg leading-loose outline-none focus:border-emerald-400 dark:border-emerald-900/50 dark:bg-emerald-950/20"
-                required
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-xs font-semibold nz-muted">উচ্চারণ সহায়ক</span>
-              <input
-                value={form.transliteration}
-                onChange={(event) => updateForm('transliteration', event.target.value)}
-                className="w-full rounded-xl border border-emerald-100 bg-white/80 px-3 py-2 text-sm outline-none focus:border-emerald-400 dark:border-emerald-900/50 dark:bg-emerald-950/20"
-                placeholder="Subhanallah / আলহামদুলিল্লাহ"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-xs font-semibold nz-muted">রেফারেন্স</span>
-              <input
-                value={form.reference}
-                onChange={(event) => updateForm('reference', event.target.value)}
-                className="w-full rounded-xl border border-emerald-100 bg-white/80 px-3 py-2 text-sm outline-none focus:border-emerald-400 dark:border-emerald-900/50 dark:bg-emerald-950/20"
-                placeholder="ঐচ্ছিক"
-              />
-            </label>
-            <label className="space-y-1 sm:col-span-2">
-              <span className="text-xs font-semibold nz-muted">অর্থ</span>
-              <textarea
-                value={form.translation}
-                onChange={(event) => updateForm('translation', event.target.value)}
-                rows={2}
-                className="w-full rounded-xl border border-emerald-100 bg-white/80 px-3 py-2 text-sm leading-6 outline-none focus:border-emerald-400 dark:border-emerald-900/50 dark:bg-emerald-950/20"
-                required
-              />
-            </label>
-          </div>
-          <div className="flex justify-end">
-            <button type="submit" className="rounded-xl px-4 py-2 text-sm font-semibold nz-primary">
-              সংরক্ষণ করুন
-            </button>
-          </div>
-        </form>
-      )}
-
-      <div className="relative">
-        <div className="hidden flex-wrap gap-2 border-b border-emerald-100 pb-2 md:flex dark:border-emerald-900/30">
-          {categories.map((category) => (
-            <button
-              key={category.id}
-              type="button"
-              onClick={() => setActiveCategoryId(category.id)}
-              className={`rounded-t-lg px-4 py-2 text-sm transition ${
-                activeCategoryId === category.id ? 'nz-primary font-semibold' : 'nz-control nz-muted'
-              }`}
-            >
-              {category.nameBn}
-            </button>
-          ))}
-        </div>
-
-        <div className="md:hidden">
-          <button
-            type="button"
-            onClick={() => setIsDropdownOpen((value) => !value)}
-            className="flex w-full items-center justify-between rounded-xl px-4 py-2 nz-control nz-text"
-          >
-            <span>{activeCategory?.nameBn}</span>
-            <ChevronDown size={18} className={`transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
-          </button>
-          {isDropdownOpen && (
-            <div className="absolute left-0 right-0 z-30 mt-1 overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-xl dark:border-emerald-900/40 dark:bg-emerald-950">
-              {categories.map((category) => (
-                <button
-                  key={category.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveCategoryId(category.id);
-                    setIsDropdownOpen(false);
-                  }}
-                  className="w-full px-4 py-2 text-left text-sm nz-text hover:bg-emerald-50 dark:hover:bg-emerald-900/30"
-                >
-                  {category.nameBn}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="space-y-4">
-        {activeDuas.map((dua) => (
-          <DuaCard
-            key={dua.id}
-            dua={dua}
-            isRead={read[dua.id] || false}
-            onToggleRead={() => toggleRead(dua.id)}
-            onDelete={dua.isCustom ? () => deleteCustomDua(dua.id) : undefined}
-          />
-        ))}
-        {activeDuas.length === 0 && (
-          <div className="rounded-2xl py-8 text-center text-sm nz-card nz-muted">
-            এই ক্যাটাগরিতে এখনো কোনো দোয়া নেই।
-          </div>
-        )}
-      </div>
+    <div className="prayer-stack dua-cards">
+      {active.duas.map((dua, index) => <DuaCard key={dua.id} dua={dua} bn={bn} index={index + 1}
+        isRead={isDuaMarked(read, dua.id)} locked={locked} playing={speech?.id === dua.id && speech.playing}
+        speechNotice={speech?.id === dua.id && speech.notice ? SPEECH_COPY[speech.notice][bn ? 1 : 0] : undefined}
+        onToggleRead={() => { setStatus(''); toggleRead(dua.id); }} onListen={() => listen(dua)}
+        onDelete={dua.isCustom ? () => { stop(); setStatus(''); setDialog({ kind: 'remove', dua }); } : undefined} />)}
+      {!active.duas.length && <p className="prayer-glass prayer-muted">{t('There are no duas in this category yet.', 'এই বিভাগে এখনো কোনো দোয়া নেই।')}</p>}
     </div>
-  );
+
+    {dialog?.kind === 'add' && <PrayerDialog title={addLabel} description={t('Save the Arabic and its meaning together.', 'আরবি পাঠ ও অর্থ একসঙ্গে সংরক্ষণ করুন।')}
+      className="dua-dialog" onDismiss={() => setDialog(null)} initialFocus="#dua-arabic"
+      footer={<>{cancel}<button type="submit" form="dua-form" className="prayer-button prayer-primary" disabled={locked}>{t('Save dua', 'দোয়া সংরক্ষণ করুন')}</button></>}>
+      <form id="dua-form" className="prayer-stack" onSubmit={submit} noValidate>
+        <div className="dua-field">
+          <label htmlFor="dua-arabic">{t('Arabic text', 'আরবি পাঠ')}</label>
+          <textarea id="dua-arabic" className="prayer-field dua-arabic" rows={2} lang="ar" dir="rtl" value={draft.arabic} required
+            aria-invalid={invalid === 'arabic'} aria-describedby={invalid === 'arabic' ? 'dua-field-error' : undefined}
+            onChange={(event) => update('arabic', event.target.value)} />
+        </div>
+        <div className="dua-field">
+          <label htmlFor="dua-transliteration">{t('Transliteration (optional)', 'উচ্চারণ (ঐচ্ছিক)')}</label>
+          <input id="dua-transliteration" className="prayer-field" dir="auto" value={draft.transliteration} onChange={(event) => update('transliteration', event.target.value)} />
+        </div>
+        <div className="dua-field">
+          <label htmlFor="dua-translation">{t('Translation', 'অর্থ')}</label>
+          <textarea id="dua-translation" className="prayer-field" rows={2} dir="auto" value={draft.translation} required
+            aria-invalid={invalid === 'translation'} aria-describedby={invalid === 'translation' ? 'dua-field-error' : undefined}
+            onChange={(event) => update('translation', event.target.value)} />
+        </div>
+        <div className="dua-field">
+          <label htmlFor="dua-reference">{t('Reference (optional)', 'সূত্র (ঐচ্ছিক)')}</label>
+          <input id="dua-reference" className="prayer-field" dir="auto" value={draft.reference} onChange={(event) => update('reference', event.target.value)} />
+        </div>
+        {invalid && <p className="prayer-feedback" id="dua-field-error" role="alert">{invalid === 'arabic'
+          ? t('Enter the Arabic text.', 'আরবি পাঠ লিখুন।') : t('Enter the translation.', 'অর্থ লিখুন।')}</p>}
+        {alert}
+      </form>
+    </PrayerDialog>}
+
+    {dialog?.kind === 'remove' && <PrayerDialog variant="alert" title={t('Remove this dua?', 'এই দোয়া মুছবেন?')}
+      description={t('This removes the custom entry and its reading status from your collection.', 'নিজের এই দোয়া ও পড়ার চিহ্ন সংগ্রহ থেকে মুছে যাবে।')}
+      className="dua-dialog" onDismiss={() => setDialog(null)} initialFocus="#dua-cancel"
+      footer={<>{cancel}<button type="button" className="prayer-button prayer-primary" disabled={locked} onClick={() => {
+        if (!deleteCustomDua(dialog.dua.id, dialog.dua)) return;
+        setDialog(null);
+        setStatus(t('Custom dua removed.', 'নিজের দোয়া মুছে ফেলা হয়েছে।'));
+        requestAnimationFrame(() => picker.current?.focus());
+      }}>{removeLabel}</button></>}>
+      <div className="prayer-inset dua-remove-preview">
+        <p className="dua-arabic" dir="rtl" lang="ar" translate="no">{dialog.dua.arabic}</p>
+        {dialog.dua.transliteration && <p className="prayer-muted" dir="auto">{dialog.dua.transliteration}</p>}
+        {dialog.dua.reference && <p className="prayer-muted">{t('Source:', 'সূত্র:')} <bdi>{dialog.dua.reference}</bdi></p>}
+      </div>
+      {alert}
+    </PrayerDialog>}
+  </div>;
 }

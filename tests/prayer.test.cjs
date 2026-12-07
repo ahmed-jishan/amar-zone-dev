@@ -16,8 +16,12 @@ const { isWithinQuietHours, ownedNotificationIds } = require('@/lib/native/notif
 const { createPrayerAlarmReconciler } = require('@/lib/native/azan')
 const { QuranReader } = require('@/features/namaz/services/quranPlayerService')
 const { refreshPrayerLocation } = require('@/features/namaz/hooks/useLocationSync')
+const { formatDevicePrayerAddress, selectPrayerAddress } = require('@/lib/native/location')
+const { formatPrayerTime12h } = require('@/features/namaz/utils/prayerSchedule')
 const { fetchSurahAyahs } = require('@/features/namaz/utils/quranApi')
 const { SURAHS } = require('@/features/namaz/data/surahs')
+const { isLoggableDay, prayerMonthWeeks, shiftPrayerMonth, formatPrayerDay } = require('@/features/namaz/components/CalendarView/prayerDates')
+const { buildPrayerInsights } = require('@/features/namaz/utils/analyticsHelpers')
 
 const input = { latitude: 23.81, longitude: 90.41, timezone: 'Asia/Dhaka', date: '2026-11-17', method: 5, madhab: 'shafi' }
 const options = { enabled: true, azanEnabled: true, remindersEnabled: true, reminderMinutesBefore: 10,
@@ -119,6 +123,52 @@ test('Home and Namaz count live marks under the unchanged prayer log key', () =>
   assert.equal(localStorage.getItem('selfsync-namaz'), legacy)
 })
 
+test('prayer month browsing handles month ends and rejects unreal or future log dates', () => {
+  const now = new Date('2026-03-01T02:40:00Z')
+  const prayerToday = zonedDateKey(now, 'Asia/Dhaka')
+  assert.equal(zonedDateKey(now, 'America/Los_Angeles'), '2026-02-28')
+  assert.equal(prayerToday, '2026-03-01')
+  assert.equal(shiftPrayerMonth('2026-01-31', 1), '2026-02-01')
+  assert.equal(formatPrayerDay('2026-02-01', 'en'), 'Sunday, February 1, 2026')
+  assert.equal(prayerMonthWeeks('2028-02-29').flat().filter(Boolean).length, 29)
+  assert.equal(isLoggableDay('2026-02-29', prayerToday), false)
+  assert.equal(isLoggableDay('2026-03-02', prayerToday), false)
+  assert.equal(isLoggableDay('2026-03-01', prayerToday), true)
+})
+
+test('prayer insights count a missed-only day and resolve conflicting log aliases by timestamp', () => {
+  const logs = {
+    '2026-01-31': { Fajr: { status: 'onTime', markedAt: 50 } },
+    '2026-02-01': { Fajr: { status: 'onTime', markedAt: 100 }, fajr: { status: 'missed', markedAt: 200 } },
+    '2026-02-02': { Dhuhr: { status: 'pending', markedAt: 300 } },
+    '2026-02-03': { Fajr: { status: 'onTime', markedAt: 400 } },
+  }
+  const report = buildPrayerInsights(logs, '2026-02', '2026-02-02')
+  assert.equal(report.recordedDays, 1)
+  assert.equal(report.completed, 0)
+  assert.equal(report.completionRate, 0)
+  assert.equal(report.days[0].result.missed, 1)
+  assert.equal(report.days[1].result.marked, 0)
+  assert.equal(report.days[2].result, null)
+})
+
+test('pausing pending Quran playback prevents a late play promise from publishing playing', async () => {
+  const surah = SURAHS[0]
+  const pending = delayed()
+  const ayahs = [{ number: 1, numberInSurah: 1, arabic: 'Verified fixture text', bangla: 'Fixture translation' }]
+  const audio = { play: () => pending.promise, pause() {}, removeAttribute() {}, load() {} }
+  const reader = new QuranReader(async () => ayahs, () => audio)
+  await reader.select(surah)
+  const play = reader.play(1)
+  assert.equal(reader.snapshot().audioPending, true)
+  reader.pause()
+  pending.resolve()
+  await play
+  assert.equal(reader.snapshot().audioPending, false)
+  assert.equal(reader.snapshot().playing, false)
+  reader.close()
+})
+
 test('auto-location off never requests GPS and ignores a pending fix after manual opt-out', async () => {
   let calls = 0
   const fix = delayed(), manual = { ...input, source: 'manual' }, active = () => true
@@ -133,6 +183,66 @@ test('auto-location off never requests GPS and ignores a pending fix after manua
   assert.equal(await pending, false)
   assert.equal(calls, 1)
   assert.equal(usePrefsStore.getState().location, manual)
+})
+
+test('device address keeps available building and street details without inventing them for coarse GPS', () => {
+  const parts = { building: ' Sample House ', feature: '27', houseNumber: '27', road: 'Road 12', neighborhood: 'Test Sector',
+    city: 'Dhaka', district: ' dhaka ', country: 'Bangladesh', formatted: '27 Road 12, Test Sector, Dhaka' }
+  assert.deepEqual(formatDevicePrayerAddress(parts, 8), { label: 'Sample House, 27 Road 12, Test Sector, Dhaka, Bangladesh', precision: 'address' })
+  assert.deepEqual(formatDevicePrayerAddress(parts, 380), { label: 'Test Sector, Dhaka, Bangladesh', precision: 'area' })
+  assert.equal(formatDevicePrayerAddress({ formatted: '27 Road 12' }), null)
+  assert.deepEqual(formatDevicePrayerAddress({ road: 'Road 12', formatted: '27 Road 12, Test Sector' }, 8),
+    { label: '27 Road 12, Test Sector', precision: 'nearby' })
+  assert.deepEqual(formatDevicePrayerAddress({ feature: 'Sample Public Park', publicPlace: true, country: 'Bangladesh' }, 160),
+    { label: 'Sample Public Park, Bangladesh', precision: 'nearby' })
+  assert.deepEqual(formatDevicePrayerAddress({ building: 'Sample House', road: 'Road 12', houseNumber: '27' }, 160),
+    { label: 'Road 12', precision: 'nearby' })
+  assert.equal(formatDevicePrayerAddress({}, 8), null)
+})
+
+test('geocoder prefers a nearby complete address and downgrades distant houses to known places', () => {
+  const fix = { latitude: 23.81234, longitude: 90.41234, source: 'device', accuracy: 8 }
+  const closest = { houseNumber: '27/A', road: 'Example Road', city: 'Sample City', postalCode: '1207',
+    latitude: 23.81239, longitude: 90.41234 }
+  const far = { ...closest, houseNumber: '99', latitude: 23.81834 }
+  assert.deepEqual(selectPrayerAddress([{ city: 'Sample City' }, far, closest], fix),
+    { label: '27/A Example Road, Sample City 1207', precision: 'address' })
+  assert.deepEqual(selectPrayerAddress([far], fix), { label: 'Example Road, Sample City', precision: 'nearby' })
+  assert.deepEqual(selectPrayerAddress([closest], { ...fix, accuracy: 160 }), { label: 'Example Road, Sample City', precision: 'nearby' })
+  assert.deepEqual(selectPrayerAddress([far], { ...fix, accuracy: 160 }), { label: 'Sample City', precision: 'area' })
+  assert.deepEqual(selectPrayerAddress([{ ...closest, latitude: undefined }], fix, true),
+    { label: 'Sample City', precision: 'area' })
+})
+
+test('prayer clocks roll from noon into the afternoon and preserve the AM/PM period with Bengali digits', () => {
+  assert.equal(formatPrayerTime12h('00:00'), '12:00 AM')
+  assert.equal(formatPrayerTime12h('12:00'), '12:00 PM')
+  assert.equal(formatPrayerTime12h('13:00'), '1:00 PM')
+  assert.equal(formatPrayerTime12h('14:51'), '2:51 PM')
+  assert.equal(formatPrayerTime12h('14:51', { banglaDigits: true }), '২:৫১ PM')
+})
+
+test('prayer location saves only the accepted GPS fix and does not overwrite a replacement', async () => {
+  const original = usePrefsStore.getState()
+  usePrefsStore.setState({ autoDetectLocation: true })
+  try {
+    const fix = { latitude: 23.81234, longitude: 90.41234, accuracy: 8, updatedAt: 100, houseNumber: '27', displayName: 'Sample House' }
+    const saved = await refreshPrayerLocation(() => true, async () => fix)
+    assert.equal(saved, usePrefsStore.getState().location)
+    assert.equal(saved.accuracy, 8)
+    assert.equal(saved.source, 'device')
+    assert.equal(Object.hasOwn(saved, 'houseNumber'), false)
+    assert.equal(Object.hasOwn(saved, 'displayName'), false)
+    const pending = delayed()
+    const lookup = refreshPrayerLocation(() => true, () => pending.promise)
+    const replacement = { ...saved, latitude: 23.9 }
+    usePrefsStore.getState().setLocation(replacement)
+    pending.resolve(fix)
+    assert.equal(await lookup, false)
+    assert.equal(usePrefsStore.getState().location, replacement)
+  } finally {
+    usePrefsStore.setState({ autoDetectLocation: original.autoDetectLocation, location: original.location })
+  }
 })
 
 test('civil midnight does not cancel a future Isha belonging to the previous solar date', () => {

@@ -17,6 +17,7 @@ import { parseLocalDateKey } from '../../utils/dateHelpers';
 import { computePrayerTimeConfig } from '../../utils/azanJamatConfig';
 import PrayerReminderStatus from '../PrayerReminderStatus';
 import type { LegacyPrayerName, PrayerTimesResponse } from '../../types/prayer.types';
+import type { PrayerLocationSync } from '../../hooks/useLocationSync';
 import { PRAYER_NAMES, PRAYER_NAME_LABELS } from '../../constants/prayerNames';
 import { prayerEnd } from '../../utils/prayerSchedule';
 import '@/features/namaz/modes/modes-premium.css';
@@ -34,8 +35,7 @@ interface DashboardViewProps {
   days: PrayerTimesResponse[];
   onConfigure: () => void;
   prayerTimesResponse?: PrayerTimesResponse | null;
-  locationLabel?: string;
-  locationStatus?: string;
+  locationSync: PrayerLocationSync;
   onOpenQuran?: () => void;
   language: 'bn' | 'en';
 }
@@ -53,7 +53,7 @@ const COPY = {
   },
 };
 
-export default function DashboardView({ date: today, days, onConfigure, prayerTimesResponse, locationLabel, locationStatus, onOpenQuran, language }: DashboardViewProps) {
+export default function DashboardView({ date: today, days, onConfigure, prayerTimesResponse, locationSync, onOpenQuran, language }: DashboardViewProps) {
   const t = COPY[language];
   const bn = language === 'bn';
   const [editingTimes, setEditingTimes] = useState(false);
@@ -86,7 +86,7 @@ export default function DashboardView({ date: today, days, onConfigure, prayerTi
 
   return (
     <div className="sahn-stack">
-      <PrayerHorizon days={days} todaySchedule={prayerTimesResponse} language={language} locationLabel={locationLabel} locationStatus={locationStatus} onConfigure={onConfigure} />
+      <PrayerHorizon days={days} todaySchedule={prayerTimesResponse} language={language} locationSync={locationSync} onConfigure={onConfigure} />
 
       <div className="sahn-dashboard-columns">
         <div className="sahn-stack">

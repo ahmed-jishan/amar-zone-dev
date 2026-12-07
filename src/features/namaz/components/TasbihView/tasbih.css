@@ -1,0 +1,72 @@
+.tasbih-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--prayer-gap); }
+.tasbih-tool .tasbih-console { border-radius: clamp(1.2rem, 5vw, 2rem); }
+.tasbih-tool .tasbih-console, .tasbih-tool .tasbih-presets { min-inline-size: 0; }
+.tasbih-field { display: grid; gap: .32rem; min-width: 0; color: var(--prayer-ink); font-size: .88rem; font-weight: 690; }
+.tasbih-field .prayer-field { width: 100%; font-weight: 500; }
+.tasbih-field .tasbih-arabic-input { font-size: 1.22rem; line-height: 1.75; resize: vertical; }
+.tasbih-active { display: grid; justify-items: stretch; gap: .75rem; min-width: 0; }
+.tasbih-invocation { padding: .25rem .2rem .5rem; text-align: center; overflow-wrap: anywhere; }
+.tasbih-arabic, .tasbih-arabic-input { font-family: 'Noto Naskh Arabic', 'Traditional Arabic', 'Scheherazade New', serif; }
+.tasbih-arabic { font-size: clamp(1.45rem, 6vw, 2.55rem); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tasbih-invocation .prayer-title { margin-block: .15rem; }
+.tasbih-invocation .prayer-muted { white-space: pre-wrap; }
+
+.tasbih-tool .tasbih-pad.prayer-button {
+  display: grid;
+  grid-template: 'numbers dial' 1fr 'caption dial' auto / minmax(0, 1fr) auto;
+  justify-items: start;
+  gap: .45rem .55rem;
+  width: 100%;
+  min-height: clamp(7.35rem, 21vw, 10rem);
+  padding: clamp(.75rem, 3vw, 1.2rem);
+  text-align: start;
+  border-radius: clamp(1rem, 5vw, 1.55rem);
+  border-color: currentColor;
+  background: radial-gradient(ellipse at 93% 28%, rgb(255 255 255 / .13), transparent 65%), var(--prayer-accent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .2), inset 0 -3px 0 rgb(0 0 0 / .13);
+}
+.tasbih-tool .tasbih-pad[aria-disabled='true'] { cursor: default; }
+.tasbih-readout { grid-area: numbers; display: grid; align-self: end; min-width: 0; gap: .13rem; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.tasbih-count { font-size: clamp(2.55rem, 13vw, 4.2rem); line-height: 1.04; letter-spacing: -.045em; font-weight: 740; }
+.tasbih-count[data-wide='true'] { font-size: clamp(1.18rem, 5vw, 2.1rem); letter-spacing: -.026em; }
+.tasbih-gauge { grid-area: dial; display: grid; place-items: center; inline-size: clamp(4.25rem, 19vw, 7.3rem); }
+.tasbih-gauge > * { grid-area: 1 / 1; }
+.tasbih-gauge > svg:first-child { inline-size: 100%; }
+.tasbih-track { stroke: currentColor; opacity: .26; }
+.tasbih-pad-caption { grid-area: caption; padding: .16rem .5rem; border: 1px solid currentColor; border-radius: 50rem; }
+
+.tasbih-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .12rem .5rem; font-variant-numeric: tabular-nums; }
+.tasbih-status span { color: var(--prayer-accent); font-weight: 700; }
+.tasbih-adjustments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+.tasbih-options { display: flex; flex-wrap: wrap; gap: .4rem; }
+.tasbih-options > button { flex: 1 1 auto; }
+.tasbih-tool .prayer-button[aria-disabled='true']:not(.tasbih-pad) { opacity: .56; cursor: default; }
+.tasbih-presets .prayer-title { margin-block-start: .35rem; }
+.tasbih-preset-list { display: grid; gap: .4rem; min-width: 0; }
+.tasbih-preset-list li { min-width: 0; }
+.tasbih-tool .tasbih-preset {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  justify-content: start;
+  text-align: start;
+  row-gap: .15rem;
+  min-height: 56px;
+}
+.tasbih-preset-name { display: grid; gap: .12rem; min-width: 0; }
+.tasbih-preset-name .tasbih-arabic { font-size: 1.16rem; line-height: 1.46; text-align: start; }
+.tasbih-preset-name .tasbih-arabic[dir='rtl'] { text-align: left; }
+.tasbih-preset-progress { max-width: 6.5em; text-align: end; color: var(--prayer-muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
+.tasbih-tool .prayer-dialog .prayer-inset + .prayer-feedback { margin-block-start: .65rem; }
+
+@media (min-width: 55rem) {
+  .tasbih-layout { grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tasbih-arc { transition: stroke-dashoffset 115ms ease-out; }
+}
+.tasbih-tool .tasbih-pad[aria-disabled='true']:active { transform: none; }
+@media (forced-colors: active) {
+  .tasbih-tool .tasbih-pad.prayer-button { color: ButtonText; background: ButtonFace; border-color: ButtonText; }
+  .tasbih-arc { stroke: Highlight; }
+}

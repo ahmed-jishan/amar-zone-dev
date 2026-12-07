@@ -1,230 +1,92 @@
-import { PRAYER_NAMES, PRAYER_NAME_LABELS, normalizePrayerName } from '../constants/prayerNames';
-import type { HeatmapDay, WeeklyConsistencyPoint, WeaknessInsights } from '../types/analytics.types';
-import type { DailyPrayerLog, PrayerName, PrayerStatus } from '../types/prayer.types';
-import { formatLocalDateKey, parseLocalDateKey } from './dateHelpers';
-import { calculateCurrentStreak } from './streakCalculator';
+import { PRAYER_NAMES } from '../constants/prayerNames';
+import { getCompletedPrayerCount, getPrayerStatusFromLog } from '../store/logsStore';
+import type { DailyPrayerLog } from '../types/prayer.types';
+import { shiftDateKey } from './dateHelpers';
 
-const DONE: PrayerStatus[] = ['onTime', 'jamaat', 'late'];
-const TRACKED_PRAYERS = PRAYER_NAMES.map((name) => PRAYER_NAME_LABELS[name].en as PrayerName);
+type PrayerLogs = Record<string, DailyPrayerLog>;
 
-function dateKey(date: Date): string {
-  return formatLocalDateKey(date);
+export function shiftInsightMonth(month: string, offset: number): string {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const index = Math.max(12, year * 12 + monthNumber - 1 + offset);
+  return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String(index % 12 + 1).padStart(2, '0')}`;
 }
 
-function statusFor(log: DailyPrayerLog | undefined, prayer: string): PrayerStatus {
-  const canonical = normalizePrayerName(prayer) as PrayerName;
-  const legacy = PRAYER_NAME_LABELS[canonical]?.en as PrayerName | undefined;
-  return log?.[prayer as PrayerName]?.status ?? log?.[canonical]?.status ?? (legacy ? log?.[legacy]?.status : undefined) ?? 'pending';
+export function getInsightMonths(logs: PrayerLogs, today: string): string[] {
+  const currentMonth = today.slice(0, 7);
+  const months = new Set(Array.from({ length: 12 }, (_, index) => shiftInsightMonth(currentMonth, -index)));
+
+  for (const [date, log] of Object.entries(logs)) {
+    const month = date.slice(0, 7);
+    if (date > today || date < '0001-01-01' || months.has(month) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const instant = new Date(`${date}T00:00:00Z`);
+    if (Number.isFinite(+instant) && instant.toISOString().slice(0, 10) === date &&
+      PRAYER_NAMES.some((prayer) => getPrayerStatusFromLog(log, prayer) !== 'pending')) {
+      months.add(month);
+    }
+  }
+
+  return [...months].sort().reverse();
 }
 
-export function buildHeatmapData(logs: Record<string, DailyPrayerLog>, month = new Date()): HeatmapDay[] {
-  const year = month.getFullYear();
-  const monthIndex = month.getMonth();
-  const days = new Date(year, monthIndex + 1, 0).getDate();
+export function getInsightDay(log: DailyPrayerLog | undefined) {
+  const prayers = PRAYER_NAMES.map((prayer) => ({ prayer, status: getPrayerStatusFromLog(log, prayer) }));
+  const missed = prayers.filter(({ status }) => status === 'missed').length;
+  const unrecorded = prayers.filter(({ status }) => status === 'pending').length;
+  const marked = PRAYER_NAMES.length - unrecorded;
 
-  return Array.from({ length: days }, (_, index) => {
-    const date = new Date(year, monthIndex, index + 1);
-    const key = dateKey(date);
-    const completed = PRAYER_NAMES.filter((name) => DONE.includes(statusFor(logs[key], name))).length;
-    return { date: key, completed, total: PRAYER_NAMES.length, ratio: completed / PRAYER_NAMES.length };
-  });
+  return { prayers, missed, unrecorded, marked, completed: marked - missed };
 }
 
-export interface GeneratedHeatmapDay {
-  date: string;
-  completionRate: number;
-  completed: number;
-  total: number;
+export function getInsightStreak(logs: PrayerLogs, today: string): number {
+  let streak = 0;
+  for (let date = today; getCompletedPrayerCount(logs[date]) === PRAYER_NAMES.length; date = shiftDateKey(date, -1)) {
+    streak += 1;
+    if (date === '0001-01-01') break;
+  }
+  return streak;
 }
 
-export interface GeneratedConsistencyPoint {
-  prayer: PrayerName;
-  label: string;
-  percentage: number;
-  onTimeCount: number;
-  totalCount: number;
-}
+export function buildPrayerInsights(logs: PrayerLogs, month: string, today: string) {
+  const start = `${month}-01`;
+  const firstDay = new Date(`${start}T00:00:00Z`);
+  const lastDay = new Date(firstDay);
+  lastDay.setUTCMonth(firstDay.getUTCMonth() + 1, 0);
+  const last = lastDay.toISOString().slice(0, 10);
+  const end = today < last ? today : last;
+  const counts = PRAYER_NAMES.map((prayer) => ({ prayer, onTime: 0, jamaat: 0, late: 0, missed: 0 }));
+  let recordedDays = 0;
+  let fullDays = 0;
+  let completed = 0;
 
-export interface GeneratedWeaknessInsights {
-  mostMissedPrayer: PrayerName | null;
-  bestPrayer: PrayerName | null;
-  currentStreak: number;
-  completionRate: number;
-  totalDaysTracked: number;
-}
-
-export function generateHeatmapData(
-  logs: Record<string, DailyPrayerLog>,
-  month = new Date()
-): GeneratedHeatmapDay[] {
-  const year = month.getFullYear();
-  const monthIndex = month.getMonth();
-  const days = new Date(year, monthIndex + 1, 0).getDate();
-
-  // Collect all log keys for the visible month
-  const logKeysForMonth = Object.keys(logs).filter((key) => {
-    const parsed = parseLocalDateKey(key);
-    return parsed.getFullYear() === year && parsed.getMonth() === monthIndex;
-  });
-
-  // Build a map for quick lookup
-  const logMap = new Map(logKeysForMonth.map((key) => [key, logs[key]]));
-
-  // For each day in the month, use log if present, else empty
-  return Array.from({ length: days }, (_, index) => {
-    const date = new Date(year, monthIndex, index + 1);
-    const key = dateKey(date);
-    const log = logMap.get(key);
-    const completed = TRACKED_PRAYERS.filter((prayer) => DONE.includes(statusFor(log, prayer))).length;
-    const total = TRACKED_PRAYERS.length;
-    return {
-      date: key,
-      completionRate: Math.round((completed / total) * 100),
-      completed,
-      total,
-    };
-  });
-}
-
-export function generateConsistencyChartData(
-  logs: Record<string, DailyPrayerLog>
-): GeneratedConsistencyPoint[] {
-  const entries = Object.values(logs);
-
-  return TRACKED_PRAYERS.map((prayer) => {
-    const totalCount = entries.filter((log) => statusFor(log, prayer) !== 'pending').length;
-    const onTimeCount = entries.filter((log) => {
-      const status = statusFor(log, prayer);
-      return status === 'onTime' || status === 'jamaat';
-    }).length;
-
-    return {
-      prayer,
-      label: PRAYER_NAME_LABELS[prayer].bn,
-      percentage: totalCount ? Math.round((onTimeCount / totalCount) * 100) : 0,
-      onTimeCount,
-      totalCount,
-    };
-  });
-}
-
-export function buildWeeklyConsistencyData(
-  logs: Record<string, DailyPrayerLog>,
-  weeks = 8,
-  fromDate = new Date()
-): WeeklyConsistencyPoint[] {
-  return Array.from({ length: weeks }, (_, reverseIndex) => {
-    const index = weeks - reverseIndex - 1;
-    const weekEnd = new Date(fromDate);
-    weekEnd.setDate(fromDate.getDate() - index * 7);
-    const weekStart = new Date(weekEnd);
-    weekStart.setDate(weekEnd.getDate() - 6);
-
-    let onTime = 0;
-    let completed = 0;
-    let total = 0;
-
-    for (let i = 0; i < 7; i += 1) {
-      const day = new Date(weekStart);
-      day.setDate(weekStart.getDate() + i);
-      const log = logs[dateKey(day)];
-      PRAYER_NAMES.forEach((name) => {
-        const status = statusFor(log, name);
-        if (status !== 'pending') total += 1;
-        if (status === 'onTime' || status === 'jamaat') onTime += 1;
-        if (DONE.includes(status)) completed += 1;
+  const days = Array.from({ length: lastDay.getUTCDate() }, (_, index) => {
+    const date = `${month}-${String(index + 1).padStart(2, '0')}`;
+    const result = date <= today ? getInsightDay(logs[date]) : null;
+    if (result?.marked) {
+      recordedDays += 1;
+      completed += result.completed;
+      if (result.completed === PRAYER_NAMES.length) fullDays += 1;
+      result.prayers.forEach(({ status }, prayerIndex) => {
+        if (status !== 'pending') counts[prayerIndex][status] += 1;
       });
     }
-
-    const denominator = Math.max(total, 1);
-    return {
-      weekStart: dateKey(weekStart),
-      onTimePercent: Math.round((onTime / denominator) * 100),
-      completedPercent: Math.round((completed / denominator) * 100),
-      totalLogged: total,
-    };
-  });
-}
-
-export function getWeaknessInsights(logs: Record<string, DailyPrayerLog>): WeaknessInsights {
-  const totals = new Map<PrayerName, { missed: number; completed: number; total: number }>();
-
-  PRAYER_NAMES.forEach((name) => totals.set(name, { missed: 0, completed: 0, total: 0 }));
-  Object.values(logs).forEach((log) => {
-    PRAYER_NAMES.forEach((name) => {
-      const status = statusFor(log, name);
-      const current = totals.get(name)!;
-      if (status !== 'pending') current.total += 1;
-      if (status === 'missed') current.missed += 1;
-      if (DONE.includes(status)) current.completed += 1;
-    });
+    return { date, result };
   });
 
-  const rows = Array.from(totals.entries());
-  const mostMissed = rows
-    .map(([prayer, value]) => ({
-      prayer,
-      missedCount: value.missed,
-      totalCount: value.total,
-      missedPercent: value.total ? Math.round((value.missed / value.total) * 100) : 0,
-    }))
-    .sort((a, b) => b.missedCount - a.missedCount)[0];
-
-  const bestConsistency = rows
-    .map(([prayer, value]) => ({
-      prayer,
-      completedPercent: value.total ? Math.round((value.completed / value.total) * 100) : 0,
-    }))
-    .sort((a, b) => b.completedPercent - a.completedPercent)[0];
+  const prayers = counts.map(({ prayer, onTime, jamaat, late, missed }) => {
+    const punctual = onTime + jamaat;
+    const completed = punctual + late;
+    const marked = completed + missed;
+    return { prayer, punctual, late, missed, marked, completed, onTimeRate: marked ? Math.round(punctual / marked * 100) : null };
+  });
+  const highestCompletion = Math.max(0, ...prayers.map(({ completed, marked }) => marked ? completed / marked : 0));
+  const bestPrayers = prayers.filter(({ completed, marked }) => completed > 0 && completed / marked === highestCompletion);
+  const slots = recordedDays * PRAYER_NAMES.length;
 
   return {
-    mostMissed,
-    bestConsistency,
-    currentStreak: calculateCurrentStreak(logs),
-    totalDaysTracked: Object.keys(logs).length,
+    start, end, firstWeekday: firstDay.getUTCDay(), days, prayers, bestPrayers,
+    elapsedDays: days.filter(({ result }) => result !== null).length,
+    recordedDays, fullDays, completed, slots, completionRate: slots ? Math.round(completed / slots * 100) : null,
   };
 }
 
-export function generateWeaknessInsights(
-  logs: Record<string, DailyPrayerLog>,
-  month = new Date()
-): GeneratedWeaknessInsights {
-  const totals = new Map<PrayerName, { missed: number; completed: number; total: number }>();
-  TRACKED_PRAYERS.forEach((prayer) => totals.set(prayer, { missed: 0, completed: 0, total: 0 }));
-
-  Object.values(logs).forEach((log) => {
-    TRACKED_PRAYERS.forEach((prayer) => {
-      const status = statusFor(log, prayer);
-      const current = totals.get(prayer)!;
-      if (status !== 'pending') current.total += 1;
-      if (status === 'missed') current.missed += 1;
-      if (DONE.includes(status)) current.completed += 1;
-    });
-  });
-
-  const rows = Array.from(totals.entries());
-  const mostMissed = rows
-    .filter(([, value]) => value.missed > 0)
-    .sort(([, a], [, b]) => b.missed - a.missed)[0]?.[0] ?? null;
-  const bestPrayer = rows
-    .filter(([, value]) => value.total > 0 && value.completed > 0)
-    .sort(([, a], [, b]) => (b.completed / b.total) - (a.completed / a.total))[0]?.[0] ?? null;
-
-  const monthRows = Object.entries(logs).filter(([key]) => {
-    const parsed = parseLocalDateKey(key);
-    return parsed.getFullYear() === month.getFullYear() && parsed.getMonth() === month.getMonth();
-  });
-  const totalSlots = monthRows.length * TRACKED_PRAYERS.length;
-  const completedSlots = monthRows.reduce(
-    (sum, [, log]) => sum + TRACKED_PRAYERS.filter((prayer) => DONE.includes(statusFor(log, prayer))).length,
-    0
-  );
-
-  return {
-    mostMissedPrayer: mostMissed,
-    bestPrayer,
-    currentStreak: calculateCurrentStreak(logs),
-    completionRate: totalSlots ? Math.round((completedSlots / totalSlots) * 100) : 0,
-    totalDaysTracked: Object.keys(logs).length,
-  };
-}
+export type PrayerInsightReport = ReturnType<typeof buildPrayerInsights>;

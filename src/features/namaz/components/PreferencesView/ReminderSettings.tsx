@@ -1,128 +1,63 @@
 'use client';
 
-import { Bell, BellOff, Loader2 } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
+import { Bell } from 'lucide-react';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { usePrefsStore } from '../../store/prefsStore';
 import { useNotifications } from '../../hooks/useNotifications';
+import { PreferenceSwitch } from './PreferenceControls';
+
+const REMINDER_MINUTES = [5, 10, 15, 20, 25, 30];
 
 export default function ReminderSettings() {
-  const remindersEnabled = usePrefsStore((state) => state.remindersEnabled);
-  const reminderMinutesBefore = usePrefsStore((state) => state.reminderMinutesBefore);
-  const setReminderPrefs = usePrefsStore((state) => state.setReminderPrefs);
+  const enabled = usePrefsStore(s => s.remindersEnabled);
+  const minutes = usePrefsStore(s => s.reminderMinutesBefore);
+  const setReminderPrefs = usePrefsStore(s => s.setReminderPrefs);
+  const bn = useSettingsStore(s => s.language === 'bn');
   const { permission, enable, disable } = useNotifications();
-  const [isLoading, setIsLoading] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [feedback, setFeedback] = useState<'permission' | 'error' | null>(null);
+  const validMinutes = Number.isInteger(minutes) && minutes >= 0 && minutes <= 60;
+  const minuteOptions = validMinutes && !REMINDER_MINUTES.includes(minutes)
+    ? [...REMINDER_MINUTES, minutes].sort((a, b) => a - b)
+    : REMINDER_MINUTES;
 
-  const handleToggle = useCallback(async () => {
-    setIsLoading(true);
-
+  async function toggle(next: boolean) {
+    setFeedback(null);
     try {
-      if (remindersEnabled) {
-        disable();
-      } else {
-        const permissionResult = await enable();
-        if (permissionResult !== 'granted') {
-          alert('Notification permission is denied. Enable notifications from your phone settings, then try again.');
-        }
+      if (!next) disable();
+      else {
+        setPending(true);
+        if (await enable() !== 'granted') setFeedback('permission');
       }
-    } catch (error) {
-      console.error('Error toggling reminders:', error);
-      alert('An error occurred while toggling reminders.');
+    } catch {
+      setFeedback('error');
     } finally {
-      setIsLoading(false);
+      setPending(false);
     }
-  }, [disable, enable, remindersEnabled]);
+  }
 
-  const handleMinutesChange = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      const newMinutes = Number(event.target.value);
-      // Keep current enabled state, only update minutes
-      setReminderPrefs(remindersEnabled, newMinutes);
-    },
-    [remindersEnabled, setReminderPrefs]
-  );
+  const message = pending ? (bn ? 'নোটিফিকেশনের অনুমতি যাচাই হচ্ছে...' : 'Checking notification permission...')
+    : feedback === 'error' ? (bn ? 'রিমাইন্ডার বদলানো যায়নি। আবার চেষ্টা করুন।' : 'Could not update reminders. Try again.')
+    : (feedback === 'permission' || enabled) && permission !== 'granted'
+      ? (bn ? 'ডিভাইস বা ব্রাউজার সেটিংসে নোটিফিকেশনের অনুমতি দিন।' : 'Allow notifications in device or browser settings.')
+      : '';
 
-  return (
-    <section className="rounded-2xl p-5 space-y-4 nz-card">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h3 className="text-lg font-semibold nz-text">Prayer Reminders</h3>
-          <p className="text-sm nz-muted">Browser notifications before each prayer time.</p>
-        </div>
-        <button
-          type="button"
-          onClick={handleToggle}
-          disabled={isLoading}
-          aria-pressed={remindersEnabled}
-          className={`relative inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${
-            remindersEnabled ? 'nz-primary' : 'nz-control'
-          }`}
-        >
-          {isLoading ? (
-            <>
-              <Loader2 size={16} className="animate-spin" />
-              <span>Loading...</span>
-            </>
-          ) : (
-            <>
-              {remindersEnabled ? <Bell size={16} /> : <BellOff size={16} />}
-              <span>{remindersEnabled ? 'On' : 'Off'}</span>
-            </>
-          )}
-        </button>
-      </div>
-
-      {/* Minutes Before Prayer */}
-      <label className="block">
-        <span className="text-sm font-medium nz-text">Minutes before prayer</span>
-        <input
-          type="number"
-          min={0}
-          max={60}
-          value={reminderMinutesBefore}
-          onChange={handleMinutesChange}
-          disabled={!remindersEnabled || isLoading}
-          className="mt-2 w-full rounded-xl px-3 py-2 outline-none disabled:opacity-50 nz-control"
-        />
-      </label>
-
-      {/* Status Display */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl p-3 nz-soft">
-          <p className="text-xs font-semibold uppercase tracking-wide nz-muted">Status</p>
-          <p className={`mt-1 text-lg font-bold ${remindersEnabled ? 'text-emerald-600' : 'nz-muted'}`}>
-            {remindersEnabled ? 'ON' : 'OFF'}
-          </p>
-        </div>
-        <div className="rounded-xl p-3 nz-soft">
-          <p className="text-xs font-semibold uppercase tracking-wide nz-muted">Permission</p>
-          <p className={`mt-1 text-sm font-semibold ${
-            permission === 'granted' ? 'text-emerald-600' :
-            permission === 'denied' ? 'text-red-600' :
-            'text-amber-600'
-          }`}>
-            {permission === 'granted' ? 'Granted' :
-             permission === 'denied' ? 'Denied' :
-             'Ask'}
-          </p>
-        </div>
-      </div>
-
-      {/* Permission Warning */}
-      {remindersEnabled && permission !== 'granted' && (
-        <div className="rounded-lg p-3 bg-amber-50 border border-amber-200 text-xs text-amber-700">
-          <p className="font-semibold mb-1">⚠️ Permission Required</p>
-          <p>Notification permission must be granted for prayer reminders to work. Click the toggle above to enable.</p>
-        </div>
-      )}
-
-      {/* Success Indicator */}
-      {remindersEnabled && permission === 'granted' && (
-        <div className="rounded-lg p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
-          <p className="font-semibold">Notifications allowed</p>
-          <p>Requested lead time: {reminderMinutesBefore} minutes. Availability depends on the schedule and device settings.</p>
-        </div>
-      )}
-    </section>
-  );
+  return <div className="nprefs-switch-group">
+    <PreferenceSwitch icon={Bell} label={bn ? 'রিমাইন্ডার' : 'Reminders'} checked={enabled} pending={pending} onChange={toggle}
+      description={bn ? 'ওয়াক্ত শুরুর আগে নোটিফিকেশন পান।' : 'Request a notification before prayer starts.'} />
+    {enabled && <label className="nprefs-field">
+      <span>{bn ? 'ওয়াক্তের কত মিনিট আগে' : 'Minutes before prayer'}</span>
+      <select className="prayer-field" value={validMinutes ? minutes : ''} onChange={event => {
+        const value = Number(event.target.value);
+        if (minuteOptions.includes(value)) setReminderPrefs(true, value);
+      }}>
+        {!validMinutes && <option value="" disabled>{bn ? 'সময় বেছে নিন' : 'Choose a lead time'}</option>}
+        {minuteOptions.map(value => <option key={value} value={value}>
+          {bn ? `${value.toLocaleString('bn-BD')} মিনিট` : `${value} min`}
+        </option>)}
+      </select>
+    </label>}
+    <p className="prayer-feedback nprefs-feedback" role="status" data-tone={!pending && message ? 'warning' : undefined}>{message}</p>
+  </div>;
 }

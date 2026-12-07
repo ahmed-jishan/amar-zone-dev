@@ -1,0 +1,266 @@
+.nprefs {
+  color: var(--prayer-ink);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.nprefs .nprefs-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22.5rem), 1fr));
+  align-items: start;
+  gap: var(--prayer-gap);
+  min-inline-size: 0;
+}
+
+.nprefs .nprefs-card {
+  position: relative;
+  display: grid;
+  gap: clamp(.68rem, 2vw, 1rem);
+  min-inline-size: 0;
+}
+
+.nprefs .nprefs-card > *, .nprefs .nprefs-card-head > div { min-inline-size: 0; }
+
+.nprefs .nprefs-card-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: .68rem;
+}
+
+.nprefs .nprefs-card-head p { margin-block-start: .14rem; }
+
+.nprefs .nprefs-card-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border: 1px solid var(--prayer-line);
+  border-radius: .85rem;
+  color: var(--prayer-accent);
+  background: var(--prayer-soft);
+  box-shadow: inset 0 1px var(--prayer-rim);
+}
+
+.nprefs .nprefs-location-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  background: linear-gradient(115deg, var(--prayer-paper) 15%, var(--prayer-wash));
+}
+
+.nprefs .nprefs-location-summary dl { display: grid; gap: .6rem; min-inline-size: 0; }
+.nprefs .nprefs-location-summary dt { color: var(--prayer-muted); font-size: .81rem; font-weight: 650; }
+.nprefs .nprefs-location-summary dd { color: var(--prayer-ink); font-weight: 680; }
+.nprefs .nprefs-location-summary .prayer-tag { margin-block-start: .33rem; color: var(--prayer-accent); }
+.nprefs .nprefs-location-value { font-size: clamp(1.01rem, 2.9vw, 1.28rem); line-height: 1.3; }
+.nprefs .nprefs-location-summary .nprefs-location-note { margin-block-start: .28rem; color: var(--prayer-muted); font-size: .83rem; font-weight: 500; }
+
+.nprefs .nprefs-location-mark {
+  display: grid;
+  place-items: center;
+  inline-size: clamp(3rem, 11vw, 5.2rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--prayer-accent);
+  background: radial-gradient(circle, var(--prayer-paper) 36%, transparent 38%),
+    repeating-radial-gradient(circle, transparent 0 8px, var(--prayer-line) 9px 10px, transparent 11px 16px);
+}
+
+.nprefs .nprefs-location-action { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-start; }
+
+.nprefs .nprefs-field {
+  min-inline-size: 0;
+  display: grid;
+  gap: .28rem;
+}
+
+.nprefs .nprefs-field > :is(label, span), .nprefs .nprefs-choice-set > legend {
+  color: var(--prayer-ink);
+  font-size: .92rem;
+  font-weight: 700;
+}
+
+.nprefs .nprefs-field > :is(input, select) { inline-size: 100%; }
+.nprefs select.prayer-field { padding-inline-end: .45rem; }
+.nprefs select.prayer-field option { color: var(--prayer-ink); background: var(--prayer-paper); }
+.nprefs .nprefs-field > p { font-size: .84rem; }
+.nprefs [data-invalid='true'] { color: var(--prayer-danger, var(--prayer-ink)); }
+
+.nprefs .nprefs-location-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: .8rem;
+  position: relative;
+}
+
+.nprefs .nprefs-location-form > :is(.nprefs-feedback, :last-child) { grid-column: 1 / -1; }
+
+.nprefs .nprefs-switch-list {
+  border-block: 1px solid var(--prayer-line);
+  min-inline-size: 0;
+}
+
+.nprefs .nprefs-switch-group {
+  display: grid;
+  gap: .5rem;
+  min-inline-size: 0;
+  position: relative;
+  padding-block: .32rem;
+}
+
+.nprefs .nprefs-switch-group + .nprefs-switch-group { border-block-start: 1px solid var(--prayer-line); }
+.nprefs .nprefs-switch-group > :not(.nprefs-switch-row):not(:empty) { margin-block-end: .38rem; }
+
+.nprefs .nprefs-switch-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 2.8rem;
+  gap: clamp(.42rem, 2vw, .68rem);
+  align-items: center;
+  min-inline-size: 0;
+  min-block-size: 50px;
+  padding-block: .25rem;
+  cursor: pointer;
+}
+
+.nprefs .nprefs-switch-row > svg { color: var(--prayer-accent); }
+.nprefs .nprefs-switch-row[data-pending] { cursor: progress; }
+.nprefs .nprefs-switch-copy { min-inline-size: 0; display: grid; gap: .11rem; }
+.nprefs .nprefs-switch-copy > strong { font-size: .94rem; font-weight: 710; }
+.nprefs .nprefs-switch-copy > span { font-size: .84rem; line-height: 1.42; }
+
+.nprefs :is(.nprefs-switch-input, .nprefs-switch-track) { grid-area: 1 / 3; inline-size: 100%; }
+.nprefs .nprefs-switch-input { opacity: 0; margin: 0; block-size: 44px; z-index: 1; cursor: inherit; }
+
+.nprefs .nprefs-switch-track {
+  position: relative;
+  pointer-events: none;
+  block-size: 1.6rem;
+  border: 1px solid var(--prayer-field-line, var(--prayer-accent));
+  border-radius: 1rem;
+  background: var(--prayer-paper);
+  color: var(--prayer-muted);
+}
+
+.nprefs .nprefs-switch-track::after {
+  content: '';
+  position: absolute;
+  inset-block-start: .2rem;
+  inset-inline-start: .21rem;
+  inline-size: 1.08rem;
+  block-size: 1.08rem;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.nprefs .nprefs-switch-input:checked + .nprefs-switch-track {
+  border-color: var(--prayer-accent);
+  background: var(--prayer-accent);
+  color: var(--prayer-on-accent);
+}
+
+.nprefs .nprefs-switch-input:checked + .nprefs-switch-track::after { inset-inline-start: calc(100% - 1.29rem); }
+.nprefs .nprefs-switch-input:focus-visible + .nprefs-switch-track { outline: 2px solid var(--prayer-accent); outline-offset: 3px; }
+
+.nprefs .nprefs-choice-set { min-inline-size: 0; }
+.nprefs .nprefs-choice-set > legend { max-inline-size: 100%; margin-block-end: .35rem; }
+.nprefs .nprefs-choice-set > .prayer-muted { margin-block-start: .42rem; font-size: .84rem; }
+
+.nprefs .nprefs-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.8rem), 1fr));
+  gap: .32rem;
+}
+
+.nprefs .nprefs-choices-compact { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.6rem), 1fr)); }
+
+.nprefs .nprefs-choice {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  min-inline-size: 0;
+  min-block-size: 46px;
+  padding: .36rem .47rem;
+  border: 1px solid var(--prayer-line);
+  border-radius: .72rem;
+  background: var(--prayer-paper);
+  color: var(--prayer-ink);
+  font-size: .86rem;
+  font-weight: 670;
+  line-height: 1.36;
+  cursor: pointer;
+}
+
+.nprefs .nprefs-choice :is(input, svg) { flex: none; }
+.nprefs .nprefs-choice > span { min-inline-size: 0; }
+.nprefs .nprefs-choice > input { inline-size: 1rem; block-size: 1rem; accent-color: var(--prayer-accent); margin: 0; }
+.nprefs .nprefs-choice > svg { color: var(--prayer-accent); }
+.nprefs .nprefs-choice:has(:checked) { border-color: var(--prayer-accent); background: var(--prayer-soft); box-shadow: inset 0 -2px var(--prayer-accent); }
+
+@supports selector(:has(input:focus-visible)) {
+  .nprefs .nprefs-choice:has(input:focus-visible) { outline: 2px solid var(--prayer-accent); outline-offset: 2px; }
+  .nprefs .nprefs-choice > input:focus-visible { outline: none; }
+}
+
+.nprefs .nprefs-mode-detail { display: grid; gap: .48rem; position: relative; }
+.nprefs .nprefs-progress-label { font-weight: 700; }
+.nprefs .nprefs-progress { inline-size: 100%; block-size: .57rem; accent-color: var(--prayer-accent); }
+.nprefs .nprefs-qasr { display: grid; gap: .28rem; }
+.nprefs .nprefs-qasr ul { display: flex; flex-wrap: wrap; gap: .3rem; }
+
+.nprefs .nprefs-feedback { margin: 0; }
+.nprefs .nprefs-feedback[data-tone='warning'] { border-inline-start: 3px solid var(--prayer-danger, var(--prayer-accent)); }
+.nprefs .nprefs-feedback:empty {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.nprefs .nprefs-delivery > section { background: var(--prayer-soft); }
+.nprefs .nprefs-delivery button { max-inline-size: 100%; }
+
+.nprefs .nprefs-playback {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.nprefs .nprefs-playback > header { flex: 1 1 18rem; }
+.nprefs .nprefs-playback > label { flex: 1 1 16rem; max-inline-size: 29rem; }
+
+@media (min-width: 440px) {
+  .nprefs .nprefs-location-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 400px) {
+  .nprefs .nprefs-location-action > button { inline-size: 100%; }
+}
+
+@media (max-height: 500px) {
+  .nprefs .prayer-tool-hero { min-block-size: 0; }
+  .nprefs .nprefs-location-form { gap: .58rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nprefs .nprefs-switch-track::after { transition: inset-inline-start 150ms ease; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .nprefs .nprefs-location-summary { background: var(--prayer-paper); }
+  .nprefs .nprefs-location-mark { background: none; }
+}
+
+@media (forced-colors: active) {
+  .nprefs .nprefs-switch-track { forced-color-adjust: none; background: Canvas; border-color: CanvasText; color: CanvasText; }
+  .nprefs .nprefs-switch-input:checked + .nprefs-switch-track { background: Highlight; border-color: Highlight; color: HighlightText; }
+  .nprefs .nprefs-switch-input:focus-visible + .nprefs-switch-track, .nprefs .nprefs-choice:has(input:focus-visible) { outline-color: Highlight; }
+  .nprefs .nprefs-choice:has(:checked) { border-color: Highlight; }
+}

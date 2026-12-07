@@ -9,20 +9,15 @@
         "arabic": "أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ",
         "transliteration": "Asbahna wa asbahal mulku lillah",
         "translation": "We have entered morning and all sovereignty belongs to Allah.",
-        "reference": "Sahih Musli"
+        "translationBn": "আমরা সকালে উপনীত হয়েছি, আর সমস্ত রাজত্ব আল্লাহরই।",
+        "reference": "Sahih Muslim"
       },
       {
         "id": "morning-2",
         "arabic": "اللَّهُمَّ بِكَ أَصْبَحْنَا وَبِكَ أَمْسَيْنَا",
         "transliteration": "Allahumma bika asbahna wa bika amsayna",
         "translation": "O Allah, by You we enter morning and by You we enter evening.",
-        "reference": "Abu Dawud"
-      },
-      {
-        "id": "morning-3",
-        "arabic": "اللَّهُمَّ بِكَ أَصْبَحْنَا وَبِكَ أَمْسَيْنَا",
-        "transliteration": "Allahumma bika asbahna wa bika amsayna",
-        "translation": "O Allah, by You we enter morning and by You we enter evening.",
+        "translationBn": "হে আল্লাহ, আপনার মাধ্যমেই আমরা সকালে উপনীত হই, আর আপনার মাধ্যমেই আমরা সন্ধ্যায় উপনীত হই।",
         "reference": "Abu Dawud"
       }
     ]
@@ -37,6 +32,7 @@
         "arabic": "أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ",
         "transliteration": "Amsayna wa amsal mulku lillah",
         "translation": "We have entered evening and all sovereignty belongs to Allah.",
+        "translationBn": "আমরা সন্ধ্যায় উপনীত হয়েছি, আর সমস্ত রাজত্ব আল্লাহরই।",
         "reference": "Sahih Muslim"
       }
     ]
@@ -51,6 +47,7 @@
         "arabic": "سُبْحَانَ الَّذِي سَخَّرَ لَنَا هَذَا",
         "transliteration": "Subhanalladhi sakhkhara lana hadha",
         "translation": "Glory be to the One who has subjected this to us.",
+        "translationBn": "পবিত্র ও মহিমান্বিত তিনি, যিনি একে আমাদের বশীভূত করেছেন।",
         "reference": "Quran 43:13"
       }
     ]

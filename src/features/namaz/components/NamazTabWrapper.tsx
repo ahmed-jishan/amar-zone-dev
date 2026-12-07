@@ -2,7 +2,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Sun, Settings2 } from 'lucide-react';
 import PrayerNav, { prayerTabName, type ActiveTab } from './PrayerNav';
 import DashboardView from './DashboardView';
@@ -12,10 +12,11 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import SafeRender from '@/components/shared/SafeRender';
 import '../namaz-globals.css';
 import '../namaz-sanctuary.css';
+import '../prayer-tools.css';
 
 function TabLoading() {
   const bn = useSettingsStore(s => s.language === 'bn');
-  return <div className="sahn-card p-4 text-sm" role="status">{bn ? 'খোলা হচ্ছে…' : 'Opening…'}</div>;
+  return <div className="prayer-glass prayer-muted" role="status">{bn ? 'খোলা হচ্ছে…' : 'Opening…'}</div>;
 }
 
 const LogsView = dynamic(() => import('./LogsView'), { loading: TabLoading });
@@ -29,12 +30,14 @@ const PreferencesView = dynamic(() => import('./PreferencesView'), { loading: Ta
 
 export function NamazTabWrapper() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [recordDay, setRecordDay] = useState<string>();
   const previousTab = useRef<ActiveTab>('dashboard');
   const panel = useRef<HTMLElement>(null);
   const language = useSettingsStore(s => s.language);
   const bn = language === 'bn';
-  const locationSync = useLocationSync();
+  const locationSync = useLocationSync(language);
   const { data: prayerTimes, days, date } = usePrayerTimes();
+  const tool = activeTab === 'dashboard' || activeTab === 'qibla' ? undefined : activeTab;
 
   const handleTabChange = useCallback((tab: ActiveTab) => {
     setActiveTab(tab);
@@ -52,7 +55,7 @@ export function NamazTabWrapper() {
     };
   }, [handleTabChange]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (previousTab.current === activeTab) return;
     previousTab.current = activeTab;
     const scroller = panel.current?.closest('.shell-content');
@@ -64,22 +67,24 @@ export function NamazTabWrapper() {
     const back = (event: Event) => {
       if (event.defaultPrevented || activeTab === 'dashboard') return;
       event.preventDefault();
-      setActiveTab('dashboard');
+      const localBack = panel.current?.querySelector<HTMLButtonElement>('button[data-prayer-back]:not(:disabled)');
+      if (localBack?.getClientRects().length) localBack.click();
+      else setActiveTab('dashboard');
     };
     window.addEventListener('selfsync:back', back);
     return () => window.removeEventListener('selfsync:back', back);
   }, [activeTab]);
 
   return (
-    <div className="namaz-root sahn-root">
+    <div className="namaz-root sahn-root" data-prayer-tool={tool}>
       <PrayerNav activeTab={activeTab} onTabChange={handleTabChange} language={language} />
-      <header className="sahn-header sahn-width">
+      {!tool && <header className="sahn-header sahn-width">
         <div>
           <p className="sahn-kicker"><Sun aria-hidden="true" size={15} />{bn ? 'ইবাদতের সময়' : 'A space for prayer'}</p>
           <h1>{bn ? 'নামাজ' : 'Namaz'}</h1>
         </div>
         {activeTab === 'dashboard' && <button type="button" className="sahn-button" onClick={() => handleTabChange('preferences')}><Settings2 aria-hidden="true" size={16} />{bn ? 'সময় ও পদ্ধতি' : 'Time & method'}</button>}
-      </header>
+      </header>}
       <section className="sahn-width sahn-panel" tabIndex={-1} aria-label={prayerTabName(activeTab, language)} ref={panel}>
               <SafeRender
                 key={activeTab}
@@ -91,21 +96,20 @@ export function NamazTabWrapper() {
                     prayerTimesResponse={prayerTimes}
                     date={date}
                     days={days}
-                    locationLabel={locationSync.label ? `${locationSync.location.source === 'device' ? (language === 'bn' ? 'সংরক্ষিত GPS' : 'Saved GPS') : (language === 'bn' ? 'ম্যানুয়াল' : 'Manual')}: ${locationSync.label}` : ''}
-                    locationStatus={locationSync.status}
+                    locationSync={locationSync}
                     onConfigure={() => handleTabChange('preferences')}
                     onOpenQuran={() => handleTabChange('quran')}
                     language={language}
                   />
                 )}
-                {activeTab === 'logs' && <LogsView today={date} />}
-                {activeTab === 'calendar' && <CalendarView today={date} />}
+                {activeTab === 'logs' && <LogsView today={date} initialDay={recordDay} onOpenCalendar={day => { setRecordDay(day); handleTabChange('calendar'); }} />}
+                {activeTab === 'calendar' && <CalendarView today={date} initialDay={recordDay} onOpenLogs={day => { setRecordDay(day); handleTabChange('logs'); }} />}
                 {activeTab === 'qibla' && <QiblaView language={language} detecting={locationSync.status === 'loading'} onConfigure={() => handleTabChange('preferences')} />}
                 {activeTab === 'tasbih' && <TasbihView />}
                 {activeTab === 'dua' && <DuaView />}
                 {activeTab === 'quran' && <QuranView />}
-                {activeTab === 'insights' && <InsightsView />}
-                {activeTab === 'preferences' && <PreferencesView />}
+                {activeTab === 'insights' && <InsightsView today={date} />}
+                {activeTab === 'preferences' && <PreferencesView locationSync={locationSync} />}
               </SafeRender>
       </section>
 

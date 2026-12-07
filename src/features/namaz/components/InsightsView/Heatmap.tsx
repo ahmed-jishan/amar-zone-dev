@@ -1,165 +1,130 @@
-'use client';
+import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { CalendarDays, ChevronDown, Minus, X } from 'lucide-react';
+import type { Language } from '@/features/settings/store/settingsStore';
+import { PRAYER_NAMES } from '../../constants/prayerNames';
+import type { PrayerInsightReport } from '../../utils/analyticsHelpers';
+import { insightsFormat } from './format';
 
-import { useMemo, useState } from 'react';
-import { formatLocalDateKey } from '../../utils/dateHelpers';
-import { generateHeatmapData } from '../../utils/analyticsHelpers';
-import type { DailyPrayerLog } from '../../types/prayer.types';
-
-const DAY_LABELS_BN = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহ', 'শুক্র', 'শনি'];
-
-const HM_COLOR: Record<number, { bg: string; border: string }> = {
-  0: { bg: 'var(--nz-accent-softer)', border: 'var(--nz-border)' },
-  1: { bg: 'rgba(84,185,165,0.18)', border: 'rgba(84,185,165,0.24)' },
-  2: { bg: 'rgba(84,185,165,0.34)', border: 'rgba(84,185,165,0.38)' },
-  3: { bg: 'rgba(84,185,165,0.56)', border: 'rgba(84,185,165,0.62)' },
-  4: { bg: 'rgba(23,123,106,0.78)', border: 'rgba(23,123,106,0.84)' },
-  5: { bg: 'var(--nz-accent-strong)', border: 'var(--nz-accent-strong)' },
+const WEEKDAYS = {
+  en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  bn: ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'],
 };
 
-function Tooltip({ text }: { text: string }) {
+export default function Heatmap({ report, today, language, onOpenDay }: {
+  report: PrayerInsightReport;
+  today: string;
+  language: Language;
+  onOpenDay: (event: MouseEvent<HTMLButtonElement>, date: string) => void;
+}) {
+  const bn = language === 'bn';
+  const format = insightsFormat[language];
+  const grid = useRef<HTMLDivElement>(null);
+  const [focusedDate, setFocusedDate] = useState<string | null>(null);
+  const tabDate = report.days.find(({ date, result }) => date === focusedDate && result)?.date
+    ?? (today === report.end ? today : report.days.find(({ result }) => result?.marked)?.date ?? report.start);
+  const prayersPerDay = format.count(PRAYER_NAMES.length);
+  const weekCount = Math.ceil((report.firstWeekday + report.days.length) / 7);
+
+  function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft': next = index - 1; break;
+      case 'ArrowRight': next = index + 1; break;
+      case 'ArrowUp': next = index - 7; break;
+      case 'ArrowDown': next = index + 7; break;
+      case 'Home': next = 0; break;
+      case 'End': next = report.elapsedDays - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    if (next < 0 || next >= report.elapsedDays) return;
+    grid.current?.querySelector<HTMLButtonElement>(`button[data-date="${report.days[next].date}"]`)?.focus();
+  }
+
+  function renderCell(index: number) {
+    const day = report.days[index];
+    if (!day) return <span key={index} role="gridcell" aria-disabled="true" />;
+    const { date, result } = day;
+    if (!result) return (
+      <span className="insights-day" key={date} role="gridcell" aria-disabled="true" data-date={date} data-state="future"
+        aria-label={`${format.fullDate(date)}: ${bn ? 'আগামী দিন' : 'Future date'}`}>{format.count(index + 1)}</span>
+    );
+
+    const { completed, missed, marked, unrecorded } = result;
+    const state = completed > 0 ? 'completed' : missed > 0 ? 'missed' : 'unrecorded';
+    const totalLabel = marked
+      ? bn
+        ? `${prayersPerDay} ওয়াক্তের মধ্যে ${format.count(completed)} আদায়, ${format.count(missed)} মিস হিসেবে চিহ্নিত, ${format.count(unrecorded)} নথিভুক্ত নয়`
+        : `${format.count(completed)} of ${prayersPerDay} completed, ${format.count(missed)} marked missed, ${format.count(unrecorded)} unrecorded`
+      : (bn ? 'কোনো রেকর্ড নেই' : 'No records');
+
+    return (
+      <div role="gridcell" key={date}>
+        <button type="button" className="insights-day" data-date={date} data-state={state} data-completed={completed}
+          aria-label={`${format.fullDate(date)}: ${totalLabel}`} aria-current={date === today ? 'date' : undefined} aria-haspopup="dialog"
+          tabIndex={date === tabDate ? 0 : -1} onFocus={() => setFocusedDate(date)} onKeyDown={(event) => moveFocus(event, index)}
+          onClick={(event) => onOpenDay(event, date)}>
+          <span aria-hidden="true">{format.count(index + 1)}</span>
+          <span className="insights-day-marker" aria-hidden="true">
+            {state === 'completed' ? `${format.count(completed)}/${prayersPerDay}` : state === 'missed' ? <X size={13} /> : <Minus size={13} />}
+          </span>
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div
-      style={{
-        position: 'absolute',
-        bottom: 'calc(100% + 6px)',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        background: 'var(--nz-surface-strong)',
-        backdropFilter: 'blur(8px)',
-        border: '1px solid var(--nz-border)',
-        borderRadius: 8,
-        padding: '4px 9px',
-        fontSize: 11,
-        fontWeight: 500,
-        color: 'var(--nz-text)',
-        whiteSpace: 'nowrap',
-        pointerEvents: 'none',
-        zIndex: 20,
-        boxShadow: 'var(--nz-shadow-soft)',
-      }}
-    >
-      {text}
-    </div>
-  );
-}
-
-export default function Heatmap({ logs, month = new Date() }: { logs: Record<string, DailyPrayerLog>; month?: Date }) {
-  const [hoveredDay, setHoveredDay] = useState<number | null>(null);
-  const year = month.getFullYear();
-  const monthIndex = month.getMonth();
-  const todayStr = formatLocalDateKey(new Date());
-  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-  const startCol = new Date(year, monthIndex, 1).getDay();
-  const totalCells = Math.ceil((startCol + daysInMonth) / 7) * 7;
-
-  const heatmapData = useMemo(() => generateHeatmapData(logs, month), [logs, month]);
-  const heatmapByDate = useMemo(
-    () => new Map(heatmapData.map((day) => [day.date, day])),
-    [heatmapData]
-  );
-  const stats = useMemo(() => {
-    const loggedDays = heatmapData.filter((day) => day.completed > 0);
-    const perfectDays = heatmapData.filter((day) => day.completionRate === 100).length;
-    const avgDone = loggedDays.length
-      ? (loggedDays.reduce((sum, day) => sum + day.completed, 0) / loggedDays.length).toFixed(1)
-      : '—';
-    return { perfectDays, avgDone };
-  }, [heatmapData]);
-
-  const monthName = new Date(year, monthIndex, 1).toLocaleDateString('bn-BD', { month: 'long', year: 'numeric' });
-
-  return (
-    <div
-      style={{
-        background: 'var(--nz-card)',
-        backdropFilter: 'blur(12px)',
-        border: '1px solid var(--nz-border)',
-        borderRadius: 18,
-        padding: '18px 18px 14px',
-        boxShadow: 'var(--nz-shadow-soft)',
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
+    <section className="prayer-glass insights-chart" aria-labelledby="insights-heatmap-title" data-testid="insights-heatmap">
+      <header className="insights-chart-head">
+        <span className="insights-chart-icon"><CalendarDays size={18} aria-hidden="true" /></span>
         <div>
-          <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--nz-muted)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 3 }}>
-            মাসিক সম্পূর্ণতা
-          </p>
-          <p style={{ fontSize: 15, fontWeight: 700, color: 'var(--nz-text)' }}>{monthName}</p>
+          <h2 className="prayer-title" id="insights-heatmap-title">{bn ? 'প্রতিদিনের হিসাব' : 'Daily rhythm'}</h2>
+          <p className="prayer-muted">{bn ? 'বিস্তারিত দেখতে একটি দিন বেছে নিন। আজকের তারিখ ঘেরা আছে।' : 'Select a day for details. Today is outlined.'}</p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {[
-            { value: stats.perfectDays, label: 'পূর্ণ দিন' },
-            { value: stats.avgDone, label: 'গড় / দিন' },
-          ].map((item) => (
-            <div
-              key={item.label}
-              style={{
-                textAlign: 'center',
-                background: 'var(--nz-soft)',
-                border: '1px solid var(--nz-border)',
-                borderRadius: 10,
-                padding: '6px 10px',
-              }}
-            >
-              <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--nz-text)' }}>{item.value}</p>
-              <p style={{ fontSize: 9, color: 'var(--nz-muted)', marginTop: 1 }}>{item.label}</p>
-            </div>
-          ))}
+      </header>
+
+      <p id="insights-heatmap-keys" className="sr-only">
+        {bn ? 'তারিখ বদলাতে তীরচিহ্নের কী চাপুন। Home ও End দিয়ে প্রথম বা শেষ দিনে যান।' : 'Use the arrow keys to move between dates. Home and End go to the first or last available day.'}
+      </p>
+      <div className="insights-days" ref={grid} role="grid" aria-labelledby="insights-heatmap-title" aria-describedby="insights-heatmap-keys">
+        <div className="insights-week" role="row">
+          {WEEKDAYS[language].map((day) => <span key={day} className="insights-weekday" role="columnheader">{day}</span>)}
         </div>
+        {Array.from({ length: weekCount }, (_, week) => <div className="insights-week" role="row" key={week}>
+          {Array.from({ length: 7 }, (_, column) => renderCell(week * 7 + column - report.firstWeekday))}
+        </div>)}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 3, marginBottom: 4 }}>
-        {DAY_LABELS_BN.map((day) => (
-          <div key={day} style={{ fontSize: 10, color: 'var(--nz-muted)', textAlign: 'center' }}>{day}</div>
-        ))}
-      </div>
+      <ul className="insights-legend" role="list" aria-label={bn ? 'চিহ্নের অর্থ' : 'Day key'}>
+        <li><span className="insights-cell-key" data-state="completed" data-completed="5" aria-hidden="true" />{bn ? '১–৫ ওয়াক্ত আদায়' : '1–5 completed'}</li>
+        <li><span className="insights-cell-key" data-state="missed" aria-hidden="true"><X size={12} /></span>{bn ? 'আদায় নেই, মিস চিহ্নিত' : 'None completed, marked missed'}</li>
+        <li><span className="insights-cell-key" data-state="unrecorded" aria-hidden="true"><Minus size={12} /></span>{bn ? 'রেকর্ড নেই' : 'No records'}</li>
+        <li><span className="insights-cell-key" data-state="future" aria-hidden="true" />{bn ? 'আগামী দিন' : 'Future date'}</li>
+      </ul>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 3 }}>
-        {Array.from({ length: totalCells }, (_, index) => {
-          const dayIdx = index - startCol;
-          if (dayIdx < 0 || dayIdx >= daysInMonth) return <div key={index} style={{ aspectRatio: '1' }} />;
-
-          const day = dayIdx + 1;
-          const dateStr = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-          const isFuture = dateStr > todayStr;
-          const isToday = dateStr === todayStr;
-          const dayData = heatmapByDate.get(dateStr);
-          const count = isFuture ? -1 : dayData?.completed ?? 0;
-          const completionRate = dayData?.completionRate ?? 0;
-          const color = HM_COLOR[Math.max(0, count)];
-
-          return (
-            <div
-              key={index}
-              onMouseEnter={() => setHoveredDay(dayIdx)}
-              onMouseLeave={() => setHoveredDay(null)}
-              style={{
-                aspectRatio: '1',
-                borderRadius: 5,
-                background: isFuture ? 'var(--nz-accent-softer)' : color.bg,
-                border: isToday ? '2px solid var(--nz-accent-strong)' : `1px solid ${isFuture ? 'var(--nz-border)' : color.border}`,
-                position: 'relative',
-                cursor: 'default',
-                transition: 'transform 0.1s',
-              }}
-              onMouseOver={(event) => { event.currentTarget.style.transform = 'scale(1.18)'; }}
-              onMouseOut={(event) => { event.currentTarget.style.transform = 'scale(1)'; }}
-            >
-              {hoveredDay === dayIdx && (
-                <Tooltip text={isFuture ? `${day} — আসেনি` : count === 0 ? `${day} — কোনো ডেটা নেই` : `${day} — ${completionRate}% সম্পূর্ণ`} />
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 14, justifyContent: 'flex-end' }}>
-        <span style={{ fontSize: 10, color: 'var(--nz-muted)' }}>কম</span>
-        {[0, 1, 2, 3, 4, 5].map((value) => (
-          <div key={value} style={{ width: 11, height: 11, borderRadius: 2, background: HM_COLOR[value].bg, border: `1px solid ${HM_COLOR[value].border}` }} />
-        ))}
-        <span style={{ fontSize: 10, color: 'var(--nz-muted)' }}>বেশি</span>
-      </div>
-    </div>
+      <details className="prayer-inset insights-table-disclosure" data-testid="insights-daily-totals">
+        <summary>{bn ? 'দৈনিক হিসাবের তালিকা' : 'Daily totals table'}<ChevronDown size={16} aria-hidden="true" /></summary>
+        <table className="insights-table">
+          <caption className="sr-only">{bn ? 'এই মাসের দৈনিক হিসাব, ভবিষ্যতের দিন বাদে' : 'Daily totals for this report month, excluding future dates'}</caption>
+          <thead><tr>
+            <th scope="col">{bn ? 'তারিখ' : 'Date'}</th>
+            <th scope="col">{bn ? 'আদায়' : 'Done'}</th>
+            <th scope="col">{bn ? 'মিস' : 'Missed'}</th>
+            <th scope="col">{bn ? 'লেখা হয়নি' : 'Unrecorded'}</th>
+          </tr></thead>
+          <tbody>
+            {report.days.map(({ date, result }) => result && <tr key={date} data-date={date}>
+              <th scope="row"><time dateTime={date}>{format.shortDate(date)}</time></th>
+              {result.marked ? <>
+                <td>{format.count(result.completed)}/{prayersPerDay}</td>
+                <td>{format.count(result.missed)}</td>
+                <td>{format.count(result.unrecorded)}</td>
+              </> : <td colSpan={3}>{bn ? 'কোনো রেকর্ড নেই' : 'No records'}</td>}
+            </tr>)}
+          </tbody>
+        </table>
+      </details>
+    </section>
   );
 }

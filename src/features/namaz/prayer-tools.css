@@ -1,0 +1,232 @@
+/* Common ink, glass and touch targets for the Prayer library and tools. */
+.sahn-root {
+  --prayer-ink: var(--sahn-ink);
+  --prayer-muted: var(--sahn-muted);
+  --prayer-accent: var(--sahn-accent);
+  --prayer-on-accent: var(--sahn-on-accent);
+  --prayer-line: var(--sahn-line);
+  --prayer-soft: var(--sahn-alt);
+  --prayer-paper: var(--sahn-paper);
+  --prayer-rim: var(--sahn-rim);
+  --prayer-wash: #d8e9dc;
+  --prayer-film: rgb(250 253 245 / .74);
+  --prayer-control: rgb(253 255 249 / .69);
+  --prayer-field-line: #728a7e;
+  --prayer-danger: #943749;
+  --prayer-radius: clamp(1.15rem, 4vw, 1.6rem);
+  --prayer-pad: clamp(.82rem, 3vw, 1.35rem);
+  --prayer-gap: clamp(.72rem, 2vw, .94rem);
+}
+.dark .sahn-root {
+  --prayer-wash: #315748;
+  --prayer-film: rgb(24 48 41 / .75);
+  --prayer-control: rgb(13 30 25 / .60);
+  --prayer-field-line: #88a99a;
+  --prayer-danger: #ffc2cb;
+}
+.sahn-root[data-prayer-tool='quran'] { --prayer-wash: #e7e9ca; }
+.dark .sahn-root[data-prayer-tool='quran'] { --prayer-wash: #4a5335; }
+.sahn-root:is([data-prayer-tool='tasbih'], [data-prayer-tool='dua']) { --prayer-wash: #d7e2ee; }
+.dark .sahn-root:is([data-prayer-tool='tasbih'], [data-prayer-tool='dua']) { --prayer-wash: #294760; }
+.sahn-root:is([data-prayer-tool='logs'], [data-prayer-tool='calendar'], [data-prayer-tool='insights']) { --prayer-wash: #eddec4; }
+.dark .sahn-root:is([data-prayer-tool='logs'], [data-prayer-tool='calendar'], [data-prayer-tool='insights']) { --prayer-wash: #54452f; }
+.sahn-root[data-prayer-tool] { color: var(--prayer-ink); }
+.sahn-root[data-prayer-tool]::before { opacity: .19; }
+
+.prayer-stack { display: grid; gap: var(--prayer-gap); align-items: start; min-width: 0; }
+.prayer-stack > *, .prayer-inset { min-width: 0; }
+.prayer-glass, dialog.prayer-dialog {
+  min-width: 0;
+  border: 1px solid var(--prayer-line);
+  border-radius: var(--prayer-radius);
+  color: var(--prayer-ink);
+  background: var(--prayer-paper);
+  box-shadow: inset 0 1px var(--prayer-rim), 0 9px 24px var(--sahn-shadow);
+}
+.prayer-glass { padding: var(--prayer-pad); }
+.prayer-inset {
+  padding: .67rem .75rem;
+  border: 1px solid var(--prayer-line);
+  border-radius: .93rem;
+  background: var(--prayer-control);
+  box-shadow: inset 0 1px var(--prayer-rim);
+}
+.prayer-tool-hero {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .75rem 1rem;
+  min-block-size: clamp(9rem, 26vw, 12rem);
+  padding: clamp(.95rem, 4.2vw, 1.9rem);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: clamp(1.3rem, 5vw, 2rem);
+}
+.prayer-tool-hero::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  inline-size: min(62%, 32rem);
+  background: repeating-radial-gradient(ellipse 7.8rem 9rem at 82% 104%, transparent 0 12px, var(--prayer-accent) 13px, transparent 14px 19px);
+  mask-image: linear-gradient(90deg, transparent 5%, #000 89%);
+  opacity: .20;
+  pointer-events: none;
+}
+.prayer-hero-copy { min-width: 0; position: relative; }
+.prayer-hero-kicker { display: flex; align-items: center; gap: .42rem; color: var(--prayer-accent); font-size: .83rem; font-weight: 725; }
+.prayer-tool-hero h1 { margin-block: .08em .15em; font-size: clamp(2rem, 7.7vw, 3.72rem); line-height: 1.11; font-weight: 765; letter-spacing: -.037em; overflow-wrap: anywhere; }
+.prayer-hero-description { max-width: 47ch; color: var(--prayer-muted); font-size: .94rem; line-height: 1.5; overflow-wrap: anywhere; }
+.prayer-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; max-width: 100%; }
+.prayer-title { color: var(--prayer-ink); font-size: clamp(1.12rem, 3.6vw, 1.48rem); line-height: 1.29; font-weight: 720; overflow-wrap: anywhere; }
+.prayer-muted { color: var(--prayer-muted); font-size: .9rem; line-height: 1.5; overflow-wrap: anywhere; }
+.prayer-tag { display: inline-flex; align-items: center; gap: .3rem; width: fit-content; max-width: 100%; padding: .24rem .54rem; border: 1px solid var(--prayer-line); border-radius: 999px; background: var(--prayer-soft); color: var(--prayer-accent); font-size: .77rem; font-weight: 700; overflow-wrap: anywhere; }
+.prayer-feedback { padding: .63rem .76rem; border: 1px solid var(--prayer-line); border-radius: .86rem; background: var(--prayer-paper); color: var(--prayer-muted); font-size: .9rem; overflow-wrap: anywhere; }
+.prayer-feedback[role='alert'] { border-inline-start: 3px solid var(--prayer-danger); color: var(--prayer-danger); }
+.prayer-button, .prayer-segment > button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .43rem;
+  min-inline-size: 44px;
+  min-block-size: 46px;
+  max-inline-size: 100%;
+  padding: .37rem .72rem;
+  border: 1px solid var(--prayer-line);
+  border-radius: .94rem;
+  background: var(--prayer-control);
+  box-shadow: inset 0 1px var(--prayer-rim);
+  color: var(--prayer-ink);
+  font-size: .9rem;
+  line-height: 1.38;
+  font-weight: 665;
+  text-align: center;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+}
+.prayer-button svg, .prayer-segment svg { flex: none; }
+.prayer-button:disabled, .prayer-segment > button:disabled { cursor: not-allowed; opacity: .56; }
+.prayer-button.prayer-primary { color: var(--prayer-on-accent); border-color: transparent; background: var(--prayer-accent); }
+.prayer-button.prayer-icon-button { inline-size: 46px; padding: .3rem; border-radius: 50%; flex: none; }
+.prayer-segment { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; padding: .16rem; border: 1px solid var(--prayer-line); border-radius: 1rem; background: var(--prayer-control); }
+.prayer-segment > button { border-color: transparent; background: transparent; box-shadow: none; }
+:is(.prayer-button, .prayer-segment > button):is([aria-pressed='true'], [aria-selected='true']) { border-color: var(--prayer-line); background: var(--prayer-soft); color: var(--prayer-accent); box-shadow: inset 0 1px var(--prayer-rim), inset 0 -2px currentColor; }
+.prayer-field {
+  min-width: 0;
+  max-width: 100%;
+  min-block-size: 46px;
+  padding: .35rem .65rem;
+  border: 1px solid var(--prayer-field-line);
+  border-radius: .85rem;
+  color: var(--prayer-ink);
+  background: var(--prayer-paper);
+  font-size: 1rem;
+}
+.prayer-field[aria-invalid='true'] { border-color: var(--prayer-danger); }
+.prayer-field::placeholder { color: var(--prayer-muted); }
+.sahn-root[data-prayer-tool] :is(button, a, input, select, textarea, summary):focus-visible, .prayer-dialog :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--prayer-accent);
+  outline-offset: 2px;
+}
+
+dialog.prayer-dialog {
+  --prayer-dialog-top: max(.6rem, env(safe-area-inset-top, 0px));
+  --prayer-dialog-bottom: max(.6rem, env(safe-area-inset-bottom, 0px));
+  --prayer-dialog-start: max(.55rem, env(safe-area-inset-left, 0px));
+  --prayer-dialog-end: max(.55rem, env(safe-area-inset-right, 0px));
+  position: fixed;
+  --prayer-dialog-fit-width: calc(var(--prayer-view-width, 100%) - var(--prayer-dialog-start) - var(--prayer-dialog-end));
+  inset: calc(var(--prayer-view-top, 0px) + var(--prayer-dialog-top)) calc(var(--prayer-view-right, 0px) + var(--prayer-dialog-end))
+    calc(var(--prayer-view-bottom, 0px) + var(--prayer-dialog-bottom)) calc(var(--prayer-view-left, 0px) + var(--prayer-dialog-start));
+  width: min(35rem, var(--prayer-dialog-fit-width));
+  max-width: none;
+  max-height: calc(var(--prayer-view-height, 100dvh) - var(--prayer-dialog-top) - var(--prayer-dialog-bottom));
+  height: fit-content;
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scroll-padding-block: calc(var(--prayer-title-height, 4rem) + .65rem) .65rem;
+  box-shadow: inset 0 1px var(--prayer-rim), 0 16px 49px var(--sahn-shadow);
+}
+.prayer-dialog:not([open]) { display: none; }
+.prayer-dialog[data-kind='alert'] { width: min(28rem, var(--prayer-dialog-fit-width)); }
+.prayer-dialog[data-compact] { scroll-padding-block-start: .65rem; }
+.prayer-dialog::backdrop { background: rgb(6 17 14 / .60); }
+.shell-content:has(.prayer-dialog[open]) { overflow: hidden; }
+.prayer-dialog-head, .prayer-dialog-footer { padding: .68rem var(--prayer-pad); background: var(--prayer-paper); }
+.prayer-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem; border-bottom: 1px solid var(--prayer-line); box-shadow: inset 0 1px var(--prayer-rim); }
+.prayer-dialog:not([data-compact]) .prayer-dialog-head { position: sticky; inset-block-start: 0; z-index: 2; }
+.prayer-dialog-head > div { min-width: 0; align-self: center; }
+.prayer-dialog-head h2 { font-size: clamp(1.18rem, 4vw, 1.55rem); font-weight: 735; line-height: 1.21; }
+.prayer-dialog-head p { color: var(--prayer-muted); font-size: .86rem; margin-block-start: .21rem; }
+.prayer-dialog-body { min-width: 0; padding: var(--prayer-pad); }
+.prayer-dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .45rem; border-top: 1px solid var(--prayer-line); }
+@media (max-width: 600px) {
+  dialog.prayer-dialog[data-kind='sheet']:not([data-compact]) { margin-block: auto 0; }
+  .prayer-dialog-footer > .prayer-button { flex: 1 1 auto; }
+}
+@media (max-width: 380px) {
+  .prayer-tool-hero::before { inline-size: 49%; opacity: .14; }
+  .prayer-dialog-head, .prayer-dialog-footer { gap: .45rem; }
+}
+
+.prayer-more-groups { display: grid; gap: .9rem; }
+.prayer-more-group h3 { margin-block-end: .43rem; padding-inline-start: .2rem; color: var(--prayer-accent); font-size: .83rem; font-weight: 730; }
+.prayer-more-items { display: grid; gap: .35rem; }
+.prayer-more-items button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .57rem;
+  text-align: start;
+  width: 100%;
+  min-height: 57px;
+  padding: .43rem .56rem;
+  border: 1px solid var(--prayer-line);
+  border-radius: .97rem;
+  background: var(--prayer-control);
+  box-shadow: inset 0 1px var(--prayer-rim);
+}
+.prayer-more-items button[aria-current] { background: var(--prayer-soft); box-shadow: inset 0 1px var(--prayer-rim), inset 3px 0 var(--prayer-accent); }
+.prayer-more-icon { display: grid; place-items: center; inline-size: 2.13rem; block-size: 2.13rem; border: 1px solid var(--prayer-line); border-radius: .7rem; background: var(--prayer-soft); color: var(--prayer-accent); }
+.prayer-more-items strong { display: block; color: var(--prayer-ink); font-size: .96rem; line-height: 1.32; font-weight: 715; }
+.prayer-more-items small { display: block; color: var(--prayer-muted); font-size: .8rem; line-height: 1.4; }
+.prayer-more-arrow { color: var(--prayer-accent); }
+@media (min-width: 560px) {
+  .prayer-more-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prayer-more-group:last-child { grid-column: 1 / -1; }
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .prayer-glass, dialog.prayer-dialog {
+    background: linear-gradient(142deg, var(--prayer-rim) -26%, transparent 37%, transparent 68%, color-mix(in srgb, var(--prayer-wash) 55%, transparent)), var(--prayer-film);
+    -webkit-backdrop-filter: blur(16px) saturate(138%);
+    backdrop-filter: blur(16px) saturate(138%);
+  }
+  .prayer-tool-hero {
+    background: radial-gradient(ellipse at 89% 69%, color-mix(in srgb, var(--prayer-wash) 77%, transparent), transparent 75%),
+      linear-gradient(136deg, var(--prayer-rim) -28%, transparent 43%), var(--prayer-film);
+  }
+}
+@media (hover: hover) {
+  :is(.prayer-button:not(.prayer-primary), .prayer-more-items button):not(:disabled):hover { background: var(--prayer-soft); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .prayer-tool-hero, .prayer-dialog[open] { animation: prayer-material-in 190ms cubic-bezier(.2, .72, .2, 1) both; }
+  :is(.prayer-button, .prayer-segment button, .prayer-more-items button) { transition: transform 145ms ease, background-color 145ms ease; }
+  :is(.prayer-button, .prayer-segment button, .prayer-more-items button):active:not(:disabled) { transform: scale(.982); }
+  @keyframes prayer-material-in { from { opacity: .74; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :is(.sahn-root, .dark .sahn-root) { --prayer-control: var(--prayer-paper); }
+  .prayer-glass, dialog.prayer-dialog { background: var(--prayer-paper); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .prayer-tool-hero::before { display: none; }
+}
+@media (forced-colors: active) {
+  :is(.prayer-glass, .prayer-inset, dialog.prayer-dialog, .prayer-button, .prayer-segment, .prayer-field, .prayer-more-items button) { border-color: CanvasText; background: Canvas; }
+  :is(.prayer-button, .prayer-segment button, .prayer-more-items button):is([aria-pressed='true'], [aria-selected='true'], [aria-current]) { outline: 2px solid Highlight; outline-offset: -2px; }
+}

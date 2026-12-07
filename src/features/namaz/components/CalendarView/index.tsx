@@ -1,92 +1,69 @@
-// app/(tabs)/namaz/components/CalendarView/index.tsx
 'use client';
 
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
-import MonthCalendar from './MonthCalendar';
-import DayDetailModal from './DayDetailModal';
+import { CalendarDays, CalendarRange } from 'lucide-react';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useLogsStore } from '../../store/logsStore';
-import { parseLocalDateKey } from '../../utils/dateHelpers';
+import PrayerToolHeader from '../PrayerToolHeader';
+import DayDetailModal from './DayDetailModal';
+import MonthCalendar from './MonthCalendar';
+import { formatPrayerDay, isLoggableDay, monthStart } from './prayerDates';
 
-export default function CalendarView({ today }: { today: string }) {
-  const [monthOverride, setCurrentDate] = useState<Date | null>(null);
-  const currentDate = monthOverride ?? parseLocalDateKey(today);
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const logs = useLogsStore((state) => state.logs);
+interface CalendarSelection {
+  month?: string;
+  day?: string;
+  detailOpen?: boolean;
+}
 
-  const handlePrevMonth = () => {
-    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1));
-  };
+export default function CalendarView({ today, initialDay, onOpenLogs }: {
+  today: string;
+  initialDay?: string;
+  onOpenLogs?: (day: string) => void;
+}) {
+  const [selection, setSelection] = useState<CalendarSelection>(() => isLoggableDay(initialDay, today) ? { month: monthStart(initialDay), day: initialDay } : {});
+  const logs = useLogsStore(state => state.logs);
+  const language = useSettingsStore(state => state.language);
+  const bn = language === 'bn';
+  const currentMonth = monthStart(today);
+  const month = selection.month && selection.month <= currentMonth ? selection.month : currentMonth;
+  const selectedDay = isLoggableDay(selection.day, today) && monthStart(selection.day) === month ? selection.day : undefined;
+  const detailDay = selection.detailOpen ? selectedDay : undefined;
 
-  const handleNextMonth = () => {
-    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1));
-  };
+  if (selection.detailOpen && !detailDay) setSelection({ ...selection, detailOpen: false });
 
-  const handleDayClick = (date: Date) => {
-    setSelectedDate(date);
-    setIsModalOpen(true);
-  };
+  return <div className="prayer-stack">
+    <PrayerToolHeader
+      title={bn ? 'নামাজের ক্যালেন্ডার' : 'Prayer calendar'}
+      eyebrow={bn ? 'মাসিক হিসাব' : 'Monthly record'}
+      description={bn ? 'মাসজুড়ে নামাজের হিসাব দেখুন। বিস্তারিত জানতে একটি দিন বেছে নিন।' : 'See what you logged across the month. Select a day to review its five prayers.'}
+      icon={CalendarDays}
+      action={<button type="button" className="prayer-button" disabled={month === currentMonth && !selectedDay} onClick={() => setSelection({})}>
+        <CalendarRange size={17} aria-hidden="true" />{bn ? 'এই মাস' : 'This month'}
+      </button>}
+    />
 
-  const closeModal = () => {
-    setIsModalOpen(false);
-    setSelectedDate(null);
-  };
-
-  const monthYear = currentDate.toLocaleString('bn-BD', { month: 'long', year: 'numeric' });
-
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-xl nz-accent-bg">
-            <Calendar className="nz-accent" size={24} />
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold nz-text">নামাজ ক্যালেন্ডার</h2>
-            <p className="nz-muted text-sm">মাসিক অগ্রগতি দেখুন ও দিন নির্বাচন করুন</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Calendar Navigation */}
-      <div className="flex items-center justify-between rounded-xl p-3 nz-surface">
-        <button
-          onClick={handlePrevMonth}
-          className="flex items-center gap-1 px-3 py-2 rounded-lg nz-text hover:bg-emerald-100/20 transition"
-        >
-          <ChevronLeft size={18} />
-          <span className="hidden sm:inline">পূর্ববর্তী</span>
-        </button>
-        <div className="text-center">
-          <p className="text-sm nz-muted">{currentDate.toLocaleString('default', { year: 'numeric' })}</p>
-          <p className="font-semibold nz-text text-lg">{currentDate.toLocaleString('bn-BD', { month: 'long' })}</p>
-        </div>
-        <button
-          onClick={handleNextMonth}
-          className="flex items-center gap-1 px-3 py-2 rounded-lg nz-text hover:bg-emerald-100/20 transition"
-        >
-          <span className="hidden sm:inline">পরবর্তী</span>
-          <ChevronRight size={18} />
-        </button>
-      </div>
-
-      {/* Month Calendar */}
+    <section className="prayer-glass grid gap-3" aria-label={bn ? 'মাসের নামাজের হিসাব' : 'Monthly prayer records'}>
+      {selectedDay && <p className="prayer-muted">
+        <strong>{bn ? 'নির্বাচিত দিন:' : 'Selected day:'}</strong>{' '}<time dateTime={selectedDay}>{formatPrayerDay(selectedDay, language)}</time>
+      </p>}
       <MonthCalendar
         today={today}
-        currentDate={currentDate}
+        month={month}
+        selectedDay={selectedDay}
+        language={language}
         logs={logs}
-        onDayClick={handleDayClick}
+        onMonthChange={next => setSelection({ month: next, day: selection.day })}
+        onDayClick={day => { if (isLoggableDay(day, today)) setSelection({ month, day, detailOpen: true }); }}
       />
+    </section>
 
-      {/* Day Detail Modal */}
-      {isModalOpen && selectedDate && (
-        <DayDetailModal
-          date={selectedDate}
-          onClose={closeModal}
-        />
-      )}
-    </div>
-  );
+    {detailDay && <DayDetailModal
+      key={detailDay}
+      day={detailDay}
+      today={today}
+      language={language}
+      onDismiss={() => setSelection({ ...selection, detailOpen: false })}
+      onOpenLogs={onOpenLogs}
+    />}
+  </div>;
 }

@@ -30,8 +30,8 @@ export function useQuranPlayer() {
   }, [reader, state.playbackId]);
 
   useEffect(() => {
-    const { surah, ayah, playing, playbackId } = state;
-    if (!playbackId || !surah || !ayah) return;
+    const { surah, audioAyah: ayah, audioPending, playing, playbackId } = state;
+    if (!playbackId || !surah || !ayah || audioPending) return;
     let current = true;
     const session = navigator.mediaSession;
     if (session) {

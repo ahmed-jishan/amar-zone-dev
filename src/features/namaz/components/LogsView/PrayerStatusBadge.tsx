@@ -1,76 +1,67 @@
-// features/namaz/components/LogsView/PrayerStatusBadge.tsx
 'use client';
 
-import { useState } from 'react';
-import { CheckCircle, Circle, AlertCircle, Users, Clock } from 'lucide-react';
+import { CheckCircle, Circle, Clock, Users, XCircle } from 'lucide-react';
+import type { Language } from '@/features/settings/store/settingsStore';
+import { PRAYER_NAME_LABELS } from '../../constants/prayerNames';
+import type { PrayerName, PrayerStatus } from '../../types/prayer.types';
+import { formatPrayerDay } from '../CalendarView/prayerDates';
+import PrayerDialog from '../PrayerDialog';
 
-type PrayerStatus = 'pending' | 'onTime' | 'late' | 'missed' | 'jamaat';
+export const statusOptions = ['onTime', 'jamaat', 'late', 'missed', 'pending'] as const;
 
-interface Props {
-  status: PrayerStatus;
-  onStatusChange: (newStatus: PrayerStatus) => void;
-  isOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
-}
-
-const statusConfig: Record<PrayerStatus, { label: string; icon: React.ReactNode; color: string; bg: string }> = {
-  pending: { label: 'পেন্ডিং', icon: <Circle size={18} />, color: 'text-gray-400', bg: 'hover:bg-gray-50' },
-  onTime: { label: 'সময়মত', icon: <CheckCircle size={18} />, color: 'text-emerald-600', bg: 'hover:bg-emerald-50' },
-  late: { label: 'দেরি', icon: <Clock size={18} />, color: 'text-amber-600', bg: 'hover:bg-amber-50' },
-  missed: { label: 'কাজা', icon: <AlertCircle size={18} />, color: 'text-red-500', bg: 'hover:bg-red-50' },
-  jamaat: { label: 'জামাত', icon: <Users size={18} />, color: 'text-blue-600', bg: 'hover:bg-blue-50' }
+export const statusLabels: Record<Language, Record<PrayerStatus, string>> = {
+  en: { pending: 'Pending', onTime: 'On time', jamaat: 'Jamaat', late: 'Late', missed: 'Missed' },
+  bn: { pending: 'বাকি', onTime: 'সময়মতো', jamaat: 'জামাতে', late: 'দেরিতে', missed: 'কাজা' },
 };
 
-export default function PrayerStatusBadge({ status, onStatusChange, isOpen, onOpenChange }: Props) {
-  const [internalOpen, setInternalOpen] = useState(false);
-  const open = typeof isOpen === 'boolean' ? isOpen : internalOpen;
-  const setOpen = (v: boolean) => {
-    if (onOpenChange) onOpenChange(v);
-    else setInternalOpen(v);
-  };
-  const current = statusConfig[status];
+const statusStyle = {
+  pending: { icon: Circle, color: 'text-[var(--prayer-muted)]' },
+  onTime: { icon: CheckCircle, color: 'text-emerald-800 dark:text-emerald-200' },
+  jamaat: { icon: Users, color: 'text-sky-800 dark:text-sky-200' },
+  late: { icon: Clock, color: 'text-amber-800 dark:text-amber-200' },
+  missed: { icon: XCircle, color: 'text-rose-800 dark:text-rose-200' },
+};
 
-  // Fallback if status is invalid (should not happen, but safe)
-  if (!current) {
-    return (
-      <div className="relative">
-        <button className="px-3 py-1.5 rounded-full border text-sm nz-soft nz-text">
-          অজানা
-        </button>
+export function prayerStatusLabel(status: PrayerStatus, language: Language) {
+  if (statusOptions.includes(status)) return statusLabels[language][status];
+  return language === 'bn' ? 'অজানা' : 'Unknown';
+}
+
+export default function PrayerStatusBadge({ status, language }: { status: PrayerStatus; language: Language }) {
+  const { icon: Icon, color } = statusOptions.includes(status) ? statusStyle[status] : statusStyle.pending;
+  return <span className={`inline-flex min-w-0 items-center gap-1.5 text-start text-sm font-semibold ${color}`}>
+    <Icon size={17} className="shrink-0" aria-hidden="true" />
+    <span className="[overflow-wrap:anywhere]">{prayerStatusLabel(status, language)}</span>
+  </span>;
+}
+
+export function editStatusLabel(prayer: PrayerName, language: Language) {
+  const name = PRAYER_NAME_LABELS[prayer][language];
+  return language === 'bn' ? `${name} নামাজের অবস্থা বদলান` : `Edit ${name} status`;
+}
+
+export function PrayerStatusDialog({ day, prayer, status, language, onSelect, onDismiss }: {
+  day: string;
+  prayer: PrayerName;
+  status: PrayerStatus;
+  language: Language;
+  onSelect: (status: PrayerStatus) => void;
+  onDismiss: () => void;
+}) {
+  return <PrayerDialog title={editStatusLabel(prayer, language)} description={formatPrayerDay(day, language)} onDismiss={onDismiss}>
+    <div className="grid gap-3">
+      <p className="prayer-muted">{language === 'bn' ? 'নতুন অবস্থা বেছে নিন। হিসাব সরাতে “বাকি” বেছে নিন।' : 'Choose a status, or select Pending to clear the mark.'}</p>
+      <div className="grid grid-cols-2 gap-2">
+        {statusOptions.map(option => <button
+          key={option}
+          type="button"
+          className={`prayer-button !justify-start ${option === 'pending' ? 'col-span-2' : ''}`}
+          aria-pressed={status === option}
+          onClick={() => onSelect(option)}
+        >
+          <PrayerStatusBadge status={option} language={language} />
+        </button>)}
       </div>
-    );
-  }
-
-  return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen(!open)}
-        className={`flex items-center gap-2 px-3 py-1.5 rounded-full border text-sm font-medium transition-all nz-pill ${current.bg} ${current.color} border-current/20`}
-      >
-        {current.icon}
-        <span>{current.label}</span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M6 9l6 6 6-6" />
-        </svg>
-      </button>
-
-      {open && (
-        <div className="absolute right-0 bottom-full mb-2 w-40 rounded-xl shadow-xl z-40 overflow-hidden nz-card">
-          {Object.entries(statusConfig).map(([key, config]) => (
-            <button
-              key={key}
-              onClick={() => {
-                onStatusChange(key as PrayerStatus);
-                setOpen(false);
-              }}
-              className={`flex items-center gap-3 w-full px-4 py-2 text-left text-sm hover:bg-emerald-100/10 ${config.color}`}
-            >
-              {config.icon}
-              <span>{config.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
     </div>
-  );
+  </PrayerDialog>;
 }

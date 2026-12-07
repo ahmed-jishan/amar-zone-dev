@@ -32,8 +32,8 @@ async function main() {
   let browser
   const base = { 'selfsync-settings': JSON.stringify({ version: 1, state: { language: 'en' } }) }
   const pageErrors = []
-  async function open(width, seed, android = false) {
-    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 600, timezoneId: 'Asia/Dhaka', reducedMotion: 'reduce', serviceWorkers: 'block' })
+  async function open(width, seed, android = false, timezoneId = 'Asia/Dhaka') {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 600, timezoneId, reducedMotion: 'reduce', serviceWorkers: 'block' })
     const external = new Set()
     await context.route('**/*', route => {
       const url = new URL(route.request().url())
@@ -98,8 +98,11 @@ async function main() {
       await page.waitForFunction(expected => {
         const port = document.querySelector('.shell-content')
         const bar = document.querySelector('.shell-bar')
-        return bar?.querySelector('.shell-header-toggle')?.getAttribute('aria-expanded') === String(expected)
-          && Math.abs(parseFloat(getComputedStyle(port).paddingTop) - bar.getBoundingClientRect().bottom) <= 1
+        if (!port || !bar || bar.querySelector('.shell-header-toggle')?.getAttribute('aria-expanded') !== String(expected)) return false
+        const bounds = bar.getBoundingClientRect(), style = getComputedStyle(bar)
+        const compact = parseFloat(style.getPropertyValue('--shell-reveal-height')) + parseFloat(style.paddingTop)
+        const settled = expected ? bounds.height >= compact + 12 : Math.abs(bounds.height - compact) <= 1
+        return settled && Math.abs(parseFloat(getComputedStyle(port).paddingTop) - bounds.bottom) <= 1
       }, expanded)
       const actual = await measure()
       assert.equal(actual.state, expanded ? 'expanded' : 'collapsed', label)
@@ -875,7 +878,7 @@ async function main() {
     await horizon.getByText('America/New_York', { exact: true }).waitFor()
     const prayerTime = horizon.locator('time')
     const nextInstant = new Date(await prayerTime.getAttribute('datetime'))
-    assert.equal(await prayerTime.innerText(), new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(nextInstant))
+    assert.equal((await prayerTime.innerText()).replace(/\s+/g, ' '), new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', hourCycle: 'h12' }).format(nextInstant).replace(/\s+/g, ' '))
     const prayerNav = r.getByRole('navigation', { name: 'Prayer sections', exact: true })
     for (const button of ['Times', 'Qibla', 'Quran', 'More']) {
       const rect = await prayerNav.getByRole('button', { name: button, exact: true }).boundingBox()
@@ -892,7 +895,7 @@ async function main() {
     await r.waitForFunction(() => /°/.test(document.querySelector('[aria-label="Qibla"]')?.textContent || ''))
     assert.equal(await r.getByText('Live', { exact: true }).count(), 0, 'Saved location alone must not imply live compass data')
     await prayerNav.getByRole('button', { name: 'Quran', exact: true }).click()
-    await r.getByText('Al-Fatihah', { exact: true }).first().click()
+    await r.getByRole('button', { name: 'Read Al-Fatihah', exact: true }).click()
     await r.locator('.qz-reading-toolbar').waitFor()
     await r.locator('.shell-content').evaluate(el => { el.scrollTop = 425 })
     await r.locator('.qz-reading-toolbar .qz-progress-pill').waitFor()
@@ -909,6 +912,373 @@ async function main() {
     assert.deepEqual([...prayerRoom.external], [], 'Prayer times, saved-location Qibla and a cached Quran chapter are local')
     await prayerRoom.context.close()
     console.log('PASS: Namaz saved-zone next prayer, More focus, local Qibla and clear stacked Quran controls')
+
+    const androidTools = await open(320, {
+      'selfsync-settings': JSON.stringify({ version: 1, state: { language: 'en', theme: 'light' } }),
+      'namaz-settings': JSON.stringify({ version: 3, state: { autoDetectLocation: false, calculationMethod: 2, madhab: 'shafi',
+        location: { latitude: 23.81, longitude: 90.41, city: 'Dhaka', source: 'manual', timezone: 'Asia/Dhaka' } } }),
+      'namaz-quran-cache': JSON.stringify({ 1: { surah: 1, ayahs: cachedAyahs } }),
+    }, true, 'America/Los_Angeles')
+    const prayerTools = androidTools.page
+    await androidTools.context.addInitScript(() => {
+      window.Capacitor = {
+        PluginHeaders: [{ name: 'App', methods: [{ name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'promise' }] }],
+        nativeCallback(plugin, method, { eventName }, callback) {
+          if (plugin === 'App' && method === 'addListener' && eventName === 'backButton') window.testPrayerBack = () => callback({ canGoBack: false })
+          return `${plugin}-${eventName}`
+        },
+        nativePromise: async () => undefined,
+      }
+      window.testRecitation = { fail: true, urls: [] }
+      window.Audio = class {
+        constructor(src) { this.src = src; this.paused = true; window.testRecitation.urls.push(src) }
+        async play() {
+          if (window.testRecitation.fail) throw new Error('Fixture: playback denied')
+          this.paused = false
+        }
+        pause() { this.paused = true; this.onpause?.() }
+        removeAttribute(name) { if (name === 'src') this.src = '' }
+        load() {}
+      }
+    })
+    await prayerTools.clock.install({ time: new Date('2026-03-01T02:40:00Z') })
+    await prayerTools.goto(origin + '/namaz/')
+    await prayerTools.waitForFunction(() => typeof window.testPrayerBack === 'function')
+    const toolNav = prayerTools.getByRole('navigation', { name: 'Prayer sections', exact: true })
+    const more = toolNav.getByRole('button', { name: 'More', exact: true })
+    const sheet = title => prayerTools.getByRole('dialog', { name: title, exact: true })
+    const menu = sheet('More prayer tools')
+    const pressAppBack = () => prayerTools.evaluate(() => { window.testPrayerBack() })
+    const toolRoot = name => prayerTools.locator(`.sahn-root[data-prayer-tool="${name}"]`)
+    async function assertPrayerSheet(dialog) {
+      await dialog.waitFor()
+      assert.ok(await dialog.evaluate(el => {
+        const rect = el.getBoundingClientRect(), view = window.visualViewport
+        const left = view?.offsetLeft ?? 0, top = view?.offsetTop ?? 0
+        return el.matches(':modal') && el.scrollWidth <= el.clientWidth + 1 && rect.left >= left && rect.top >= top &&
+          rect.right <= left + (view?.width ?? innerWidth) + 1 && rect.bottom <= top + (view?.height ?? innerHeight) + 1
+      }), `The dialog should be fully inside the visible viewport: ${await dialog.getAttribute('aria-labelledby')}`)
+    }
+    async function moreTool(name, id) {
+      await more.click()
+      await assertPrayerSheet(menu)
+      await menu.getByRole('button', { name, exact: true }).click()
+      await toolRoot(id).locator('.prayer-tool-hero').waitFor()
+      assert.ok(await toolRoot(id).evaluate(el => { const port = el.closest('.shell-content'); return port.scrollWidth <= port.clientWidth + 1 }), `${name} should fit a 320px viewport`)
+    }
+    await more.click()
+    await assertPrayerSheet(menu)
+    await prayerTools.emulateMedia({ contrast: 'more' })
+    await prayerTools.waitForFunction(() => getComputedStyle(document.querySelector('.prayer-dialog[open]')).backdropFilter === 'none')
+    await prayerTools.emulateMedia({ contrast: 'no-preference' })
+    await pressAppBack()
+    await menu.waitFor({ state: 'hidden' })
+    assert.equal(await more.evaluate(el => el === document.activeElement), true, 'Android Back should dismiss More and return focus')
+    await more.click()
+    await menu.waitFor()
+    await prayerTools.mouse.click(2, 2)
+    await menu.waitFor({ state: 'hidden' })
+
+    await moreTool('Prayer logs', 'logs')
+    const chooseDate = prayerTools.getByRole('button', { name: 'Choose date', exact: true })
+    await chooseDate.click()
+    const dateSheet = sheet('Choose a log date')
+    await assertPrayerSheet(dateSheet)
+    await dateSheet.getByLabel('Date', { exact: true }).fill('2026-01-31')
+    await dateSheet.getByRole('button', { name: 'Go to date', exact: true }).click()
+    await chooseDate.click()
+    await dateSheet.getByRole('button', { name: 'Next month', exact: true }).click()
+    await dateSheet.getByText('February 2026', { exact: true }).waitFor()
+    await dateSheet.getByRole('button', { name: /February 1, 2026/ }).click()
+    await prayerTools.getByRole('button', { name: 'Edit Fajr status: Pending', exact: true }).click()
+    const fajr = sheet('Edit Fajr status')
+    await assertPrayerSheet(fajr)
+    await fajr.getByRole('button', { name: 'Missed', exact: true }).click()
+    await prayerTools.getByRole('button', { name: 'Edit Fajr status: Missed', exact: true }).waitFor()
+    await prayerTools.getByRole('button', { name: 'View in calendar', exact: true }).click()
+    await toolRoot('calendar').locator('.prayer-tool-hero').waitFor()
+    await prayerTools.getByRole('button', { name: /February 1, 2026/ }).click()
+    const calendarDay = prayerTools.getByRole('dialog', { name: /February 1, 2026/ })
+    await assertPrayerSheet(calendarDay)
+    await calendarDay.getByText('Missed', { exact: true }).waitFor()
+    await calendarDay.getByRole('button', { name: 'Open in prayer logs', exact: true }).click()
+    await prayerTools.getByRole('button', { name: 'Edit Fajr status: Missed', exact: true }).waitFor()
+
+    await moreTool('Prayer settings', 'preferences')
+    const manualPicker = prayerTools.getByRole('button', { name: 'Set manual location', exact: true })
+    await manualPicker.click()
+    const location = sheet('Manual prayer location')
+    await assertPrayerSheet(location)
+    await prayerTools.setViewportSize({ width: 320, height: 390 })
+    await prayerTools.waitForFunction(() => document.querySelector('.prayer-dialog[open]')?.hasAttribute('data-compact'))
+    await assertPrayerSheet(location)
+    await location.getByLabel('Latitude', { exact: true }).fill('100')
+    await location.getByRole('button', { name: 'Save manual location', exact: true }).click()
+    assert.equal(await location.isVisible(), true, 'Invalid coordinates should not be committed')
+    await pressAppBack()
+    await location.waitFor({ state: 'hidden' })
+    await toolRoot('preferences').waitFor()
+    assert.equal(await manualPicker.evaluate(el => el === document.activeElement), true, 'Closing the short sheet returns focus to the trigger')
+    await prayerTools.setViewportSize({ width: 320, height: 844 })
+    await manualPicker.click()
+    await location.getByLabel('Latitude', { exact: true }).fill('24.1')
+    await location.getByLabel('Longitude', { exact: true }).fill('90.2')
+    const zone = location.getByLabel('Time zone at these coordinates', { exact: true })
+    if (await zone.evaluate(el => el instanceof HTMLSelectElement)) await zone.selectOption('Asia/Dhaka')
+    else await zone.fill('Asia/Dhaka')
+    await location.getByRole('button', { name: 'Save manual location', exact: true }).click()
+    await location.waitFor({ state: 'hidden' })
+    await prayerTools.getByText('Manual location saved. GPS is off.', { exact: true }).waitFor()
+
+    await moreTool('Tasbih', 'tasbih')
+    await prayerTools.getByRole('button', { name: 'Add custom zikr', exact: true }).click()
+    const zikr = sheet('Add custom zikr')
+    await assertPrayerSheet(zikr)
+    await zikr.getByLabel('Arabic text', { exact: true }).fill('سبحان الله')
+    await zikr.getByLabel('Target', { exact: true }).fill('-1')
+    await zikr.getByRole('button', { name: 'Save zikr', exact: true }).click()
+    assert.equal(await zikr.isVisible(), true, 'A nonpositive Tasbih target cannot be saved')
+    await zikr.getByLabel('Target', { exact: true }).fill('2')
+    await zikr.getByRole('button', { name: 'Save zikr', exact: true }).click()
+    await zikr.waitFor({ state: 'hidden' })
+    const count = prayerTools.getByRole('button', { name: 'Count +1', exact: true })
+    await count.click()
+    await count.click()
+    assert.equal(await count.isEnabled(), false, 'Tasbih stops at the configured target')
+    const countAtTarget = await prayerTools.evaluate(() => localStorage.getItem('tasbihData'))
+    await prayerTools.getByRole('button', { name: 'Reset count', exact: true }).click()
+    const resetCount = prayerTools.getByRole('alertdialog', { name: 'Reset this count?', exact: true })
+    await assertPrayerSheet(resetCount)
+    await pressAppBack()
+    await resetCount.waitFor({ state: 'hidden' })
+    assert.equal(await prayerTools.evaluate(() => localStorage.getItem('tasbihData')), countAtTarget)
+
+    await moreTool('Duas & zikr', 'dua')
+    await prayerTools.getByRole('button', { name: 'Add custom dua', exact: true }).click()
+    const newDua = sheet('Add custom dua')
+    await assertPrayerSheet(newDua)
+    await newDua.getByLabel('Arabic text', { exact: true }).fill('رب اغفر لي')
+    await newDua.getByLabel('Translation', { exact: true }).fill('My Lord, forgive me.')
+    await newDua.getByRole('button', { name: 'Save dua', exact: true }).click()
+    await newDua.waitFor({ state: 'hidden' })
+    await prayerTools.getByText('My Lord, forgive me.', { exact: true }).waitFor()
+    await prayerTools.getByRole('button', { name: 'Mark as read', exact: true }).click()
+    await prayerTools.getByRole('button', { name: 'Mark as unread', exact: true }).waitFor()
+    await prayerTools.getByRole('button', { name: 'Remove dua', exact: true }).click()
+    const removeDua = prayerTools.getByRole('alertdialog', { name: 'Remove this dua?', exact: true })
+    await assertPrayerSheet(removeDua)
+    await pressAppBack()
+    await removeDua.waitFor({ state: 'hidden' })
+    await prayerTools.getByText('My Lord, forgive me.', { exact: true }).waitFor()
+
+    await moreTool('Insights', 'insights')
+    const reportMonth = prayerTools.getByTestId('insights-month')
+    assert.equal(await reportMonth.inputValue(), '2026-03', 'The report opens in the prayer location’s month, not the device’s')
+    await reportMonth.selectOption('2026-02')
+    const missedDay = prayerTools.getByTestId('insights-heatmap').locator('button[data-date="2026-02-01"]')
+    assert.equal(await missedDay.getAttribute('data-state'), 'missed')
+    await missedDay.click()
+    await assertPrayerSheet(prayerTools.getByRole('dialog', { name: /February 1, 2026/ }))
+    await pressAppBack()
+    await prayerTools.locator('.prayer-dialog[open]').waitFor({ state: 'hidden' })
+
+    await toolNav.getByRole('button', { name: 'Quran', exact: true }).click()
+    const surahSearch = prayerTools.getByRole('searchbox', { name: 'Search surahs', exact: true })
+    await surahSearch.fill('১')
+    await prayerTools.getByRole('button', { name: 'Read Al-Fatihah', exact: true }).click()
+    await prayerTools.locator('.qz-reading-toolbar').waitFor()
+    assert.equal(await prayerTools.evaluate(() => window.testRecitation.urls.length), 0, 'Opening a surah to read should be silent')
+    const readingOptions = prayerTools.getByRole('button', { name: 'Reading options', exact: true })
+    await readingOptions.click()
+    const readerOptions = sheet('Reading options')
+    await assertPrayerSheet(readerOptions)
+    await readerOptions.getByRole('radio', { name: 'Night Mode', exact: true }).check()
+    await pressAppBack()
+    await readerOptions.waitFor({ state: 'hidden' })
+    assert.equal(await readingOptions.evaluate(el => el === document.activeElement), true)
+    const nightVerse = prayerTools.locator('.qv-reader[data-reading-theme="night"] [data-quran-ayah="1"]')
+    assert.ok(await nightVerse.evaluate(el => {
+      const sample = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+      const luminance = color => {
+        sample.clearRect(0, 0, 1, 1)
+        sample.fillStyle = color
+        sample.fillRect(0, 0, 1, 1)
+        return [0.2126, 0.7152, 0.0722].reduce((sum, factor, i) => {
+          const v = sample.getImageData(0, 0, 1, 1).data[i] / 255
+          return sum + factor * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        }, 0)
+      }
+      const fg = luminance(getComputedStyle(el.querySelector('[lang="ar"]')).color)
+      const bg = luminance(getComputedStyle(el).backgroundColor)
+      return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05) >= 4.5
+    }), 'Night verses need readable text even when the app is using its light theme')
+    await prayerTools.getByRole('button', { name: 'Play ayah 1', exact: true }).click()
+    const retryAudio = prayerTools.getByRole('button', { name: 'Retry audio', exact: true })
+    await retryAudio.waitFor()
+    await prayerTools.evaluate(() => { window.testRecitation.fail = false })
+    await retryAudio.click()
+    const pauseAudio = prayerTools.getByRole('button', { name: 'Pause recitation', exact: true })
+    await pauseAudio.click()
+    await prayerTools.getByRole('button', { name: 'Resume recitation', exact: true }).waitFor()
+    await prayerTools.getByRole('button', { name: 'Stop recitation', exact: true }).click()
+    assert.ok(await prayerTools.evaluate(() => window.testRecitation.urls.every(url => url.endsWith('/001001.mp3'))))
+    await prayerTools.locator('[data-quran-ayah="4"]').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await prayerTools.waitForFunction(() => JSON.parse(localStorage.getItem('namaz-quran-state'))?.state?.lastRead?.ayah > 1)
+    const position = await prayerTools.evaluate(() => JSON.parse(localStorage.getItem('namaz-quran-state')).state.lastRead.ayah)
+    await pressAppBack()
+    await surahSearch.waitFor()
+    await toolRoot('quran').waitFor()
+    await surahSearch.fill('')
+    await prayerTools.getByRole('button', { name: 'Continue Reading', exact: true }).click()
+    await prayerTools.locator(`.qv-reader [data-quran-ayah="${position}"]`).waitFor()
+    assert.equal(await prayerTools.evaluate(() => JSON.parse(localStorage.getItem('namaz-quran-state')).state.lastRead.ayah), position)
+    await pressAppBack()
+    await surahSearch.waitFor()
+    await pressAppBack()
+    await prayerTools.getByRole('heading', { name: 'Namaz', exact: true }).waitFor()
+
+    assert.deepEqual([...androidTools.external], [], 'Prayer tools should work from local test fixtures without live providers')
+    await androidTools.context.close()
+    console.log('PASS: Android-style Back, responsive prayer sheets, local log, tasbih, dua and Quran workflows')
+
+    const locationDevice = await open(320, {
+      ...base,
+      'namaz-settings': JSON.stringify({ version: 3, state: { autoDetectLocation: false,
+        location: { latitude: 23.81, longitude: 90.41, source: 'manual', timezone: 'Asia/Dhaka' } } }),
+    }, true)
+    await locationDevice.context.addInitScript(() => {
+      window.locationFixture = { accuracy: 8, fixes: 0, lookups: [] }
+      window.Capacitor = {
+        PluginHeaders: [
+          { name: 'Geolocation', methods: ['checkPermissions', 'getCurrentPosition'].map(name => ({ name, rtype: 'promise' })) },
+          { name: 'PrayerAddress', methods: [{ name: 'reverse', rtype: 'promise' }] },
+        ],
+        async nativePromise(plugin, method, options) {
+          const fixture = window.locationFixture
+          if (plugin === 'Geolocation' && method === 'checkPermissions') return { location: 'granted', coarseLocation: 'granted' }
+          if (plugin === 'Geolocation' && method === 'getCurrentPosition') {
+            if (!options.enableHighAccuracy || options.maximumAge !== 0) throw new Error('Expected a fresh high-accuracy fix')
+            fixture.fixes++
+            return { coords: { latitude: 23.81234, longitude: 90.41234, accuracy: fixture.accuracy } }
+          }
+          if (plugin === 'PrayerAddress' && method === 'reverse') {
+            fixture.lookups.push(options)
+            return new Promise(resolve => { fixture.resolve = resolve })
+          }
+          throw new Error(`Unexpected native call: ${plugin}.${method}`)
+        },
+      }
+    })
+    const geo = locationDevice.page
+    await geo.goto(origin + '/namaz/')
+    const geoNav = geo.getByRole('navigation', { name: 'Prayer sections', exact: true })
+    async function openPrayerLocation() {
+      await geoNav.getByRole('button', { name: 'More', exact: true }).click()
+      await geo.getByRole('dialog', { name: 'More prayer tools', exact: true }).getByRole('button', { name: 'Prayer settings', exact: true }).click()
+      await geo.getByRole('region', { name: 'Prayer location', exact: true }).waitFor()
+    }
+    await openPrayerLocation()
+    const locationCard = geo.getByRole('region', { name: 'Prayer location', exact: true })
+    assert.deepEqual(await geo.evaluate(() => ({ fixes: window.locationFixture.fixes, queries: window.locationFixture.lookups.length })), { fixes: 0, queries: 0 })
+    const completeLookup = async (index, address) => {
+      await geo.waitForFunction(n => window.locationFixture.lookups.length === n, index)
+      await geo.evaluate(data => { window.locationFixture.resolve(data) }, address)
+    }
+    const fullAddress = { houseNumber: '27/A', road: 'Example Road', neighborhood: 'Test Sector', city: 'Dhaka', postalCode: '1207', country: 'Bangladesh',
+      latitude: 23.81239, longitude: 90.41234 }
+    await locationCard.getByRole('switch', { name: 'Use device location', exact: true }).click()
+    await locationCard.getByText('Looking up the nearby address…', { exact: true }).waitFor()
+    await locationCard.getByText('23.81234, 90.41234', { exact: true }).waitFor()
+    await completeLookup(1, { matches: [{ city: 'Dhaka' }, { ...fullAddress, houseNumber: '99', latitude: 23.81834 }, fullAddress] })
+    const detailed = '27/A Example Road, Test Sector, Dhaka 1207, Bangladesh'
+    await locationCard.getByText(detailed, { exact: true }).waitFor()
+    await locationCard.getByText('GPS accuracy: ±8 m', { exact: true }).waitFor()
+    assert.deepEqual(await geo.evaluate(() => window.locationFixture.lookups[0]), { latitude: 23.81234, longitude: 90.41234, language: 'en' })
+    assert.equal(await geo.evaluate(() => localStorage.getItem('namaz-settings').includes('Example Road')), false)
+    await geoNav.getByRole('button', { name: 'Times', exact: true }).click()
+    await geo.locator('.sahn-horizon').getByText(detailed, { exact: true }).waitFor()
+    assert.ok(await geo.locator('.shell-content').evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'The detailed address fits the narrow dashboard')
+    await openPrayerLocation()
+
+    const refreshGps = locationCard.getByRole('button', { name: 'Refresh GPS', exact: true })
+    await geo.evaluate(() => { window.locationFixture.accuracy = 380 })
+    await refreshGps.click()
+    await completeLookup(2, fullAddress)
+    await locationCard.getByText('Test Sector, Dhaka, Bangladesh', { exact: true }).waitFor()
+    await locationCard.getByText('Approximate area from GPS', { exact: true }).waitFor()
+    assert.equal(await locationCard.getByText(detailed, { exact: true }).count(), 0)
+    await locationDevice.context.route('https://photon.komoot.io/reverse?**', route => route.fulfill({ json: { features: [] } }))
+    await locationCard.getByRole('button', { name: 'Location details', exact: true }).click()
+    const nativePlaceSheet = geo.getByRole('dialog', { name: 'Location details', exact: true })
+    await nativePlaceSheet.getByRole('button', { name: 'Look up online', exact: true }).click()
+    await nativePlaceSheet.getByText('No more detailed match was found online. Showing the nearest known place.', { exact: true }).waitFor()
+    await nativePlaceSheet.getByText('Test Sector, Dhaka, Bangladesh', { exact: true }).waitFor()
+    await nativePlaceSheet.getByRole('button', { name: 'Close', exact: true }).click()
+
+    await refreshGps.click()
+    await completeLookup(3, { matches: [{}, { road: 'Sample Lane', houseNumber: '90', country: 'Bangladesh' }] })
+    await locationCard.getByText('Sample Lane, Bangladesh', { exact: true }).waitFor()
+    await locationCard.getByText('Nearby mapped place, not an exact address', { exact: true }).waitFor()
+    assert.equal(await locationCard.getByText(/90 Sample Lane/).count(), 0)
+
+    await refreshGps.click()
+    await completeLookup(4, {})
+    await locationCard.getByText('No address found. GPS coordinates are in use.', { exact: true }).waitFor()
+
+    await geo.evaluate(() => { window.locationFixture.accuracy = 8 })
+    await refreshGps.click()
+    await geo.waitForFunction(() => window.locationFixture.lookups.length === 5)
+    await locationCard.getByRole('button', { name: 'Set manual location', exact: true }).click()
+    const replaceLocation = geo.getByRole('dialog', { name: 'Manual prayer location', exact: true })
+    await replaceLocation.getByLabel('Latitude', { exact: true }).fill('23.9')
+    await replaceLocation.getByRole('button', { name: 'Save manual location', exact: true }).click()
+    await replaceLocation.waitFor({ state: 'hidden' })
+    await completeLookup(5, fullAddress)
+    await locationCard.getByText('23.90000, 90.41234', { exact: true }).waitFor()
+    assert.equal(await locationCard.getByText(detailed, { exact: true }).count(), 0)
+    assert.deepEqual([...locationDevice.external], [], 'GPS does not send coordinates to an app-managed web geocoder')
+    await locationDevice.context.close()
+    console.log('PASS: Android GPS label, accuracy, approximate and missing addresses, and late-result isolation')
+
+    const onlinePlace = await open(320, { ...base, 'namaz-settings': JSON.stringify({ version: 3, state: { autoDetectLocation: true,
+      calculationMethod: 2, madhab: 'shafi', location: { latitude: 23.81, longitude: 90.41, timezone: 'Asia/Dhaka', source: 'manual' } } }) })
+    const placePage = onlinePlace.page
+    const placeRequests = []
+    await onlinePlace.context.grantPermissions(['geolocation'], { origin })
+    await onlinePlace.context.setGeolocation({ latitude: 23.81234, longitude: 90.41234, accuracy: 160 })
+    await onlinePlace.context.route('https://photon.komoot.io/reverse?**', async route => {
+      placeRequests.push(new URL(route.request().url()))
+      await route.fulfill({ json: { features: [{ properties: {} }, { properties: { name: 'Sample House', housenumber: '27', street: 'Road 12', district: 'Test Sector', city: 'Dhaka', country: 'Bangladesh' } }] } })
+    })
+    await placePage.clock.install({ time: new Date('2026-12-07T08:10:00Z') })
+    await placePage.goto(origin + '/namaz/')
+    const placeCard = placePage.locator('.sahn-horizon')
+    await placeCard.getByText('GPS accuracy: ±160 m', { exact: true }).waitFor()
+    await placeCard.getByText('Find a place name in details', { exact: true }).waitFor()
+    assert.match(await placeCard.locator('time').innerText(), /\d{1,2}:\d{2}\s+PM$/, 'Afternoon schedule should display PM')
+    assert.equal(await placeCard.getByText('23.81234, 90.41234', { exact: true }).count(), 0, 'The main card should keep raw coordinates in the details sheet')
+    assert.equal(placeRequests.length, 0, 'Getting GPS should not call the external lookup')
+    await placeCard.getByRole('button', { name: 'Location details', exact: true }).click()
+    const placeSheet = placePage.getByRole('dialog', { name: 'Location details', exact: true })
+    await assertPrayerSheet(placeSheet)
+    await placeSheet.getByText('23.81234, 90.41234', { exact: true }).waitFor()
+    await placeSheet.getByText(/sends this GPS position to Photon/).waitFor()
+    assert.equal(placeRequests.length, 0, 'Opening the sheet alone should not share coordinates')
+    await placeSheet.getByRole('button', { name: 'Look up online', exact: true }).click()
+    await placeSheet.getByText('Test Sector, Dhaka, Bangladesh', { exact: true }).waitFor()
+    assert.equal(placeRequests.length, 1)
+    assert.equal(placeRequests[0].searchParams.get('limit'), '5')
+    assert.equal(placeRequests[0].searchParams.get('lat'), '23.812')
+    assert.equal(placeRequests[0].searchParams.get('lon'), '90.412')
+    await placeSheet.getByRole('button', { name: 'Close', exact: true }).click()
+    await placeCard.getByText('Test Sector, Dhaka, Bangladesh', { exact: true }).waitFor()
+    await placeCard.getByText('Approximate area', { exact: true }).waitFor()
+    assert.equal(await placeCard.getByText(/Sample House|Road 12/).count(), 0)
+    assert.equal(await placePage.evaluate(() => localStorage.getItem('namaz-settings').includes('Test Sector')), false)
+    assert.ok(await placePage.locator('.shell-content').evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'The prayer card and location name fit at 320px')
+    assert.deepEqual([...onlinePlace.external], [], 'The map lookup was intercepted; no real GPS query was sent')
+    await onlinePlace.context.close()
+    console.log('PASS: 12-hour prayer card and explicit rounded address fallback without a native geocoder')
 
     assert.deepEqual(pageErrors, [], 'Unexpected uncaught browser errors')
   } finally { if (browser) await browser.close(); server.close() }

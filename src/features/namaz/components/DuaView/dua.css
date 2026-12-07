@@ -1,0 +1,61 @@
+.dua-library { width: min(100%, 56rem); margin-inline: auto; }
+.dua-shelf { display: grid; align-items: end; gap: .85rem 1rem; }
+.dua-shelf-summary { display: flex; align-items: center; gap: .78rem; min-width: 0; }
+.dua-shelf-summary > div { min-width: 0; }
+.dua-shelf-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 3rem;
+  block-size: 3rem;
+  border: 1px solid var(--prayer-line);
+  border-radius: .95rem;
+  background: var(--prayer-soft);
+  color: var(--prayer-accent);
+  box-shadow: inset 0 1px var(--prayer-rim);
+}
+.dua-field { display: grid; min-width: 0; gap: .32rem; color: var(--prayer-ink); font-size: .88rem; font-weight: 690; }
+.dua-field .prayer-field { width: 100%; font-weight: 500; }
+.dua-field textarea { resize: vertical; }
+.dua-speech-note { display: flex; align-items: flex-start; gap: .42rem; padding-inline: .2rem; }
+.dua-speech-note svg { color: var(--prayer-accent); flex: none; margin-block-start: .17rem; }
+
+.dua-library .dua-card.prayer-glass {
+  display: grid;
+  gap: .9rem;
+  padding: clamp(.82rem, 3.4vw, 1.55rem);
+  background: var(--prayer-paper);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--prayer-wash) 27%, var(--prayer-paper)), var(--prayer-paper) 45%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.dua-card-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .3rem .6rem; }
+.dua-card-number { color: var(--prayer-accent); font-size: .86rem; font-weight: 720; font-variant-numeric: tabular-nums; }
+.dua-reading { display: grid; gap: .82rem; min-width: 0; }
+.dua-reading :is(.dua-arabic, .dua-transliteration, .dua-translation, .dua-source) { overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.dua-arabic {
+  padding-block: .15em .35em;
+  font-family: 'Noto Naskh Arabic', 'Traditional Arabic', 'Scheherazade New', serif;
+  font-size: clamp(1.7rem, 6.7vw, 2.8rem);
+  line-height: 1.82;
+  font-weight: 500;
+  text-align: right;
+}
+.dua-gloss { display: grid; gap: .23rem; min-width: 0; }
+.dua-gloss-label { color: var(--prayer-accent); font-size: .8rem; font-weight: 720; }
+.dua-transliteration { color: var(--prayer-muted); font-size: .98rem; line-height: 1.55; }
+.dua-translation { max-inline-size: 67ch; color: var(--prayer-ink); font-size: 1.045rem; line-height: 1.72; }
+.dua-source { display: flex; align-items: baseline; gap: .4rem; color: var(--prayer-muted); font-size: .87rem; line-height: 1.45; }
+.dua-source svg { align-self: start; flex: none; color: var(--prayer-accent); margin-block-start: .1rem; }
+.dua-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; padding-block-start: .8rem; border-block-start: 1px solid var(--prayer-line); }
+.dua-dialog .prayer-field.dua-arabic, .dua-remove-preview .dua-arabic { font-size: 1.35rem; padding-block: .35rem; }
+.dua-remove-preview { display: grid; gap: .4rem; overflow-wrap: anywhere; }
+.dua-remove-preview + .prayer-feedback { margin-block-start: .65rem; }
+
+@media (min-width: 44rem) {
+  .dua-shelf { grid-template-columns: minmax(0, 1fr) minmax(0, 15rem); }
+  .dua-actions { display: flex; flex-wrap: wrap; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .dua-library .dua-card.prayer-glass { background: var(--prayer-paper); }
+}
