@@ -14,13 +14,18 @@
   --shell-target: max(52px, 3.25rem);
   --shell-bottom: max(8px, env(safe-area-inset-bottom));
   --shell-overlap: calc(var(--shell-target) + 8px + var(--shell-bottom));
-  --shell-headroom: calc(46px + env(safe-area-inset-top));
+  --shell-safe-top: env(safe-area-inset-top, 0px);
+  --shell-top-gap: .5rem;
+  --shell-reveal-height: 30px;
+  --shell-open-height: 46px;
+  --shell-headroom: var(--shell-expanded-height, calc(var(--shell-open-height) + var(--shell-safe-top)));
   position: relative;
   display: grid;
   height: 100%;
   grid-template: "main" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
   background-color: var(--shell-page-canvas);
 }
+.app-shell[data-header='collapsed'] { --shell-headroom: calc(var(--shell-reveal-height) + var(--shell-safe-top) + 2px); }
 .dark .app-shell {
   --shell-glass: 24 37 37;
   --shell-label: #baccc7;
@@ -41,7 +46,7 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   min-width: 0;
-  padding: calc(env(safe-area-inset-top) + 2px) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+  padding: calc(var(--shell-safe-top) + 2px) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
   pointer-events: none;
   background: transparent;
 }
@@ -62,7 +67,7 @@
   letter-spacing: -.045em;
 }
 .shell-brand-name { min-width: 0; overflow-wrap: anywhere; font: 750 .96rem/1.2 system-ui, sans-serif; letter-spacing: -.035em; }
-.shell-brand { grid-column: 1; display: inline-flex; align-items: center; gap: 5px; min-width: 0; min-height: 44px; padding-inline: 4px; border-radius: 999px; color: rgb(var(--fg)); }
+.shell-brand { grid-column: 1; justify-self: start; display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; min-height: 44px; padding-inline: 4px; border-radius: 999px; color: rgb(var(--fg)); }
 .shell-brand-mark {
   display: grid;
   place-items: center;
@@ -111,6 +116,7 @@
   color: var(--shell-accent);
   pointer-events: auto;
 }
+.shell-header-toggle[aria-expanded='false'] { width: 64px; min-height: var(--shell-reveal-height); }
 .shell-header-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
 @media (max-width: 430px) {
   .shell-mail-copy { display: none; }
@@ -119,6 +125,7 @@
   .shell-bar { padding-inline: max(3px, env(safe-area-inset-left)) max(3px, env(safe-area-inset-right)); }
 }
 @media (max-width: 319px) {
+  .app-shell { --shell-open-height: 90px; }
   .shell-tools { grid-area: 2 / 1 / 3 / -1; }
   .shell-header-toggle { align-self: start; }
 }
@@ -140,9 +147,13 @@
   padding-block-end: calc(var(--shell-overlap) + .5rem);
   scroll-padding-block: calc(var(--shell-headroom) + .75rem) calc(var(--shell-overlap) + .5rem);
 }
-/* The prayer subnav belongs to this scrollport, below the shared header. */
-.shell-content .namaz-root .namaz-topbar { position: sticky; top: var(--shell-headroom); padding-top: .25rem; }
-.shell-content .namaz-topbar-spacer { display: none; }
+@media (min-height: 500px) {
+  /* The scrollport already reserves the masthead. A pinned row only needs its gutter. */
+  .app-shell .shell-tab-row { position: sticky; inset-block-start: var(--shell-top-gap); z-index: 4; }
+  .shell-content:has(.shell-tab-row) {
+    scroll-padding-block-start: calc(var(--shell-headroom) + var(--shell-tab-row-height, 3.5rem) + 2 * var(--shell-top-gap));
+  }
+}
 .shell-nav { grid-area: nav; position: relative; z-index: 12; pointer-events: none; }
 .bottom-nav { padding: 4px max(8px, env(safe-area-inset-right)) var(--shell-bottom) max(8px, env(safe-area-inset-left)); }
 .shell-dock {
@@ -205,6 +216,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .shell-destination, .shell-tool, .shell-mail-link { transition: background-color 120ms ease, color 120ms ease; }
   .shell-header-toggle svg { transition: transform 150ms ease; }
+  .shell-masthead:not([hidden]) { animation: shell-reveal 155ms ease-out both; }
+  @keyframes shell-reveal { from { opacity: 0; } to { opacity: 1; } }
 }
 .shell-startup { max-width: 44rem; margin: auto; padding: max(30px, env(safe-area-inset-top)) 6vw; }
 .shell-skeleton-lines { display: grid; gap: .75rem; margin-top: 3rem; }
@@ -214,7 +227,7 @@
 @media (min-width: 840px) {
   .app-shell { --shell-overlap: 0px; grid-template: "nav main" minmax(0, 1fr) / calc(6.4rem + env(safe-area-inset-left)) minmax(0, 1fr); }
   .shell-content { padding-block-end: env(safe-area-inset-bottom); scroll-padding-block-end: max(.75rem, env(safe-area-inset-bottom)); }
-  .shell-nav { overflow-y: auto; padding: calc(var(--shell-headroom) + .9rem) .5rem var(--shell-bottom) max(.5rem, env(safe-area-inset-left)); pointer-events: auto; background: linear-gradient(175deg, var(--shell-page-halo), transparent 70%); }
+  .shell-nav { overflow-y: auto; padding: calc(var(--shell-headroom) + var(--shell-top-gap)) .5rem var(--shell-bottom) max(.5rem, env(safe-area-inset-left)); pointer-events: auto; background: linear-gradient(175deg, var(--shell-page-halo), transparent 70%); }
   /* Floating tools measure .bottom-nav. A side rail has no bottom footprint. */
   .bottom-nav { display: contents; }
   .shell-dock { border-radius: 1.75rem; }

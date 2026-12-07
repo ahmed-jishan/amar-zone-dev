@@ -150,9 +150,9 @@ function TasksPageInner() {
     if (event.target instanceof HTMLElement && !event.target.closest('dialog')) workspaceFocus.current = event.target;
   }}>
     <div className="az-workroom-content">
-      {notice && <p role="status" className="mb-3 rounded-xl border border-[var(--az-border)] p-3">{notice}</p>}
       <TaskHeader stats={stats} bn={bn} day={day} onToggleDashboard={() => setOverlay({ type: 'activity' })}
         onAdd={() => setOverlay({ type: 'add' })} nextTaskTitle={focused ? undefined : nextTask?.title} onStartNext={() => nextTask && startFocus(nextTask)} />
+      {notice && <p role="status" className="mb-3 rounded-xl border border-[var(--az-border)] p-3">{notice}</p>}
       <FocusCard />
       {savedTask && tasks.some(task => task.id === savedTask) && <div className="az-workroom-saved" role="status"><span>{bn ? 'কাজ সেভ হয়েছে।' : 'Task saved.'}</span>
         <button type="button" className="az-dialog-secondary" onClick={() => { setOverlay({ type: 'details', id: savedTask }); setSavedTask(null); }}>{bn ? 'সেভ করা কাজ দেখুন' : 'View saved task'}</button>

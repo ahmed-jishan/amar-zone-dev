@@ -1,4 +1,4 @@
-.today-sheet { width: min(100%, 48rem); margin-inline: auto; padding: .5rem max(1rem, env(safe-area-inset-right)) 2rem max(1rem, env(safe-area-inset-left)); }
+.today-sheet { width: min(100%, 48rem); margin-inline: auto; padding: var(--shell-top-gap) max(1rem, env(safe-area-inset-right)) 2rem max(1rem, env(safe-area-inset-left)); }
 .today-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; border-bottom: 1px solid var(--hm-border); }
 .today-tabs a { display: grid; place-items: center; min-height: 46px; padding: .3rem; text-align: center; color: var(--hm-muted); border-bottom: 3px solid transparent; }
 .today-tabs [aria-current] { border-bottom-color: var(--hm-accent); color: var(--hm-text); font-weight: 700; }
@@ -60,7 +60,7 @@
 .home-draft-panel[hidden] { display: none !important; }
 @media (max-width: 370px) { .today-actions a { flex-direction: column; } }
 @media (min-width: 840px) {
-  .today-sheet { width: min(100%, 62rem); padding: 1rem clamp(1rem, 3vw, 2.5rem) 2.5rem; }
+  .today-sheet { width: min(100%, 62rem); padding: var(--shell-top-gap) clamp(1rem, 3vw, 2.5rem) 2.5rem; }
   .today-tabs { max-width: 32rem; }
   .today-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .today-sections > :first-child { grid-column: 1 / -1; }

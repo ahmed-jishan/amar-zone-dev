@@ -87,7 +87,7 @@
   min-height: 100%;
   overflow: clip;
 }
-.az-workroom-content { width: min(100%, 66rem); margin-inline: auto; padding: clamp(.95rem, 3vw, 1.85rem) max(1rem, env(safe-area-inset-right)) 2.4rem max(1rem, env(safe-area-inset-left)); }
+.az-workroom-content { width: min(100%, 66rem); margin-inline: auto; padding: var(--shell-top-gap) max(1rem, env(safe-area-inset-right)) 2.4rem max(1rem, env(safe-area-inset-left)); }
 .az-workroom-header { margin-bottom: 1rem; }
 .az-workroom-headline { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: .55rem 1rem; margin-bottom: .9rem; }
 .az-workroom-kicker { color: var(--az-accent); font-size: .79rem; font-weight: 730; letter-spacing: .045em; }

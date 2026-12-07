@@ -370,7 +370,7 @@ html:not(.dark) {
   gap: .75rem;
   width: min(100%, 47rem);
   margin-inline: auto;
-  padding: clamp(.7rem, 2.7vw, 1.4rem) max(clamp(.625rem, 3vw, 1.1rem), env(safe-area-inset-right))
+  padding: var(--shell-top-gap) max(clamp(.625rem, 3vw, 1.1rem), env(safe-area-inset-right))
     1.5rem max(clamp(.625rem, 3vw, 1.1rem), env(safe-area-inset-left));
 }
 

@@ -31,7 +31,7 @@
   color-scheme: dark;
 }
 .postroom { min-height: 100%; background: var(--post-paper); }
-.post-wrap { max-width: 72rem; margin-inline: auto; padding: clamp(1rem, 3.3vw, 3.25rem) clamp(1rem, 4.3vw, 4rem) 2rem; }
+.post-wrap { max-width: 72rem; margin-inline: auto; padding: var(--shell-top-gap) clamp(1rem, 4.3vw, 4rem) 2rem; }
 .post-theme :is(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid var(--post-accent); outline-offset: 3px; }
 .post-theme button:not(:disabled), .post-theme summary, .post-theme select { cursor: pointer; }
 .post-theme button:disabled { opacity: .53; cursor: not-allowed; }
@@ -70,7 +70,7 @@
 .post-guide li { display: grid; grid-template-columns: 1.7rem 1fr; align-items: baseline; padding-block: .45rem; }
 .post-guide li > span { font: .72rem ui-monospace, monospace; color: var(--post-stamp); }
 .post-guide li p { margin: 0; font-size: .875rem; }
-.post-identity { max-width: min(23rem, 100%); min-width: 0; display: flex; align-items: center; gap: .65rem; padding: .4rem .7rem .4rem .45rem; border: 1px solid var(--post-line); border-radius: .7rem; background: var(--post-surface); text-align: start; }
+.post-identity { max-width: min(23rem, 100%); min-width: 0; min-height: 44px; display: flex; align-items: center; gap: .65rem; padding: .4rem .7rem .4rem .45rem; border: 1px solid var(--post-line); border-radius: .7rem; background: var(--post-surface); text-align: start; }
 .post-avatar { flex: none; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; border: 1px solid var(--post-line); border-radius: .62rem .62rem .62rem .15rem; background: var(--post-soft); color: var(--post-accent); font: 650 1.12rem var(--post-display); }
 .post-avatar.is-current { background: var(--post-accent); color: var(--post-on-accent); }
 .post-account-type { display: grid; gap: .1rem; }
@@ -200,7 +200,6 @@
   .post-folder-picker { display: none; }
 }
 @media (max-width: 599px) {
-  .post-wrap { padding-top: .95rem; }
   .post-masthead--active { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.03fr); gap: .55rem; padding-bottom: .8rem; }
   .post-masthead--active :is(.post-byline-caption,.post-rule) { display: none; }
   .post-masthead--active h1 { font-size: clamp(2rem, 8.4vw, 2.9rem); }
@@ -210,7 +209,7 @@
   .post-welcome { display: flex; align-items: stretch; flex-direction: column; gap: .9rem; margin: 1.05rem 0 1.45rem; }
   .post-art-panel { order: -1; display: flex; justify-content: space-between; gap: .4rem; padding: .45rem .9rem; }
   .post-envelope-art { width: 7.4rem; }
-  .post-edition { max-width: 10ch; text-align: right; }
+  .post-edition { overflow-wrap: anywhere; text-align: end; }
   .post-guide { grid-template-columns: 1fr; gap: .5rem; }
   .post-identity { max-width: 100%; }
   .post-mode { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

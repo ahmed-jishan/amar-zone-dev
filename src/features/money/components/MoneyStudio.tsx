@@ -1,6 +1,7 @@
 'use client'
 
 import { ArrowDownLeft, ArrowUpRight, BookOpen, Eye, EyeOff, Wallet as WalletIcon } from 'lucide-react'
+import ShellTabRow from '@/components/shared/ShellTabRow'
 import type { Wallet } from '@/lib/types'
 import type { MoneyTabKey } from './premium/types'
 
@@ -23,6 +24,12 @@ export function StudioControls({ bn, tab, wallets, selected, onWallet, onEntry, 
   onEntry: (type: 'expense' | 'income') => void; onTools: () => void; onTab: (tab: MoneyTabKey) => void;
 }) {
   return <>
+    <ShellTabRow as="div" className="mon-studio-tabs" role="group" aria-label={bn ? 'টাকার বিভাগ' : 'Money sections'} revealSelection={tab}>
+      {tabs.map(item => <button type="button" key={item.id} aria-pressed={item.id === tab} onClick={event => {
+        if (item.id !== tab) event.currentTarget.closest('.shell-content')?.scrollTo({ top: 0 })
+        onTab(item.id)
+      }}>{bn ? item.bn : item.en}</button>)}
+    </ShellTabRow>
     <header className="mon-studio-header">
       <div>
         <p className="mon-studio-kicker"><BookOpen size={15} aria-hidden="true" />{bn ? 'আমার খাতা' : 'Personal ledger'}</p>
@@ -40,9 +47,6 @@ export function StudioControls({ bn, tab, wallets, selected, onWallet, onEntry, 
         <button type="button" className="mon-studio-primary" aria-haspopup="dialog" onClick={() => onEntry('expense')}><ArrowUpRight size={18} aria-hidden="true" />{bn ? 'খরচ লিখুন' : 'Log expense'}</button>
         <button type="button" className="mon-studio-action" aria-haspopup="dialog" onClick={() => onEntry('income')}><ArrowDownLeft size={18} aria-hidden="true" />{bn ? 'আয় লিখুন' : 'Log income'}</button>
         <button type="button" className="mon-studio-action" aria-haspopup="dialog" onClick={onTools}><WalletIcon size={17} aria-hidden="true" />{bn ? 'ওয়ালেট টুলস' : 'Wallet tools'}</button>
-      </div>
-      <div className="mon-studio-tabs" role="group" aria-label={bn ? 'টাকার বিভাগ' : 'Money sections'}>
-        {tabs.map(item => <button type="button" key={item.id} aria-pressed={item.id === tab} onClick={() => onTab(item.id)}>{bn ? item.bn : item.en}</button>)}
       </div>
     </div>
   </>

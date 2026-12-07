@@ -20,7 +20,7 @@ export default function AnalyticsPage() {
     ['Task completions today', report.completedToday], ['Task completions in period', report.completions], ['Prayers marked in period', report.prayers],
     ...Object.entries(report.money).flatMap(([code, row]) => [['Income', `${code} ${row.income.toLocaleString(undefined, { maximumFractionDigits: 2 })}`], ['Expenses', `${code} ${row.expense.toLocaleString(undefined, { maximumFractionDigits: 2 })}`]]),
   ]
-  return <section className="mx-auto max-w-[720px] px-4 pb-28 pt-6">
+  return <section className="mx-auto max-w-[720px] px-4 pb-28 pt-[var(--shell-top-gap)]">
     <h1 className="text-2xl font-bold">Analytics &amp; Reports</h1>
     <label className="mt-4 inline-flex items-center gap-2">Period <select className="min-h-11 rounded-xl border border-[rgba(var(--border),0.6)] bg-[rgb(var(--bg))] px-3" value={period} onChange={(e) => setPeriod(e.target.value as typeof period)}>
       <option value="week">Last 7 days</option><option value="month">This month to date</option>

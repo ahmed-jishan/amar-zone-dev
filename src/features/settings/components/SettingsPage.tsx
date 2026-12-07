@@ -5,6 +5,7 @@ import { todayISO } from '@/lib/utils/helpers'
 import { useEffect, useMemo, useState, useRef, type KeyboardEvent } from 'react'
 import dynamic from 'next/dynamic'
 import Image from 'next/image'
+import Link from 'next/link'
 import {
   Sun, Moon, Monitor, Globe, Lock, Download,
   Trash2, ChevronDown, Check, Shield,
@@ -1043,10 +1044,10 @@ function ControlCenter({ t, summaries, onSelect }: {
               )
             })}
             <li>
-              <a className="st-directory-item" href="/mail/">
+              <Link className="st-directory-item" href="/mail/" prefetch={false} scroll={false}>
                 <Mail size={18} aria-hidden="true" />
                 <span className="st-directory-label">{t.mailbox}</span>
-              </a>
+              </Link>
             </li>
           </ul>
         </nav>

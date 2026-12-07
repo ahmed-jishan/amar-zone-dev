@@ -76,6 +76,61 @@ async function main() {
     })
     for (const paint of paints) assert.deepEqual(paint, ['rgba(0, 0, 0, 0)', 'none', 'none', 'none'], 'Shared header should not paint a separate surface')
   }
+  async function assertHeaderReflow(page, selector, startsExpanded = true) {
+    const leading = page.locator(`.shell-content ${selector}`).first()
+    const toggle = page.locator('.shell-header-toggle')
+    const scroller = page.locator('.shell-content')
+    const label = `${new URL(page.url()).pathname}${new URL(page.url()).search} at ${page.viewportSize().width}px`
+    await leading.waitFor()
+    const measure = () => leading.evaluate(async row => {
+      await new Promise(requestAnimationFrame)
+      const shell = row.closest('.app-shell')
+      const port = row.closest('.shell-content')
+      const button = shell.querySelector('.shell-header-toggle')
+      const hit = button.getBoundingClientRect()
+      return { state: shell.dataset.header, expanded: button.getAttribute('aria-expanded'), masthead: !shell.querySelector('.shell-masthead').hidden,
+        headerBottom: shell.querySelector('.shell-bar').getBoundingClientRect().bottom, top: row.getBoundingClientRect().top,
+        padding: parseFloat(getComputedStyle(port).paddingTop), pinned: getComputedStyle(row).position === 'sticky',
+        scroll: port.scrollTop, range: port.scrollHeight - port.clientHeight,
+        toggleReachable: document.elementFromPoint(hit.x + hit.width / 2, hit.y + hit.height / 2)?.closest('button') === button }
+    })
+    async function confirm(expanded) {
+      await page.waitForFunction(expected => {
+        const port = document.querySelector('.shell-content')
+        const bar = document.querySelector('.shell-bar')
+        return bar?.querySelector('.shell-header-toggle')?.getAttribute('aria-expanded') === String(expected)
+          && Math.abs(parseFloat(getComputedStyle(port).paddingTop) - bar.getBoundingClientRect().bottom) <= 1
+      }, expanded)
+      const actual = await measure()
+      assert.equal(actual.state, expanded ? 'expanded' : 'collapsed', label)
+      assert.equal(actual.expanded, String(expanded), label)
+      assert.equal(actual.masthead, expanded, label)
+      assert.ok(actual.toggleReachable && Math.abs(actual.padding - actual.headerBottom) <= 1 && actual.top >= actual.headerBottom - 1 && actual.top <= actual.headerBottom + 14,
+        `The leading bar should sit just below the usable header on ${label}: ${JSON.stringify(actual)}`)
+      return actual
+    }
+    function compare(open, closed) {
+      assert.ok(open.headerBottom - closed.headerBottom >= 12 && Math.abs((open.top - closed.top) - (open.headerBottom - closed.headerBottom)) <= 2,
+        `The leading bar must reclaim the masthead space on ${label}: ${JSON.stringify({ open, closed })}`)
+    }
+    const first = await confirm(startsExpanded)
+    await toggle.click()
+    const second = await confirm(!startsExpanded)
+    compare(...(startsExpanded ? [first, second] : [second, first]))
+    await toggle.click()
+    await confirm(startsExpanded)
+    if (first.pinned && first.range >= 150) {
+      await scroller.evaluate(el => { el.scrollTop = 120 })
+      const scrolled = await confirm(startsExpanded)
+      await toggle.click()
+      const shifted = await confirm(!startsExpanded)
+      compare(...(startsExpanded ? [scrolled, shifted] : [shifted, scrolled]))
+      assert.ok(shifted.scroll >= 80, `Toggling must not jump back to the beginning on ${label}`)
+      await toggle.click()
+      await scroller.evaluate(el => { el.scrollTop = 0 })
+    }
+    await assertTransparentHeader(page)
+  }
   async function personalSurface(page, tool, heading) {
     const root = page.locator(`.home-root[data-tool="${tool}"]`)
     await root.getByRole('heading', { name: heading, level: 1, exact: true }).waitFor()
@@ -120,12 +175,7 @@ async function main() {
       const tabs = heading.closest('.today-sheet').querySelector('.today-tabs').getBoundingClientRect()
       return tabs.bottom <= heading.getBoundingClientRect().top
     }), 'The Today tab bar must not cover the heading or first card at the top of the page')
-    const webHeaderToggle = p.locator('.shell-header-toggle')
-    await webHeaderToggle.click()
-    await masthead.waitFor({ state: 'hidden' })
-    assert.equal(await webHeaderToggle.getAttribute('aria-expanded'), 'false')
-    await webHeaderToggle.click()
-    await masthead.waitFor()
+    await assertHeaderReflow(p, '.today-tabs')
     await searchTool.click()
     const searchDialog = p.getByRole('dialog', { name: 'Search the app', exact: true })
     await searchDialog.getByRole('searchbox').waitFor()
@@ -400,7 +450,7 @@ async function main() {
     const tablet = await open(1024, {})
     await tablet.page.goto(origin + '/home/')
     await tablet.page.getByRole('link', { name: 'কাজ যোগ', exact: true }).waitFor()
-    await assertTransparentHeader(tablet.page)
+    await assertHeaderReflow(tablet.page, '.today-tabs')
     const targets = await tablet.page.locator('nav.shell-nav a').evaluateAll(els => els.map(el => el.getBoundingClientRect()).map(r => [r.width, r.height]))
     assert.ok(targets.length === 5 && targets.every(([w,h]) => w >= 44 && h >= 44), 'Tablet primary navigation target size')
     const desktopTools = tablet.page.locator('.today-tabs')
@@ -580,6 +630,25 @@ async function main() {
     await personal.context.close()
     console.log('PASS: personal tool surfaces, Notes dialogs and images, BMI input and history, and validated Zakat estimate review')
 
+    const layoutPhone = await open(320, base)
+    for (const [route, lead] of [
+      ['/home/?panel=notes', '[data-tool="notes"] .today-tabs'], ['/home/?panel=health', '[data-tool="health"] .today-tabs'],
+      ['/home/?panel=zakat', '[data-tool="zakat"] .today-tabs'], ['/tasks/', '.az-workroom-headline'], ['/namaz/', '.sahn-nav'],
+      ['/money/', '.mon-studio-tabs'], ['/settings/', '.st-control-center'], ['/mail/', '.post-masthead'], ['/market/', '.market-tabs'],
+      ['/analytics/', 'section > h1'], ['/habits/', 'section > header'],
+    ]) {
+      await layoutPhone.page.goto(origin + route, { waitUntil: 'domcontentloaded' })
+      await assertHeaderReflow(layoutPhone.page, lead)
+    }
+    await layoutPhone.page.locator('.shell-header-toggle').click()
+    await layoutPhone.page.locator('.shell-nav').getByRole('link', { name: 'Money', exact: true }).click()
+    await assertHeaderReflow(layoutPhone.page, '.mon-studio-tabs', false)
+    await layoutPhone.page.setViewportSize({ width: 319, height: 460 })
+    await layoutPhone.page.goto(origin + '/home/')
+    await assertHeaderReflow(layoutPhone.page, '.today-tabs')
+    await layoutPhone.context.close()
+    console.log('PASS: each feature topbar clears the masthead when open and uses the compact space when folded')
+
     const nativeHeader = await open(320, base, true)
     const nativePage = nativeHeader.page
     await nativePage.goto(origin + '/settings/')
@@ -588,7 +657,7 @@ async function main() {
     const nativeMasthead = nativePage.locator('#selfsync-masthead')
     assert.equal(await headerToggle.getAttribute('aria-expanded'), 'false')
     assert.equal(await nativeMasthead.isVisible(), false)
-    await assertTransparentHeader(nativePage)
+    await assertHeaderReflow(nativePage, '.st-control-center', false)
     await headerToggle.click()
     await nativeMasthead.getByRole('button', { name: 'Notifications', exact: true }).waitFor()
     assert.equal(await headerToggle.getAttribute('aria-expanded'), 'true')
@@ -792,7 +861,8 @@ async function main() {
     await money.context.close()
     console.log('PASS: Money sums all nine bills, keeps currencies separate, preserves drafts, and records the reviewed bill once')
 
-    const prayerRoom = await open(320, { ...base, 'namaz-settings': JSON.stringify({ version: 3, state: {
+    const cachedAyahs = Array.from({ length: 7 }, (_, i) => ({ number: i + 1, numberInSurah: i + 1, arabic: 'Reader test text', bangla: 'Layout test translation.' }))
+    const prayerRoom = await open(320, { ...base, 'namaz-quran-cache': JSON.stringify({ 1: { surah: 1, ayahs: cachedAyahs } }), 'namaz-settings': JSON.stringify({ version: 3, state: {
       location: { latitude: 40.71, longitude: -74, city: 'New York', source: 'manual', timezone: 'America/New_York' },
       calculationMethod: 2, madhab: 'shafi', autoDetectLocation: false,
     } }) })
@@ -821,9 +891,24 @@ async function main() {
     await prayerNav.getByRole('button', { name: 'Qibla', exact: true }).click()
     await r.waitForFunction(() => /°/.test(document.querySelector('[aria-label="Qibla"]')?.textContent || ''))
     assert.equal(await r.getByText('Live', { exact: true }).count(), 0, 'Saved location alone must not imply live compass data')
-    assert.deepEqual([...prayerRoom.external], [], 'Prayer times and saved-location Qibla are local')
+    await prayerNav.getByRole('button', { name: 'Quran', exact: true }).click()
+    await r.getByText('Al-Fatihah', { exact: true }).first().click()
+    await r.locator('.qz-reading-toolbar').waitFor()
+    await r.locator('.shell-content').evaluate(el => { el.scrollTop = 425 })
+    await r.locator('.qz-reading-toolbar .qz-progress-pill').waitFor()
+    const readerLayout = () => r.locator('.qz-reading-toolbar').evaluate(el => {
+      const prayer = document.querySelector('.sahn-nav').getBoundingClientRect()
+      return { barTop: prayer.top, barBottom: prayer.bottom, readerTop: el.getBoundingClientRect().top }
+    })
+    const openReader = await readerLayout()
+    assert.ok(openReader.readerTop > openReader.barBottom)
+    await r.locator('.shell-header-toggle').click()
+    await r.waitForFunction(top => document.querySelector('.sahn-nav').getBoundingClientRect().top < top - 10, openReader.barTop)
+    const foldedReader = await readerLayout()
+    assert.ok(foldedReader.readerTop < openReader.readerTop && foldedReader.readerTop > foldedReader.barBottom)
+    assert.deepEqual([...prayerRoom.external], [], 'Prayer times, saved-location Qibla and a cached Quran chapter are local')
     await prayerRoom.context.close()
-    console.log('PASS: Namaz saved-zone next prayer, visible navigation, More focus and local Qibla fallback')
+    console.log('PASS: Namaz saved-zone next prayer, More focus, local Qibla and clear stacked Quran controls')
 
     assert.deepEqual(pageErrors, [], 'Unexpected uncaught browser errors')
   } finally { if (browser) await browser.close(); server.close() }

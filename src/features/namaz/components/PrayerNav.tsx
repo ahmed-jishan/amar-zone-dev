@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from 'react';
 import { BookOpen, CalendarDays, Compass, Grid2X2, ListChecks, Settings2, Sparkles, Sunrise, TrendingUp, X } from 'lucide-react';
+import ShellTabRow from '@/components/shared/ShellTabRow';
 
 export type ActiveTab = 'dashboard' | 'qibla' | 'quran' | 'tasbih' | 'logs' | 'dua' | 'calendar' | 'insights' | 'preferences';
 
@@ -43,7 +44,7 @@ export default function PrayerNav({ activeTab, onTabChange, language }: {
   }
 
   return <>
-    <nav className="sahn-nav" aria-label={bn ? 'নামাজের বিভাগ' : 'Prayer sections'}>
+    <ShellTabRow className="sahn-nav" aria-label={bn ? 'নামাজের বিভাগ' : 'Prayer sections'}>
       {primary.map(({ id, icon: Icon, ...labels }) => <button key={id} type="button" aria-pressed={id === activeTab} onClick={() => onTabChange(id)}>
         <Icon size={19} aria-hidden="true" />{labels[language]}
       </button>)}
@@ -51,7 +52,7 @@ export default function PrayerNav({ activeTab, onTabChange, language }: {
         more.current?.showModal();
         setOpened(true);
       }}><Grid2X2 size={19} aria-hidden="true" />{bn ? 'আরও' : 'More'}</button>
-    </nav>
+    </ShellTabRow>
     <dialog className="sahn-more-sheet" ref={more} id={dialogId} aria-labelledby={`${dialogId}-title`} aria-modal="true" onCancel={event => {
       event.preventDefault();
       dismiss();

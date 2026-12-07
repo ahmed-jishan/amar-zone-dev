@@ -93,7 +93,7 @@ function HomeWorkspace() {
   const bn = useSettingsStore((s) => s.language === 'bn')
   const workspace = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (active !== 'dashboard') workspace.current?.closest('.shell-content')?.scrollTo({ top: 0 })
+    workspace.current?.closest('.shell-content')?.scrollTo({ top: 0 })
   }, [active])
   return (
     <div className="home-root" ref={workspace} data-dayline={active === 'dashboard' || undefined} data-tool={active === 'dashboard' ? undefined : active}>

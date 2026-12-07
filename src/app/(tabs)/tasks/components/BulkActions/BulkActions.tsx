@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import ShellTabRow from '@/components/shared/ShellTabRow';
 import { useTaskStore, type TaskBatchAction } from '@/lib/store/taskStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import type { FilterKey, Task, TaskPriority } from '../../types';
@@ -36,7 +37,7 @@ export default function BulkActions({ tasks, filter }: { tasks: readonly Task[];
 
   return <>
     {(selecting || message || undoLabel) && (
-      <div className="az-control-surface sticky top-[var(--shell-headroom,0px)] z-30 border border-[var(--az-glass-border)] p-2 shadow-[var(--az-shadow-lg)]">
+      <ShellTabRow as="div" className="az-control-surface border border-[var(--az-glass-border)] p-2 shadow-[var(--az-shadow-lg)]">
         {selecting && <div className="flex flex-wrap items-center gap-2">
           <span className="px-2 text-sm font-semibold text-[var(--az-text-1)]" aria-live="polite">{bn ? `এই ফল থেকে ${count.toLocaleString('bn-BD')}টি বাছাই` : `${count} selected in these results`}</span>
           {count > 0 && <>
@@ -62,7 +63,7 @@ export default function BulkActions({ tasks, filter }: { tasks: readonly Task[];
           <p role="status">{message}</p>
           {undoLabel && <button type="button" className="az-control" onClick={undo}>{undoLabel}</button>}
         </div>}
-      </div>
+      </ShellTabRow>
     )}
     {review && <TaskBatchReview
       action="delete"

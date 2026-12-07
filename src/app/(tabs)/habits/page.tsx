@@ -43,7 +43,7 @@ export default function HabitsPage() {
   const habits = marked.filter(task => counts.get(task.id) === 1)
   const field = 'min-h-11 rounded-lg border border-[rgb(var(--border))] bg-[rgb(var(--bg))] px-3'
 
-  return <section lang={lang} className="mx-auto max-w-2xl px-4 pb-28 pt-6">
+  return <section lang={lang} className="mx-auto max-w-2xl px-4 pb-28 pt-[var(--shell-top-gap)]">
     <header className="mb-5 border-l-4 border-[rgb(var(--brand))] pl-4">
       <time dateTime={today} className="text-sm text-[rgb(var(--muted))]">{date(today, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</time>
       <h1 className="text-3xl font-bold">{t.title}</h1><p className="mt-1 text-sm">{t.intro}</p>

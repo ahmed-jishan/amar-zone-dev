@@ -72,6 +72,7 @@ export function NamazTabWrapper() {
 
   return (
     <div className="namaz-root sahn-root">
+      <PrayerNav activeTab={activeTab} onTabChange={handleTabChange} language={language} />
       <header className="sahn-header sahn-width">
         <div>
           <p className="sahn-kicker"><Sun aria-hidden="true" size={15} />{bn ? 'ইবাদতের সময়' : 'A space for prayer'}</p>
@@ -79,12 +80,6 @@ export function NamazTabWrapper() {
         </div>
         {activeTab === 'dashboard' && <button type="button" className="sahn-button" onClick={() => handleTabChange('preferences')}><Settings2 aria-hidden="true" size={16} />{bn ? 'সময় ও পদ্ধতি' : 'Time & method'}</button>}
       </header>
-      <PrayerNav
-        activeTab={activeTab} 
-        onTabChange={handleTabChange} 
-        language={language}
-      />
-      
       <section className="sahn-width sahn-panel" tabIndex={-1} aria-label={prayerTabName(activeTab, language)} ref={panel}>
               <SafeRender
                 key={activeTab}

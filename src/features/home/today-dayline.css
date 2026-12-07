@@ -67,7 +67,7 @@
   --dayline-primary-base: rgb(160 229 206 / .92);
 }
 
-.home-root[data-dayline] .today-sheet { width: min(100%, 70rem); padding-top: .85rem; }
+.home-root[data-dayline] .today-sheet { width: min(100%, 70rem); }
 .home-root[data-dayline] :is(.today-tabs, .today-actions) {
   border: 1px solid var(--dayline-edge);
   background: var(--rhythm-paper);
@@ -143,13 +143,7 @@
 .home-root[data-dayline] .today-sections > .today-card { border-color: var(--rhythm-line); border-radius: 1.15rem; background: var(--rhythm-paper); color: var(--rhythm-ink); }
 .home-root[data-dayline] :is(a, button, select, summary):focus-visible { outline: 2px solid var(--rhythm-accent); outline-offset: 3px; }
 
-@media (min-height: 500px) {
-  .home-root[data-dayline] .today-tabs { position: sticky; inset-block-start: .5rem; z-index: 2; }
-  .app-shell:has(.home-root[data-dayline]) .shell-content { scroll-padding-block-start: calc(var(--shell-headroom) + max(4.5rem, 70px)); }
-}
-
 @media (min-width: 840px) {
-  .home-root[data-dayline] .today-sheet { padding-top: 1.1rem; }
   .home-root[data-dayline] .today-sections > :first-child, .home-root[data-dayline] .today-mail { grid-column: auto; }
   .rhythm-heading { margin-top: 1.5rem; }
 }

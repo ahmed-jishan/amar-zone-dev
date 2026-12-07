@@ -1,7 +1,8 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Gem, ListChecks, RefreshCw, Search, ShoppingBasket, Star, Store } from 'lucide-react'
+import ShellTabRow from '@/components/shared/ShellTabRow'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import { BAJUS_PRICE_URL, DAM_REPORT_URL, formatDay, formatDhakaTime, formatMoney, GRAMS_PER_VORI, isMetal, METALS, METAL_IDS, type Language, type ProductId, type WatchId } from './catalog'
 import { isDamSource, isOlderRetail, latestRetail, marketCatalog, needsMetalReview } from './feed'
@@ -39,6 +40,7 @@ export default function MarketPage() {
   const { preferences, ready, saveFailed, update } = useMarketPreferences()
   const { feed, state, now, refresh, checking, checkedAt, priorFeed } = useMarketFeed()
   const [panel, setPanel] = useState<keyof typeof PANELS>('essentials')
+  const page = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [pricedOnly, setPricedOnly] = useState(false)
@@ -92,8 +94,23 @@ export default function MarketPage() {
     update({ ...preferences, basket })
   }
 
+  function openPanel(next: keyof typeof PANELS) {
+    if (next !== panel) page.current?.closest('.shell-content')?.scrollTo({ top: 0 })
+    setSelectionNotice('')
+    setPanel(next)
+  }
+
   return (
-    <div className="market-scene"><div className="market-page">
+    <div className="market-scene"><div className="market-page" ref={page}>
+      <ShellTabRow className="market-tabs" aria-label={bn ? 'বাজারের বিভাগ' : 'Market sections'}>
+        {PANEL_IDS.map(id => {
+          const Icon = PANELS[id].icon
+          return <button type="button" key={id} aria-label={PANELS[id][lang]} aria-pressed={id === panel} onClick={() => openPanel(id)}>
+            <Icon size={17} aria-hidden="true" /><span>{bn ? PANELS[id].shortBn : PANELS[id].shortEn}</span>
+            {id === 'basket' && basketCount > 0 && <span className="market-count" aria-hidden="true">{basketCount.toLocaleString(bn ? 'bn-BD' : 'en-BD')}</span>}
+          </button>
+        })}
+      </ShellTabRow>
       <header className="market-banner">
         <div className="market-masthead"><Store size={18} aria-hidden="true" />{bn ? 'বাংলাদেশ · খুচরা বাজার' : 'Bangladesh · retail prices'}</div>
         <h1>{bn ? 'আজকের বাজার' : 'Market prices'}</h1>
@@ -113,15 +130,6 @@ export default function MarketPage() {
           <button type="button" className="market-button" onClick={refresh} disabled={checking} aria-busy={checking}><RefreshCw size={16} aria-hidden="true" />{bn ? 'আবার দেখুন' : 'Refresh prices'}</button>
         </div>
       </header>
-      <nav className="market-tabs" aria-label={bn ? 'বাজারের বিভাগ' : 'Market sections'}>
-        {PANEL_IDS.map(id => {
-          const Icon = PANELS[id].icon
-          return <button type="button" key={id} aria-label={PANELS[id][lang]} aria-pressed={id === panel} onClick={() => { setPanel(id); setSelectionNotice('') }}>
-            <Icon size={17} aria-hidden="true" /><span>{bn ? PANELS[id].shortBn : PANELS[id].shortEn}</span>
-            {id === 'basket' && basketCount > 0 && <span className="market-count" aria-hidden="true">{basketCount.toLocaleString(bn ? 'bn-BD' : 'en-BD')}</span>}
-          </button>
-        })}
-      </nav>
       {saveFailed && <p className="market-notice" role="alert">{bn ? 'এই ডিভাইসে পরিবর্তন সেভ হয়নি। পেজ বন্ধ করলে তা হারাতে পারে।' : 'Changes could not be saved on this device and may be lost when you leave.'}</p>}
       <span className="sr-only" role="status">{selectionNotice}</span>
 
@@ -177,7 +185,7 @@ export default function MarketPage() {
               addLabel={inBasket ? (bn ? 'তালিকা দেখুন' : 'Open shopping list') : (bn ? 'তালিকায় যোগ করুন' : 'Add to shopping list')} ready={ready} inBasket={inBasket}
               favorite={<WatchButton label={name} lang={lang} active={preferences.favorites.includes(id)} disabled={!ready} onClick={() => watch(id)} />}
               onInclude={() => {
-                if (inBasket) { setSelectionNotice(''); setPanel('basket'); return }
+                if (inBasket) { openPanel('basket'); return }
                 changeEntry(id, { quantity: '1', unit: row?.unit ?? product.units[0], shopPrice: '' })
                 setSelectionNotice(bn ? `${name} তালিকায় যোগ হয়েছে।` : `${name} added to the shopping list.`)
               }} />
@@ -222,7 +230,7 @@ export default function MarketPage() {
         </ul>
       </section>}
 
-      {panel === 'basket' && <MarketBasket lang={lang} basket={preferences.basket} catalog={products} report={report} marketName={market && marketLabel(market)} previous={oldReport} onChange={changeEntry} onBrowse={() => setPanel('essentials')} />}
+      {panel === 'basket' && <MarketBasket lang={lang} basket={preferences.basket} catalog={products} report={report} marketName={market && marketLabel(market)} previous={oldReport} onChange={changeEntry} onBrowse={() => openPanel('essentials')} />}
       <div hidden={panel !== 'quotes'}><JewelleryTools lang={lang} /></div>
     </div></div>
   )

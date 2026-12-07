@@ -622,10 +622,10 @@
 
 /* ─── Scroll Progress Pill ─── */
 .namaz-root .qz-progress-pill {
-  position: fixed;
-  top: calc(env(safe-area-inset-top) + 4.5rem);
-  right: 1rem;
-  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  margin-block-start: .4rem;
   background: rgba(255, 255, 255, 0.8);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
@@ -637,14 +637,9 @@
   color: var(--nz-accent-strong);
   box-shadow: var(--nz-shadow-soft);
   pointer-events: none;
-  animation: qzFadeIn 0.4s ease-out;
 }
 .dark .namaz-root .qz-progress-pill {
   background: rgba(21, 29, 33, 0.85);
-}
-@keyframes qzFadeIn {
-  from { opacity: 0; transform: translateX(8px); }
-  to { opacity: 1; transform: translateX(0); }
 }
 
 /* ─── Premium Reading Theme Variants ─── */

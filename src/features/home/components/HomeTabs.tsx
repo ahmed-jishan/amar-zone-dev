@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import type { ComponentProps } from 'react'
+import ShellTabRow from '@/components/shared/ShellTabRow'
 
 export const homePanels = {
   dashboard: { en: 'Today', bn: 'আজ' },
@@ -26,12 +27,12 @@ export function HomePanelLink({ href, children, replace, onClick, ...props }: Om
 
 export default function HomeTabs({ active, path, bn }: { active: HomeSubTab; path: string; bn: boolean }) {
   return (
-    <nav className="today-tabs" aria-label={bn ? 'আজ ও ব্যক্তিগত সরঞ্জাম' : 'Today and personal tools'}>
+    <ShellTabRow className="today-tabs" aria-label={bn ? 'আজ ও ব্যক্তিগত সরঞ্জাম' : 'Today and personal tools'}>
       {Object.entries(homePanels).map(([tab, label]) => (
         <HomePanelLink key={tab} href={tab === 'dashboard' ? path : `${path}?panel=${tab}`} aria-current={active === tab ? 'page' : undefined}>
           {label[bn ? 'bn' : 'en']}
         </HomePanelLink>
       ))}
-    </nav>
+    </ShellTabRow>
   )
 }

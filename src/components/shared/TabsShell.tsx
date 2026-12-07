@@ -75,15 +75,15 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   useLayoutEffect(() => {
     const root = shell.current
     const bar = header.current
-    if (!root || !bar) return
-    const measure = () => root.style.setProperty('--shell-headroom', `${Math.ceil(bar.getBoundingClientRect().height)}px`)
+    if (!root || !bar || !headerOpen) return
+    const measure = () => root.style.setProperty('--shell-expanded-height', `${Math.ceil(bar.getBoundingClientRect().height)}px`)
     measure()
     if (typeof ResizeObserver === 'undefined') {
       window.addEventListener('resize', measure)
       return () => window.removeEventListener('resize', measure)
     }
     const observer = new ResizeObserver(measure)
-    observer.observe(bar)
+    observer.observe(bar, { box: 'border-box' })
     return () => observer.disconnect()
   }, [headerOpen])
 
@@ -130,7 +130,7 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="app-shell" ref={shell}>
+    <div className="app-shell" data-android={android || undefined} data-header={headerOpen ? 'expanded' : 'collapsed'} ref={shell}>
       <header className="shell-bar" ref={header}>
         <button ref={headerToggle} type="button" className="shell-header-toggle" aria-controls="selfsync-masthead" aria-expanded={headerOpen}
           aria-label={headerOpen ? (bn ? 'হেডার লুকান' : 'Hide header') : (bn ? 'হেডার দেখান' : 'Show header')} onClick={() => setHeaderPreference(!headerOpen)}>

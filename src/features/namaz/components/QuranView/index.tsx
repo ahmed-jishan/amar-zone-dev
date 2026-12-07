@@ -119,14 +119,19 @@ export default function QuranView() {
   useEffect(() => {
     if (!selectedSurah || !ayahs.length) return;
     const container = scrollContainerRef.current;
-    if (!container) return;
+    const scroller = container?.closest<HTMLElement>('.shell-content');
+    if (!container || !scroller) return;
     const handleScroll = () => {
-      const { scrollTop, scrollHeight, clientHeight } = container;
-      const progress = scrollHeight > clientHeight ? scrollTop / (scrollHeight - clientHeight) : 0;
-      setScrollProgress(Math.min(1, Math.max(0, progress)));
+      const first = container.firstElementChild?.getBoundingClientRect();
+      const last = container.lastElementChild?.getBoundingClientRect();
+      if (!first || !last || last.bottom <= first.top) return;
+      const visibleEnd = scroller.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(scroller).scrollPaddingBlockEnd) || 0);
+      const progress = scroller.scrollTop > 0 ? (visibleEnd - first.top) / (last.bottom - first.top) : 0;
+      setScrollProgress(Math.round(Math.min(1, Math.max(0, progress)) * 100));
     };
-    container.addEventListener('scroll', handleScroll, { passive: true });
-    return () => container.removeEventListener('scroll', handleScroll);
+    handleScroll();
+    scroller.addEventListener('scroll', handleScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', handleScroll);
   }, [selectedSurah, ayahs.length]);
 
   // ─── Close theme menu on outside click ───
@@ -200,7 +205,7 @@ export default function QuranView() {
     return (
       <div key={selectedSurah.number} className={`space-y-4 qz-bg ${themeClass}`}>
         {/* ─── Surah Header ─── */}
-        <div className="sticky top-[var(--shell-headroom,0px)] z-20 qz-glass rounded-2xl p-4">
+        <div className="qz-reading-toolbar qz-glass rounded-2xl p-4">
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
@@ -286,6 +291,7 @@ export default function QuranView() {
               <Headphones size={13} /> {quranReciter}
             </span>
           </div>
+          {!readingMode && scrollProgress > 0 && <span className="qz-progress-pill"><ScrollText size={12} aria-hidden="true" />{scrollProgress}%</span>}
         </div>
 
         {/* ─── Loading / Error ─── */}
@@ -308,18 +314,6 @@ export default function QuranView() {
           <div className="qz-bismillah">
             ﷽
           </div>
-        )}
-
-        {/* ─── Scroll Progress Pill ─── */}
-        {!readingMode && scrollProgress > 0.02 && (
-          <motion.div
-            initial={{ opacity: 0, x: 8 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="qz-progress-pill"
-          >
-            <ScrollText size={12} className="inline mr-1" />
-            {Math.round(scrollProgress * 100)}%
-          </motion.div>
         )}
 
         {/* ─── Ayahs Container ─── */}
