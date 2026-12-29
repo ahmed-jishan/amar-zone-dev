@@ -25,6 +25,16 @@ export async function openCloudBackup(input: unknown, password: string) {
   return parsePortableBackup(decrypted)
 }
 
+export async function buildEncryptedBackupFile(password: string) {
+  if (password.trim().length < 8) throw new Error('Use a backup password of at least 8 characters.')
+  const snapshot = await buildBackupEnvelope()
+  const encrypted = await encryptData(snapshot, password)
+  return {
+    name: `selfsync-backup-${snapshot.createdAt.replace(/:/g, '-')}.json`,
+    raw: JSON.stringify({ schema: CLOUD_SCHEMA, version: 2, encrypted }),
+  }
+}
+
 export class SyncManager {
   constructor(private readonly client?: DriveFiles) {}
 
@@ -32,16 +42,13 @@ export class SyncManager {
   private async files() { return this.client ?? (await import('./gdrive-auth')).gdriveAuth }
 
   async createBackup(password: string, signal?: AbortSignal, checkAccount?: () => void) {
-    if (password.trim().length < 8) throw new Error('Use a backup password of at least 8 characters.')
-    const snapshot = await buildBackupEnvelope()
-    const encrypted = await encryptData(snapshot, password)
-    const raw = JSON.stringify({ schema: CLOUD_SCHEMA, version: 2, encrypted })
+    const { name, raw } = await buildEncryptedBackupFile(password)
     signal?.throwIfAborted()
     // A POST is not idempotent. Never retry it automatically or replace an older file.
     const drive = await this.files()
     signal?.throwIfAborted()
     checkAccount?.()
-    const file = await drive.uploadToAppDataFolder(`selfsync-backup-${snapshot.createdAt.replace(/:/g, '-')}.json`, raw)
+    const file = await drive.uploadToAppDataFolder(name, raw)
     try {
       if (!file.id) throw new Error('Missing file ID')
       const downloaded = await drive.downloadFile(file.id)

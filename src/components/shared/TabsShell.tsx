@@ -189,7 +189,7 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
         </div>
       </nav>
       {searchOpen && <SearchPanel bn={bn} onClose={closeSearch} onNavigate={() => setSearchOpen(false)} />}
-      {route === '/money' && calculatorEnabled && <SafeRender name="Calculator"><CalculatorModal /></SafeRender>}
+      {calculatorEnabled && <SafeRender name="Calculator"><CalculatorModal /></SafeRender>}
       {android && <SafeRender name="Quick capture"><CaptureInbox /></SafeRender>}
       <SafeRender name="Prayer reminders"><PrayerReminderSync /></SafeRender>
     </div>

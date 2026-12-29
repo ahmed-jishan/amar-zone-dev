@@ -12,18 +12,25 @@ export interface PrayerAlarm {
   timeString: string;
 }
 
+export interface PrayerAlarmCoverage {
+  from: string;
+  through: string;
+  timezone: string;
+  language: 'en' | 'bn';
+}
+
 const AzanNative = registerPlugin<{
-  replace(options: { items: PrayerAlarm[]; quietStart?: string; quietEnd?: string }): Promise<unknown>;
+  replacePlan(options: { items: PrayerAlarm[]; quietStart?: string; quietEnd?: string; coverage?: PrayerAlarmCoverage }): Promise<unknown>;
 }>('AzanNative');
 
 export function isNativeAzanSupported() {
   return typeof window !== 'undefined' && Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform();
 }
 
-export function createPrayerAlarmReconciler<T>(replace: (items: PrayerAlarm[], start?: string, end?: string) => Promise<T>, retireLegacy: () => Promise<void>) {
+export function createPrayerAlarmReconciler<T>(replace: (items: PrayerAlarm[], start?: string, end?: string, coverage?: PrayerAlarmCoverage) => Promise<T>, retireLegacy: () => Promise<void>) {
   let revision = 0;
   let queue = Promise.resolve();
-  return (items: PrayerAlarm[], start?: string, end?: string) => {
+  return (items: PrayerAlarm[], start?: string, end?: string, coverage?: PrayerAlarmCoverage) => {
     const token = ++revision;
     const work = queue.then(async () => {
       if (token !== revision) return null;
@@ -35,7 +42,7 @@ export function createPrayerAlarmReconciler<T>(replace: (items: PrayerAlarm[], s
       try { await retireLegacy(); }
       catch (error) { await replace([]); throw error; }
       if (token !== revision) return null;
-      const result = await replace(items, start, end);
+      const result = await replace(items, start, end, coverage);
       return token === revision ? result : null;
     });
     queue = work.then(() => undefined, () => undefined);
@@ -44,13 +51,13 @@ export function createPrayerAlarmReconciler<T>(replace: (items: PrayerAlarm[], s
 }
 
 const reconcile = createPrayerAlarmReconciler(
-  (items, quietStart, quietEnd) => AzanNative.replace({ items, quietStart, quietEnd }),
+  (items, quietStart, quietEnd, coverage) => AzanNative.replacePlan({ items, quietStart, quietEnd, coverage }),
   () => cancelCategoryAppNotifications('prayer'),
 );
 
-export async function replaceNativePrayerAlarms(items: PrayerAlarm[], quietStart?: string, quietEnd?: string) {
+export async function replaceNativePrayerAlarms(items: PrayerAlarm[], quietStart?: string, quietEnd?: string, coverage?: PrayerAlarmCoverage) {
   if (!isNativeAzanSupported()) return null;
-  return reconcile(items, quietStart, quietEnd);
+  return reconcile(items, quietStart, quietEnd, coverage);
 }
 
 export async function openExactAlarmSettings() {

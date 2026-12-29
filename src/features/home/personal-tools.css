@@ -301,11 +301,49 @@
 .tool-dialog .notes-reader-btn { min-width: 44px; }
 .tool-dialog .notes-reader-header-actions, .tool-dialog .notes-reader-footer { flex-wrap: wrap; }
 .tool-dialog .notes-reader-title { overflow-wrap: anywhere; white-space: normal; }
-.home-root[data-tool] .tool-dialog.hm-modal-popup { padding: clamp(.85rem, 3vw, 1.5rem); }
-.tool-dialog .hm-modal-footer { background: transparent; }
 .tool-dialog :is(.hm-md-toolbar, .hm-md-toolbar-group) { flex-wrap: wrap; }
 .tool-dialog :is(.hm-md-btn, .hm-md-preview-toggle) { min-height: 44px; min-width: 44px; }
 .tool-dialog :is(.notes-draft-confirm, .notes-dialog-message) { padding: .72rem; margin-block: .5rem; border-radius: .8rem; border: 1px solid var(--tool-edge); background: var(--tool-paper); }
+
+.home-root[data-tool='notes'] dialog.notes-editor-dialog {
+  --notes-editor-space: clamp(.75rem, 3vw, 1.5rem);
+  --notes-edge-top: max(.5rem, env(safe-area-inset-top, 0px));
+  --notes-edge-bottom: max(.5rem, env(safe-area-inset-bottom, 0px));
+  --notes-edge-left: max(.5rem, env(safe-area-inset-left, 0px));
+  --notes-edge-right: max(.5rem, env(safe-area-inset-right, 0px));
+  inset: calc(var(--notes-visible-top, 0px) + var(--notes-edge-top)) var(--notes-edge-right)
+    calc(var(--notes-visible-bottom, 0px) + var(--notes-edge-bottom)) var(--notes-edge-left);
+  width: min(36rem, calc(100% - var(--notes-edge-left) - var(--notes-edge-right)));
+  max-height: calc(var(--notes-visible-height, 100dvh) - var(--notes-edge-top) - var(--notes-edge-bottom));
+  padding: 0;
+  overflow: hidden;
+  overflow: clip;
+}
+.home-root[data-tool='notes'] dialog.notes-editor-dialog[open] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.notes-editor-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+  min-height: 0;
+  padding-inline: var(--notes-editor-space);
+  scroll-padding-block: .4rem;
+  overflow-wrap: anywhere;
+}
+.notes-editor-body > header { margin-block: var(--notes-editor-space) .65rem; }
+.notes-editor-fields { padding-block-end: var(--notes-editor-space); }
+.notes-editor-reminder { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .5rem; }
+.notes-editor-reminder input { min-width: 0; width: 100%; }
+.notes-editor-footer {
+  display: flex;
+  gap: .55rem;
+  padding: .45rem var(--notes-editor-space);
+  border-block-start: 1px solid var(--hm-border);
+  background: var(--tool-paper);
+}
+.notes-editor-footer > button { flex: 1; min-width: 0; }
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .home-root[data-tool] :is(.today-tabs, .tool-glass, dialog.tool-dialog) {

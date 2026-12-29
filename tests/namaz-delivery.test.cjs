@@ -24,7 +24,8 @@ test('legacy counts and a wrong API readiness signal never identify an armed ala
     assert.deepEqual(readNativePrayerDelivery(request, result), { state: 'unconfirmed', alarms: [], blockedKinds: [] })
   }
   assert.deepEqual(readNativePrayerDelivery(request, { status: 'channel', count: 1 }), { state: 'unconfirmed', alarms: [], blockedKinds: 'unknown' })
-  for (const status of ['permission', 'exact']) {
+  // Android reports 'empty' when, for example, quiet hours cover every requested alarm.
+  for (const status of ['permission', 'exact', 'empty']) {
     assert.deepEqual(readNativePrayerDelivery(request, { status, count: 0 }), { state: status, alarms: [], blockedKinds: [] })
     assert.equal(readNativePrayerDelivery(request, { status, count: 1, armed: [receipt(reminder)], blockedKinds: [] }).state, 'unconfirmed')
   }
@@ -67,7 +68,8 @@ test('the card shows the acknowledged type and actual saved-zone date and clock,
   assert.match(english, /Next alarm armed by Android.*Fajr · Azan.*<time[^>]*>3 Dec 2026, 5:54 AM<\/time> · Asia\/Dhaka/)
   assert.match(english, /2026-12-02T23:54:00\.000Z/)
   assert.match(english, /Blocked channels: Reminder/)
-  assert.match(english, /does not verify delivery or sound/)
+  assert.match(english, /even when the app is closed/)
+  assert.match(english, /Force-stop.*muted channels and Do Not Disturb/)
   assert.doesNotMatch(english, /Next prayer|6:02 AM|5:52 AM/)
   assert.match(render('bn'), /৫:৫৪ AM.*Asia\/Dhaka/)
   assert.equal(formatPrayerAlertTime(offsetAzan.time, 'America/New_York', 'en'), '2 Dec 2026, 6:54 PM')

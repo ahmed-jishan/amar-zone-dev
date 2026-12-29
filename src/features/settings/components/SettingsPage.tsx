@@ -73,8 +73,8 @@ const translations = {
     quietHoursSub: 'এই সময়ে নোটিফিকেশন নীরব থাকবে',
     quietStart: 'শুরু',
     quietEnd: 'শেষ',
-    calculatorToggle: 'টাকার ক্যালকুলেটর',
-    calculatorSub: 'মানি পেজে ক্যালকুলেটর দেখাবে',
+    calculatorToggle: 'ফ্লোটিং ক্যালকুলেটর',
+    calculatorSub: 'অ্যাপের সব ট্যাবে ভাসমান ক্যালকুলেটর বাটন দেখাবে',
     security: 'নিরাপত্তা',
     pinLock: 'PIN লক',
     pinActive: 'সক্রিয় আছে ✓',
@@ -174,8 +174,8 @@ const translations = {
     quietHoursSub: 'Silence notifications during this window',
     quietStart: 'Start',
     quietEnd: 'End',
-    calculatorToggle: 'Money calculator',
-    calculatorSub: 'Show the calculator in Money',
+    calculatorToggle: 'Floating calculator',
+    calculatorSub: 'Show a movable calculator shortcut on all app tabs',
     security: 'Security',
     pinLock: 'PIN Lock',
     pinActive: 'Active ✓',
@@ -251,7 +251,8 @@ interface SectionDef {
 const sectionDefs = {
   theme: { icon: Palette, titleKey: 'theme', keywords: 'appearance color dark light system mode চেহারা রং ডার্ক লাইট সিস্টেম মোড আলো অন্ধকার' },
   lang: { icon: Globe, titleKey: 'langCurrency', keywords: 'locale bangla bengali english bdt usd taka dollar বাংলা ইংরেজি টাকা ডলার' },
-  notifications: { icon: Bell, titleKey: 'notifications', descKey: 'secNotifications', keywords: 'permission app alerts task money prayer namaz reminders quiet hours do not disturb calculator অনুমতি অ্যালার্ট এলার্ট টাস্ক মানি নামাজ প্রার্থনা রিমাইন্ডার কুইয়েট আওয়ার্স নীরব ক্যালকুলেটর' },
+  calculator: { icon: Smartphone, titleKey: 'calculatorToggle', keywords: 'tools calculate floating shortcut হিসাব ক্যালকুলেটর ভাসমান' },
+  notifications: { icon: Bell, titleKey: 'notifications', descKey: 'secNotifications', keywords: 'permission app alerts task money prayer namaz reminders quiet hours do not disturb অনুমতি অ্যালার্ট এলার্ট টাস্ক মানি নামাজ প্রার্থনা রিমাইন্ডার কুইয়েট আওয়ার্স নীরব' },
   security: { icon: Shield, titleKey: 'security', descKey: 'secSecurity', keywords: 'pin passcode password lock device authentication biometric fingerprint auto lock পিন পাসওয়ার্ড লক ফোন বায়োমেট্রিক আঙুলের ছাপ সুরক্ষা' },
   health: { icon: Heart, titleKey: 'dataHealth', descKey: 'healthDesc', keywords: 'verified check history backup restore health data ডেটা স্বাস্থ্য যাচাই ইতিহাস ব্যাকআপ রিস্টোর' },
   cloud: { icon: Cloud, titleKey: 'drive', descKey: 'driveDesc', keywords: 'google gdrive cloud sync connect backup history গুগল ক্লাউড সিংক সিঙ্ক সংযোগ ব্যাকআপ তালিকা' },
@@ -512,6 +513,10 @@ export default function SettingsPage() {
       <div className="st-body">
         <ControlCenter
           t={t}
+          quickTool={<Section id="calculator" t={t} collapsed={collapsedSections.has('calculator')} onToggle={toggleSection}>
+            <RowSwitch icon={<Smartphone size={14} />} iconType="neutral" label={t.calculatorToggle}
+              sub={t.calculatorSub} value={calculatorEnabled} onChange={v => update({ calculatorEnabled: v })} />
+          </Section>}
           summaries={{
             theme: themeLabels[theme],
             lang: `${language === 'bn' ? t.bnLabel : t.enLabel} · ${currency}`,
@@ -648,15 +653,6 @@ export default function SettingsPage() {
               </label>
             </div>
           )}
-          <div className="st-divider" />
-          <RowSwitch
-            icon={<Smartphone size={14} />}
-            iconType="neutral"
-            label={t.calculatorToggle}
-            sub={t.calculatorSub}
-            value={calculatorEnabled}
-            onChange={v => update({ calculatorEnabled: v })}
-          />
         </Section>
 
         {/* Security */}
@@ -919,10 +915,11 @@ export default function SettingsPage() {
 }
 
 // ==================== Sub-components ====================
-function ControlCenter({ t, summaries, onSelect }: {
+function ControlCenter({ t, summaries, onSelect, quickTool }: {
   t: SettingsLabels;
   summaries: Partial<Record<SectionId, string>>;
   onSelect: (id: SectionId) => void;
+  quickTool: React.ReactNode;
 }) {
   const [query, setQuery] = useState('')
   const input = useRef<HTMLInputElement>(null)
@@ -1025,6 +1022,7 @@ function ControlCenter({ t, summaries, onSelect }: {
         )}
       </div>
 
+      {!term && quickTool}
       {!term && (
         <nav className="st-directory" aria-labelledby="st-directory-title">
           <h2 id="st-directory-title">{t.directory}</h2>

@@ -535,6 +535,7 @@ export default function CalculatorModal() {
   const memory = useCalculatorStore((s) => s.memory);
   const open = useCalculatorStore((s) => s.open);
   const close = useCalculatorStore((s) => s.close);
+  useEffect(() => () => { if (useCalculatorStore.getState().isOpen) close(); }, [close]);
   const addHistory = useCalculatorStore((s) => s.addHistory);
   const setPosition = useCalculatorStore((s) => s.setPosition);
   const minimize = useCalculatorStore((s) => s.minimize);
@@ -898,21 +899,17 @@ export default function CalculatorModal() {
     return (
       <>
         <motion.button
+          type="button"
           initial={{ scale: 0, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.95 }}
           onClick={open}
           aria-label="Open calculator"
-          className="fixed bottom-6 right-6 z-[10010] w-14 h-14 rounded-2xl bg-indigo-500 text-white shadow-xl shadow-indigo-500/30 flex items-center justify-center backdrop-blur-xl border border-indigo-400/20 pointer-events-auto"
-          style={{ bottom: "calc(5rem + env(safe-area-inset-bottom))" }}
+          className="fixed z-[10010] w-12 h-12 rounded-2xl bg-indigo-500 text-white shadow-lg shadow-indigo-500/30 flex items-center justify-center border border-indigo-400/20 pointer-events-auto"
+          style={{ bottom: "calc(var(--shell-overlap, 4.7rem) + .75rem)", insetInlineEnd: "max(.75rem, env(safe-area-inset-right))" }}
         >
           <Calculator className="w-6 h-6" />
-          <motion.div
-            className="absolute inset-0 rounded-2xl bg-indigo-400/20 pointer-events-none"
-            animate={{ scale: [1, 1.2, 1], opacity: [0.5, 0, 0.5] }}
-            transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
-          />
         </motion.button>
         <HistoryPanel isOpen={historyOpen} onClose={() => setHistoryOpen(false)} />
       </>
@@ -1016,6 +1013,8 @@ export default function CalculatorModal() {
                     whileHover={{ scale: 1.1 }}
                     whileTap={{ scale: 0.9 }}
                     onClick={close}
+                    data-back-dismiss
+                    aria-label="Close calculator"
                     className="p-1.5 rounded-lg hover:bg-red-500/20 text-white/40 hover:text-red-400 transition-colors"
                     title="Close"
                   >
@@ -1208,7 +1207,7 @@ export default function CalculatorModal() {
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.8, opacity: 0, y: 20 }}
             className="fixed bottom-6 right-6 z-[10020]"
-            style={{ bottom: "calc(5rem + env(safe-area-inset-bottom))" }}
+            style={{ bottom: "calc(var(--shell-overlap, 4.7rem) + .75rem)", insetInlineEnd: "max(.75rem, env(safe-area-inset-right))" }}
           >
             <motion.button
               whileHover={{ scale: 1.05 }}

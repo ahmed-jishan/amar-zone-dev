@@ -12,6 +12,7 @@ const mime = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'te
 async function main() {
   loadEnvConfig(path.resolve(__dirname, '..'), false)
   const expectWebGmail = Boolean(clientId(process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID, 'web'))
+  const expectAndroidGmail = Boolean(clientId(process.env.NEXT_PUBLIC_GOOGLE_ANDROID_CLIENT_ID, 'android'))
   assert.ok(fs.existsSync(path.join(root, 'index.html')), 'Run npm run build first')
   const server = http.createServer((req, res) => {
     try {
@@ -531,8 +532,17 @@ async function main() {
     assert.ok(await editor.evaluate(el => el instanceof HTMLDialogElement && el.matches(':modal')))
     await editor.getByRole('button', { name: 'Keep editing' }).click()
     assert.equal(await noteTitle.inputValue(), 'Glass notebook sample')
-    await editor.getByRole('button', { name: 'Create', exact: true }).click()
+    await toolsPage.setViewportSize({ width: 320, height: 325 })
+    await editor.locator('.notes-editor-body').evaluate(el => { el.scrollTop = el.scrollHeight })
+    const createNote = editor.getByRole('button', { name: 'Create', exact: true })
+    await toolsPage.waitForFunction(() => {
+      const create = document.querySelector('.notes-editor-footer .tool-primary')
+      const rect = create?.getBoundingClientRect()
+      return rect && rect.top >= 0 && rect.bottom <= innerHeight && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('button') === create
+    })
+    await createNote.click()
     await editor.waitFor({ state: 'hidden' })
+    await toolsPage.setViewportSize({ width: 390, height: 844 })
     await toolsPage.waitForFunction(() => document.activeElement?.textContent.trim() === 'Text')
     const noteSearch = toolsPage.getByRole('searchbox', { name: 'Search notes' })
     await noteSearch.fill('not in the collection')
@@ -1427,7 +1437,8 @@ async function main() {
     await commandText.fill('Clean my spam folder')
     await commandReview.click()
     await commandPanel.getByRole('heading', { name: 'Review Gmail Spam', exact: true }).waitFor()
-    await commandPanel.getByText(/Gmail is not configured in this Android build/).waitFor()
+    // This fixture has no GmailConsent plugin, so a configured build is still unavailable, for a different reason.
+    await commandPanel.getByText(expectAndroidGmail ? /does not include separate Gmail consent/ : /Gmail is not configured in this Android build/).waitFor()
     assert.equal(await commandPanel.getByRole('button', { name: 'Review Spam in Mail', exact: true }).count(), 0)
     await cp.keyboard.press('Escape')
     await commandPanel.waitFor({ state: 'hidden' })
@@ -1445,6 +1456,69 @@ async function main() {
     await fallbackPanel.getByText(/Open Android keyboard settings/).waitFor()
     await noVoice.context.close()
     console.log('PASS: visible Voice entry, native listening and processing, confirmed Money outcome, cancellation and missing-voice fallback')
+
+    const maintenance = await open(320, {
+      'selfsync-settings': JSON.stringify({ version: 1, state: { language: 'en', notificationsEnabled: true, notificationCategories: { prayer: true }, calculatorEnabled: false } }),
+      'namaz-settings': JSON.stringify({ version: 3, state: { azanEnabled: true, remindersEnabled: false, calculationMethod: 2, madhab: 'shafi', autoDetectLocation: false,
+        location: { latitude: 23.81, longitude: 90.41, source: 'manual', timezone: 'Asia/Dhaka' } } }),
+    }, true)
+    const upkeep = maintenance.page
+    await maintenance.context.addInitScript(() => {
+      window.Capacitor = {
+        PluginHeaders: [{ name: 'AzanNative', methods: [{ name: 'replacePlan', rtype: 'promise' }] },
+          { name: 'LocalNotifications', methods: ['getPending', 'cancel', 'checkPermissions'].map(name => ({ name, rtype: 'promise' })) },
+          { name: 'NativeFileSave', methods: [{ name: 'saveText', rtype: 'promise' }] }],
+        async nativePromise(plugin, method, options) {
+          if (plugin === 'AzanNative' && method === 'replacePlan') {
+            window.testAnnualAzan = options
+            const armed = options.items.slice(0, 8).map(({ id, time }) => ({ id, time }))
+            return { status: armed.length ? 'ready' : 'empty', count: armed.length, armed, blockedKinds: [], coverage: options.coverage }
+          }
+          if (plugin === 'LocalNotifications' && method === 'getPending') return { notifications: [] }
+          if (plugin === 'LocalNotifications' && method === 'checkPermissions') return { display: 'granted' }
+          if (plugin === 'LocalNotifications' && method === 'cancel') return
+          if (plugin === 'NativeFileSave' && method === 'saveText') {
+            window.testEncryptedBackup = options
+            return { filename: options.filename, uri: 'content://fixture/backup' }
+          }
+          throw new Error(`Unexpected backup fixture call: ${plugin}.${method}`)
+        },
+      }
+    })
+    await upkeep.clock.install({ time: new Date('2026-12-08T05:00:00Z') })
+    await upkeep.goto(`${origin}/settings/`)
+    await upkeep.waitForFunction(() => window.testAnnualAzan?.items.length > 1800)
+    const armedPlan = await upkeep.evaluate(() => window.testAnnualAzan)
+    assert.deepEqual(armedPlan.coverage, { from: '2026-12-08', through: '2027-12-08', timezone: 'Asia/Dhaka', language: 'en' })
+    assert.ok(armedPlan.items.every(item => item.kind === 'azan' && item.time % 60000 === 0))
+
+    const calcToggle = upkeep.getByRole('switch', { name: 'Floating calculator', exact: true })
+    await calcToggle.click()
+    const calc = upkeep.getByRole('button', { name: 'Open calculator', exact: true })
+    await calc.waitFor()
+    await upkeep.locator('nav.shell-nav').getByRole('link', { name: 'Today', exact: true }).click()
+    assert.ok(await calc.evaluate(el => el.getBoundingClientRect().bottom <= document.querySelector('nav.shell-nav').getBoundingClientRect().top))
+    await calc.click()
+    const calcWindow = upkeep.getByRole('dialog', { name: 'Calculator', exact: true })
+    await calcWindow.getByRole('button', { name: 'Close calculator', exact: true }).click()
+    await calcWindow.waitFor({ state: 'hidden' })
+    await upkeep.locator('nav.shell-nav').getByRole('link', { name: 'Settings', exact: true }).click()
+    await calcToggle.click()
+    await calc.waitFor({ state: 'hidden' })
+
+    await upkeep.getByRole('button', { name: 'Save Backup via Android', exact: true }).click()
+    const fileBackup = upkeep.getByRole('dialog', { name: 'Create Encrypted Backup', exact: true })
+    await fileBackup.getByLabel('Backup password (at least 8 characters)', { exact: true }).fill('fixture-password')
+    await fileBackup.getByLabel('Repeat backup password', { exact: true }).fill('fixture-password')
+    await fileBackup.getByRole('button', { name: 'Save Encrypted File', exact: true }).click()
+    await fileBackup.getByText(/does not verify a cloud upload/).waitFor()
+    const savedCopy = await upkeep.evaluate(() => window.testEncryptedBackup)
+    assert.match(savedCopy.filename, /^selfsync-backup-/)
+    assert.deepEqual(Object.keys(JSON.parse(savedCopy.text)).sort(), ['encrypted', 'schema', 'version'])
+    assert.ok(!savedCopy.text.includes('fixture-password'))
+    assert.deepEqual([...maintenance.external], [], 'Android file backup should not request a Google token')
+    await maintenance.context.close()
+    console.log('PASS: pinned note footer, floating calculator, Android encrypted file export and annual prayer plan')
 
     assert.deepEqual(pageErrors, [], 'Unexpected uncaught browser errors')
   } finally { if (browser) await browser.close(); server.close() }

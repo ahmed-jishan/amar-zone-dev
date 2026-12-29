@@ -13,7 +13,6 @@ import android.provider.Settings;
 import android.util.Log;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
-import org.json.JSONObject;
 
 public class AzanReceiver extends BroadcastReceiver {
     private static String channel(String kind) { return "selfsync_prayer_" + kind; }
@@ -39,24 +38,43 @@ public class AzanReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (intent == null) return;
-        try {
-            String id = intent.getStringExtra("azan_id");
-            JSONObject item = AzanNativePlugin.consume(context, id, intent.getLongExtra("azan_time", 0));
-            if (item == null || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return;
-            String kind = item.getString("kind");
-            if (!channelEnabled(context, kind)) return;
-            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
-            PendingIntent open = PendingIntent.getActivity(context, 1001, new Intent(context, MainActivity.class)
-                    .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP), flags);
-            // The OS channel owns the sound. No parallel MediaPlayer that ignores mute or DND.
-            NotificationCompat.Builder note = new NotificationCompat.Builder(context, channel(kind))
-                    .setSmallIcon(context.getApplicationInfo().icon).setContentIntent(open).setAutoCancel(true)
-                    .setPriority(NotificationCompat.PRIORITY_HIGH).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                    .setSound(sound(context, kind)).setContentTitle(item.getString("label"))
-                    .setContentText("azan".equals(kind) ? "Azan time" : "Prayer starts at " + item.getString("timeString"));
-            NotificationManagerCompat.from(context).notify(id, 1, note.build());
-        } catch (Exception error) { Log.w("PrayerAlarms", "Prayer notification was not delivered", error); }
+        if (intent == null || !AzanAlarms.DUE.equals(intent.getAction())) return;
+        String id = intent.getStringExtra("azan_id");
+        if (id == null) return;
+        long at = intent.getLongExtra("azan_time", 0);
+        PendingResult pending = goAsync();
+        AzanAlarms.RECEIVER.execute(() -> {
+            try { AzanAlarms.fire(context, id, at); }
+            catch (Exception error) { Log.w("PrayerAlarms", "Prayer alarm could not be processed", error); }
+            finally { pending.finish(); }
+        });
+    }
+
+    static PendingIntent openApp(Context context) {
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getActivity(context, 1001, new Intent(context, MainActivity.class)
+                .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP), flags);
+    }
+
+    static void post(Context context, AzanSchedule.Event item, AzanSchedule.Coverage coverage) {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled() || !channelEnabled(context, item.kind)) return;
+        boolean azan = "azan".equals(item.kind);
+        boolean bn = coverage != null && "bn".equals(coverage.language);
+        int hour = Integer.parseInt(item.timeString.substring(0, 2));
+        String time = (hour % 12 == 0 ? 12 : hour % 12) + item.timeString.substring(2) + (hour < 12 ? " AM" : " PM");
+        String title = item.label + (bn ? (azan ? " আজান" : " রিমাইন্ডার") : (azan ? " Azan" : " reminder"));
+        String text = azan ? (bn ? "নামাজের সময় হয়েছে।" : "It is time to pray.")
+                : (bn ? "নামাজ শুরু " : "Prayer starts at ") + time;
+        // Android owns the sound and honours the channel, volume, quiet hours and DND.
+        NotificationCompat.Builder note = new NotificationCompat.Builder(context, channel(item.kind))
+                .setSmallIcon(R.drawable.ic_stat_selfsync).setContentIntent(openApp(context)).setAutoCancel(true)
+                .setColor(0xff28735b).setWhen(item.time).setShowWhen(true).setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setCategory(azan ? NotificationCompat.CATEGORY_ALARM : NotificationCompat.CATEGORY_REMINDER)
+                .setSubText(bn ? "নামাজ" : "Prayer schedule").setContentTitle(title).setContentText(text)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(text));
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) note.setSound(sound(context, item.kind));
+        NotificationManagerCompat.from(context).notify(item.id, 1, note.build());
     }
 }

@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { App } from '@capacitor/app';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { isNativeNotificationPlatform, isWithinQuietHours } from '@/lib/native/notifications';
-import { isNativeAzanSupported, replaceNativePrayerAlarms, type PrayerAlarm } from '@/lib/native/azan';
+import { isNativeAzanSupported, replaceNativePrayerAlarms, type PrayerAlarm, type PrayerAlarmCoverage } from '@/lib/native/azan';
 import { usePrefsStore } from '../store/prefsStore';
 import { buildPrayerAlerts } from '../utils/notificationManager';
 import { readNativePrayerDelivery, type BlockedPrayerChannels } from '../utils/prayerDelivery';
@@ -17,12 +17,14 @@ type PrayerDelivery = {
   state: DeliveryState;
   alarms: PrayerAlarm[];
   timezone?: string;
+  coverageThrough?: string;
   blockedKinds: BlockedPrayerChannels;
   browserAlertFailed: boolean;
 };
 const checking: PrayerDelivery = { state: 'checking', alarms: [], blockedKinds: [], browserAlertFailed: false };
 export const usePrayerDelivery = create<PrayerDelivery>(() => checking);
-const DAYS = 7;
+const ANDROID_DAYS = 366;
+const BROWSER_DAYS = 7;
 
 export function useAzanScheduler() {
   const enabled = useSettingsStore(s => s.notificationsEnabled && s.notificationCategories.prayer);
@@ -35,7 +37,9 @@ export function useAzanScheduler() {
   const reminderMinutesBefore = usePrefsStore(s => s.reminderMinutesBefore);
   const preferences = usePrefsStore(s => s.prayerTimePreferences);
   const active = enabled && (azanEnabled || remindersEnabled);
-  const { data, days, date } = usePrayerTimes(active ? DAYS + 1 : 0);
+  const android = isNativeAzanSupported();
+  const planDays = android ? ANDROID_DAYS : BROWSER_DAYS;
+  const { data, days, date } = usePrayerTimes(active ? planDays + 1 : 0);
   const timezone = data?.timezone;
   const [revision, refresh] = useReducer((n: number) => n + 1, 0);
 
@@ -67,23 +71,29 @@ export function useAzanScheduler() {
     let current = true;
     const timers: number[] = [];
     let audio: HTMLAudioElement | undefined;
-    const report = (state: DeliveryState, alarms: PrayerAlarm[] = [], blockedKinds: BlockedPrayerChannels = []) => {
-      if (current) usePrayerDelivery.setState({ ...checking, state, alarms, blockedKinds, timezone });
+    const report = (state: DeliveryState, alarms: PrayerAlarm[] = [], blockedKinds: BlockedPrayerChannels = [], coverageThrough?: string) => {
+      if (current) usePrayerDelivery.setState({ ...checking, state, alarms, blockedKinds, timezone, coverageThrough });
     };
     const reportBrowserFailure = () => { if (current) usePrayerDelivery.setState({ browserAlertFailed: true }); };
     report('checking');
     const sync = async () => {
       if (!current) return;
-      const endDate = shiftDateKey(date, DAYS);
-      const alarms = buildPrayerAlerts(days.filter(day => day.date < endDate), { enabled, azanEnabled, remindersEnabled, reminderMinutesBefore,
-        quietHoursEnabled, quietHoursStart, quietHoursEnd, preferences, language }, Date.now());
+      const endDate = shiftDateKey(date, planDays);
+      const planned = days.filter(day => day.date < endDate);
+      const through = planned.at(-1)?.date;
+      const coverage: PrayerAlarmCoverage | undefined = android && timezone && through && through >= date
+        ? { from: date, through, timezone, language } : undefined;
+      const alarms = buildPrayerAlerts(planned, { enabled, azanEnabled, remindersEnabled, reminderMinutesBefore,
+        quietHoursEnabled: quietHoursEnabled && !android, quietHoursStart, quietHoursEnd, preferences, language }, Date.now());
       const inactive = !active ? 'off' : !days.length ? 'unavailable' : !alarms.length ? 'empty' : null;
-      if (isNativeAzanSupported()) {
-        const result = await replaceNativePrayerAlarms(alarms, quietHoursEnabled ? quietHoursStart : undefined, quietHoursEnabled ? quietHoursEnd : undefined);
+      if (android) {
+        const result = await replaceNativePrayerAlarms(alarms, quietHoursEnabled ? quietHoursStart : undefined, quietHoursEnabled ? quietHoursEnd : undefined, coverage);
         if (inactive && result != null) report(inactive);
         else {
           const delivery = readNativePrayerDelivery(alarms, result);
-          report(delivery.state, delivery.alarms, delivery.blockedKinds);
+          const accepted = (result as { coverage?: PrayerAlarmCoverage } | null)?.coverage;
+          report(delivery.state, delivery.alarms, delivery.blockedKinds,
+            coverage && accepted?.through === coverage.through && accepted.from === coverage.from && accepted.timezone === timezone ? accepted.through : undefined);
         }
         return; // Android has precisely one delivery owner, including while the WebView is visible.
       }
@@ -119,5 +129,5 @@ export function useAzanScheduler() {
       audio?.pause();
       usePrayerDelivery.setState(checking, true);
     };
-  }, [active, days, date, timezone, enabled, azanEnabled, remindersEnabled, reminderMinutesBefore, quietHoursEnabled, quietHoursStart, quietHoursEnd, preferences, language, revision]);
+  }, [active, android, planDays, days, date, timezone, enabled, azanEnabled, remindersEnabled, reminderMinutesBefore, quietHoursEnabled, quietHoursStart, quietHoursEnd, preferences, language, revision]);
 }

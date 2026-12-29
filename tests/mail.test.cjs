@@ -73,6 +73,21 @@ function fixture(count = 0, configured = true) {
       assert.equal(kind, 'drive'); assert.equal(url.searchParams.get('spaces'), 'appDataFolder')
       return json({ files: [] })
     }
+    if (url.origin === 'https://www.googleapis.com' && url.pathname === '/upload/drive/v3/files') {
+      assert.equal(kind, 'drive'); assert.equal(init.method, 'POST')
+      assert.equal(url.searchParams.get('uploadType'), 'multipart')
+      const contentType = new Headers(init.headers).get('Content-Type')
+      assert.match(contentType, /^multipart\/related; boundary=selfsync-[a-f0-9-]+$/)
+      const boundary = contentType.split('boundary=')[1]
+      const [metadata, media, end] = init.body.split(`--${boundary}`).slice(1)
+      assert.match(metadata, /Content-Type: application\/json; charset=UTF-8\r\n\r\n/)
+      const data = JSON.parse(metadata.split('\r\n\r\n')[1])
+      assert.deepEqual(data.parents, ['appDataFolder'])
+      assert.equal(data.name, 'selfsync-backup-fixture.json')
+      assert.equal(JSON.parse(media.split('\r\n\r\n')[1]).data, 'fixture')
+      assert.equal(end, '--\r\n')
+      return json({ id: 'fixture-drive-file', name: data.name })
+    }
     assert.equal(url.origin, 'https://gmail.googleapis.com')
     assert.equal(kind, 'mail', 'Gmail cannot consume a Drive token')
     assert.match(url.pathname, /^\/gmail\/v1\/users\/me\//)
@@ -305,6 +320,12 @@ test('mail: no SDK expiry uses only a local five-minute limit; an earlier Gmail 
   })
   await assert.rejects(previewGmail(fresh, 'large-10m'), /Gmail permission expired/)
   assert.equal(gmailAuth.current(), null); assert.equal(gmailAuth.expiresAt(), 0); assert.equal(f.device.calls, calls); assert.deepEqual(f.grants, [])
+})
+
+test('drive: encrypted backup uploads use multipart/related in appDataFolder', async () => {
+  const { app } = fixture()
+  await app.gdriveAuth.connect()
+  assert.equal((await app.gdriveAuth.uploadToAppDataFolder('selfsync-backup-fixture.json', '{"data":"fixture"}')).id, 'fixture-drive-file')
 })
 
 test('mail: denying a separate Gmail grant does not disconnect Drive or confer mail access', async () => {

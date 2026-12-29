@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
 import { X, Type, Image as ImageIcon, Link, Plus, Upload, Save, Bell } from 'lucide-react'
 import { useNotesStore } from '../store/notesStore'
 import { NewNoteType, NoteCategory, Note, NOTE_CATEGORIES, NOTE_CATEGORY_COLORS, NoteTemplate, isNoteImage, noteWebUrl } from '../types'
@@ -58,7 +58,9 @@ export default function AddNoteModal({ open, onClose, editNote, initialType, act
   const [reminderTime, setReminderTime] = useState(initialReminder.slice(11, 16))
   const [error, setError] = useState('')
   const [confirmDiscard, setConfirmDiscard] = useState(false)
-  const resumeFocus = useRef<HTMLElement | null>(null)
+  const editorBody = useRef<HTMLDivElement>(null)
+  const submitFeedback = useRef<HTMLDivElement>(null)
+  const resumeFocus = useRef<{ target: HTMLElement | null; scrollTop: number } | null>(null)
   const attachment = !image.pending && !image.error ? image.lastValid : null
   const dirty = title !== (original?.title || '') || category !== (original?.category || 'personal') ||
     tags !== (original?.tags?.join(', ') || '') || body !== (original?.type === 'text' ? original.body || '' : '') ||
@@ -73,20 +75,54 @@ export default function AddNoteModal({ open, onClose, editNote, initialType, act
     else {
       const root = dialog.current
       const focused = document.activeElement
-      resumeFocus.current = focused instanceof HTMLElement && focused !== root && root?.contains(focused)
+      const target = focused instanceof HTMLElement && focused !== root && root?.contains(focused)
         ? focused : root?.querySelector<HTMLElement>('[data-notes-dialog-focus]') ?? root?.querySelector<HTMLElement>('[data-back-dismiss]') ?? null
+      resumeFocus.current = { target, scrollTop: editorBody.current?.scrollTop ?? 0 }
       setConfirmDiscard(true)
     }
   }
 
-  const { dialog, dialogProps } = useNotesDialog(open && active, dismiss)
+  const visible = open && active
+  const { dialog, dialogProps } = useNotesDialog(visible, dismiss)
+
+  useLayoutEffect(() => {
+    const node = dialog.current
+    const viewport = window.visualViewport
+    if (!visible || !node?.open || !viewport) return
+
+    const clear = () => {
+      for (const property of ['--notes-visible-height', '--notes-visible-top', '--notes-visible-bottom']) node.style.removeProperty(property)
+    }
+    const measure = () => {
+      // IME resize/pan can change the visual viewport without changing dvh.
+      const { height, offsetTop, scale } = viewport
+      if (scale !== 1) return clear()
+      node.style.setProperty('--notes-visible-height', `${height}px`)
+      node.style.setProperty('--notes-visible-top', `${offsetTop}px`)
+      node.style.setProperty('--notes-visible-bottom', `${Math.max(0, window.innerHeight - height - offsetTop)}px`)
+    }
+    measure()
+    viewport.addEventListener('resize', measure)
+    viewport.addEventListener('scroll', measure)
+    return () => {
+      viewport.removeEventListener('resize', measure)
+      viewport.removeEventListener('scroll', measure)
+      clear()
+    }
+  }, [dialog, visible])
 
   useEffect(() => {
     if (!confirmDiscard && resumeFocus.current && dialog.current?.open) {
-      resumeFocus.current.focus({ preventScroll: true })
+      const { target, scrollTop } = resumeFocus.current
+      if (editorBody.current) editorBody.current.scrollTop = scrollTop
+      target?.focus({ preventScroll: true })
       resumeFocus.current = null
     }
-  }, [active, confirmDiscard, dialog, open])
+  }, [confirmDiscard, dialog, visible])
+
+  useEffect(() => {
+    if (visible && !confirmDiscard && (error || storageError)) submitFeedback.current?.scrollIntoView({ block: 'nearest' })
+  }, [confirmDiscard, error, storageError, visible])
 
   useEffect(() => () => imageRequest.current?.abort(), [])
 
@@ -200,74 +236,74 @@ export default function AddNoteModal({ open, onClose, editNote, initialType, act
 
   const formVisibility = confirmDiscard ? { display: 'none' } : undefined
   return (
-    <dialog {...dialogProps} className="tool-dialog hm-modal-popup" aria-label={isEditing ? 'Edit note' : 'New note'}>
-      <div className="flex items-center justify-between mb-5">
-        <h2 className="text-lg font-bold text-[var(--hm-text)]">
-          {isEditing ? 'Edit Note' : 'New Note'}
-        </h2>
-        <button
-          type="button" onClick={dismiss} data-back-dismiss aria-label="Close"
-          className="w-8 h-8 rounded-full bg-[var(--hm-soft)] flex items-center justify-center text-[var(--hm-muted)] hover:bg-[var(--hm-border)] transition-colors"
-        >
-          <X size={16} />
-        </button>
-      </div>
-      <p className="text-xs text-[var(--hm-muted)] mb-3">Notes are not encrypted. Keep credentials in a password manager.</p>
-      {confirmDiscard && (
-        <section className="notes-draft-confirm" aria-labelledby={`${prefix}-discard`}>
-          <h3 id={`${prefix}-discard`}>Discard unsaved changes?</h3>
-          <p>Your changes will not be saved.</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button" className="notes-reader-action-btn primary" data-notes-dialog-focus autoFocus
-              onClick={() => setConfirmDiscard(false)}
-            >Keep editing</button>
-            <button type="button" className="notes-reader-action-btn" onClick={onClose}>Discard changes</button>
-          </div>
-        </section>
-      )}
-      {!confirmDiscard && storageError && <p className="notes-dialog-message" role="alert">{storageError}</p>}
-      {!confirmDiscard && error && <p className="notes-dialog-message" role="alert">{error}</p>}
-      {!confirmDiscard && selectedType === 'image' && image.error && <p className="notes-dialog-message" role="alert">{image.error}</p>}
-
-      {step === 'choose' && !isEditing && (
-        <div className="hm-modal-body space-y-4" style={formVisibility}>
-          {/* Quick type selection */}
-          <div className="grid grid-cols-2 gap-3">
-            {typeOptions.map(({ type, icon: Icon, label, color }) => (
+    <dialog {...dialogProps} className="tool-dialog notes-editor-dialog" aria-label={isEditing ? 'Edit note' : 'New note'}>
+      <div ref={editorBody} className="notes-editor-body hm-modal-body">
+        <header className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-bold text-[var(--hm-text)]">
+            {isEditing ? 'Edit Note' : 'New Note'}
+          </h2>
+          <button
+            type="button" onClick={dismiss} data-back-dismiss aria-label="Close"
+            className="w-11 h-11 shrink-0 rounded-full bg-[var(--hm-soft)] flex items-center justify-center text-[var(--hm-muted)] hover:bg-[var(--hm-border)] transition-colors"
+          >
+            <X size={16} />
+          </button>
+        </header>
+        <p className="text-xs text-[var(--hm-muted)] mb-3">Notes are not encrypted. Keep credentials in a password manager.</p>
+        {confirmDiscard && (
+          <section className="notes-draft-confirm" aria-labelledby={`${prefix}-discard`}>
+            <h3 id={`${prefix}-discard`}>Discard unsaved changes?</h3>
+            <p>Your changes will not be saved.</p>
+            <div className="flex flex-wrap gap-2">
               <button
-                key={type}
-                onClick={() => {
-                  setSelectedType(type)
-                  setStep('fill')
-                }}
-                className="hm-action-btn py-6"
-              >
-                <div className="icon-wrapper" style={{ background: `${color}20`, color }}>
-                  <Icon size={20} />
-                </div>
-                <span className="font-medium text-sm text-[var(--hm-text)]">{label}</span>
-              </button>
-            ))}
+                type="button" className="notes-reader-action-btn primary" data-notes-dialog-focus autoFocus
+                onClick={() => setConfirmDiscard(false)}
+              >Keep editing</button>
+              <button type="button" className="notes-reader-action-btn" onClick={onClose}>Discard changes</button>
+            </div>
+          </section>
+        )}
+        {!confirmDiscard && (storageError || error) && (
+          <div ref={submitFeedback}>
+            {storageError && <p className="notes-dialog-message" role="alert">{storageError}</p>}
+            {error && <p className="notes-dialog-message" role="alert">{error}</p>}
           </div>
+        )}
 
-          {/* Divider */}
-          <div className="flex items-center gap-3">
-            <div className="flex-1 h-px bg-[var(--hm-border)]" />
-            <span className="text-xs text-[var(--hm-muted)] font-medium">OR USE A TEMPLATE</span>
-            <div className="flex-1 h-px bg-[var(--hm-border)]" />
-          </div>
+        {step === 'choose' && !isEditing && (
+          <div className="notes-editor-fields space-y-4" style={formVisibility}>
+            {/* Quick type selection */}
+            <div className="grid grid-cols-2 gap-3">
+              {typeOptions.map(({ type, icon: Icon, label, color }) => (
+                <button
+                  key={type}
+                  onClick={() => {
+                    setSelectedType(type)
+                    setStep('fill')
+                  }}
+                  className="hm-action-btn py-6"
+                >
+                  <div className="icon-wrapper" style={{ background: `${color}20`, color }}>
+                    <Icon size={20} />
+                  </div>
+                  <span className="font-medium text-sm text-[var(--hm-text)]">{label}</span>
+                </button>
+              ))}
+            </div>
 
-          {/* Templates */}
-          <div className="hm-templates-scroll">
+            {/* Divider */}
+            <div className="flex items-center gap-3">
+              <div className="flex-1 h-px bg-[var(--hm-border)]" />
+              <span className="text-xs text-[var(--hm-muted)] font-medium">OR USE A TEMPLATE</span>
+              <div className="flex-1 h-px bg-[var(--hm-border)]" />
+            </div>
+
             <NoteTemplates onSelect={handleTemplateSelect} />
           </div>
-        </div>
-      )}
+        )}
 
-      {step === 'fill' && (
-        <div className="hm-modal-with-footer" style={formVisibility}>
-          <div className="hm-modal-body space-y-4">
+        {step === 'fill' && (
+          <div className="notes-editor-fields space-y-4" style={formVisibility}>
             {/* Title */}
             <div>
               <label htmlFor={`${prefix}-title`} className="text-xs font-semibold text-[var(--hm-muted)] uppercase tracking-wider mb-1.5 block">
@@ -350,6 +386,7 @@ export default function AddNoteModal({ open, onClose, editNote, initialType, act
                     )}
                   </button>
                   <input ref={fileInputRef} type="file" aria-label="Image file" accept={IMAGE_TYPES.join(',')} className="hidden" onChange={handleImageUpload} />
+                  {image.error && <p className="notes-dialog-message" role="alert">{image.error}</p>}
                   {image.pending && <p className="notes-dialog-message" role="status">Preparing image...</p>}
                   {!image.pending && !image.error && !attachment && <p className="notes-dialog-message">An image is required.</p>}
                   {(image.pending || image.error) && image.lastValid && (
@@ -412,50 +449,43 @@ export default function AddNoteModal({ open, onClose, editNote, initialType, act
               <label className="text-xs font-semibold text-[var(--hm-muted)] uppercase tracking-wider mb-1.5 flex items-center gap-1">
                 <Bell size={12} /> Reminder time (saved only, no alert)
               </label>
-              <div className="flex gap-2">
+              <div className="notes-editor-reminder">
                 <input
                   type="date"
                   aria-label="Reminder date"
                   value={reminderDate}
                   onChange={(e) => setReminderDate(e.target.value)}
-                  className="flex-1 bg-[var(--hm-soft)] border border-[var(--hm-border)] rounded-xl px-4 py-2.5 text-sm text-[var(--hm-text)] outline-none focus:border-[var(--hm-accent)] transition-colors"
+                  className="bg-[var(--hm-soft)] border border-[var(--hm-border)] rounded-xl px-4 py-2.5 text-sm text-[var(--hm-text)] outline-none focus:border-[var(--hm-accent)] transition-colors"
                 />
                 <input
                   type="time"
                   aria-label="Reminder time"
                   value={reminderTime}
                   onChange={(e) => setReminderTime(e.target.value)}
-                  className="flex-shrink-0 bg-[var(--hm-soft)] border border-[var(--hm-border)] rounded-xl px-4 py-2.5 text-sm text-[var(--hm-text)] outline-none focus:border-[var(--hm-accent)] transition-colors"
+                  className="bg-[var(--hm-soft)] border border-[var(--hm-border)] rounded-xl px-4 py-2.5 text-sm text-[var(--hm-text)] outline-none focus:border-[var(--hm-accent)] transition-colors"
                 />
               </div>
             </div>
           </div>
+        )}
+      </div>
 
-          {/* Actions - Sticky Footer */}
-          <div className="hm-modal-footer flex gap-3 pt-3">
-            {!isEditing && (
-              <button
-                onClick={() => { setStep('choose'); setError('') }}
-                className="flex-1 py-2.5 rounded-xl bg-[var(--hm-soft)] text-[var(--hm-muted)] font-medium text-sm hover:bg-[var(--hm-border)] transition-colors"
-              >
-                Cancel
-              </button>
-            )}
+      {step === 'fill' && (
+        <footer className="notes-editor-footer" style={formVisibility}>
+          {!isEditing && (
             <button
-              onClick={handleSubmit}
-              disabled={!title.trim() || confirmDiscard || (selectedType === 'image' && !attachment)}
-              className={`py-2.5 rounded-xl bg-[var(--hm-accent)] text-white font-medium text-sm hover:opacity-90 transition-opacity disabled:opacity-40 ${
-                isEditing ? 'flex-1' : ''
-              }`}
+              type="button" className="tool-button" onClick={() => { setStep('choose'); setError('') }}
             >
-              {isEditing ? (
-                <><Save size={16} className="inline mr-1" /> Save Changes</>
-              ) : (
-                <><Plus size={16} className="inline mr-1" /> Create</>
-              )}
+              Cancel
             </button>
-          </div>
-        </div>
+          )}
+          <button
+            type="button" className="tool-button tool-primary" onClick={handleSubmit}
+            disabled={!title.trim() || confirmDiscard || (selectedType === 'image' && !attachment)}
+          >
+            {isEditing ? <><Save size={16} aria-hidden="true" /> Save Changes</> : <><Plus size={16} aria-hidden="true" /> Create</>}
+          </button>
+        </footer>
       )}
     </dialog>
   )

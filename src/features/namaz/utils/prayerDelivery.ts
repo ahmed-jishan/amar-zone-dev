@@ -4,7 +4,7 @@ import { formatPrayerTime12h } from './prayerSchedule';
 export type BlockedPrayerChannels = PrayerAlarm['kind'][] | 'unknown';
 
 type NativeDelivery = {
-  state: 'android' | 'unconfirmed' | 'permission' | 'exact';
+  state: 'android' | 'unconfirmed' | 'permission' | 'exact' | 'empty';
   alarms: PrayerAlarm[];
   blockedKinds: BlockedPrayerChannels;
 };
@@ -15,7 +15,7 @@ export function readNativePrayerDelivery(requested: PrayerAlarm[], result: unkno
   const { status, count, armed, blockedKinds } = result as Record<string, unknown>;
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || count > requested.length) return unconfirmed;
 
-  if (status === 'permission' || status === 'exact') {
+  if (status === 'permission' || status === 'exact' || status === 'empty') {
     const empty = (value: unknown) => value === undefined || (Array.isArray(value) && value.length === 0);
     return count === 0 && empty(armed) && empty(blockedKinds) ? { ...unconfirmed, state: status } : unconfirmed;
   }
