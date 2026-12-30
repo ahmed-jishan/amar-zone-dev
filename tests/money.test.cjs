@@ -371,7 +371,7 @@ test('Money Analytics export produces a real PDF with the same totals as its car
   const today = todayISO()
   const rows = [txn(100, 'income'), txn(23), txn(750, 'income', { category: 'transfer' }), txn(750, 'expense', { category: 'transfer' }), txn(1500, 'income', { category: 'adjustment' })]
     .map((row, i) => ({ ...row, id: String(i), date: today, createdAt: today, status: 'completed' }))
-  const tree = componentTree(Analytics, { transactions: rows, currency: 'BDT', currency_symbol: 'BDT ', language: 'bn', t: {} })
+  const tree = componentTree(Analytics, { transactions: rows, currency: 'BDT', currency_symbol: 'BDT ', language: 'en' })
   assert.equal(findElement(tree, e => e.props.label === 'Expense').props.value, 'BDT 23')
   const chart = findElement(tree, e => Array.isArray(e.props.data) && e.props.data[0]?.day)
   assert.equal(chart.props.data.reduce((sum, d) => sum + d.expense, 0), 23)

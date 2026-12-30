@@ -69,13 +69,9 @@ export function selectOutstandingLoans(loans: Loan[]): {
   /** Net loan position */
   net: number
 } {
-  const taken = loans
-    .filter((l) => l.direction === 'taken' && !l.settled)
-    .reduce((sum, l) => sum + l.currentBalance, 0)
-  const given = loans
-    .filter((l) => l.direction === 'given' && !l.settled)
-    .reduce((sum, l) => sum + l.currentBalance, 0)
-  return { taken, given, net: taken - given }
+  const total = (direction: Loan['direction']) => loans.reduce((sum, l) => sum + (l.direction === direction && !l.settled ? cents(l.currentBalance) : 0), 0)
+  const taken = total('taken'), given = total('given')
+  return { taken: taken / 100, given: given / 100, net: (taken - given) / 100 }
 }
 
 /**
@@ -150,6 +146,38 @@ export function selectBudgetUsage(budget: MonthlyBudget | undefined, spending: R
     }
   }
   return { limit: limit / 100, spent: spent / 100, remaining: (limit - spent) / 100 }
+}
+
+/** One set of thresholds, so a label, a bar and a percentage can never disagree. */
+export function budgetLevel(spent: number, limit: number): 'none' | 'ok' | 'near' | 'limit' | 'over' {
+  if (!(limit > 0)) return 'none'
+  return spent > limit ? 'over' : spent === limit ? 'limit' : spent >= limit * 0.8 ? 'near' : 'ok'
+}
+
+/** Spending in categories without a limit is not part of the budget total, so it has to be shown beside it. */
+export function selectUncappedSpending(budget: MonthlyBudget | undefined, spending: Record<string, number>) {
+  let units = 0
+  for (const [category, amount] of Object.entries(spending)) {
+    if (!(cents(budget?.budgets?.[category as keyof MonthlyBudget['budgets']] ?? 0) > 0)) units += cents(amount)
+  }
+  return units / 100
+}
+
+/** The latest month before this one that has real limits, offered as a starting point. */
+export function selectEarlierBudget(budgets: MonthlyBudget[], month: string) {
+  return budgets.filter(b => b.month < month && selectBudgetUsage(b, {}).limit > 0).sort((a, b) => b.month.localeCompare(a.month))[0]
+}
+
+/** Whole percentages that add up to exactly 100 (largest remainder). */
+export function sharePercents(values: number[]): number[] {
+  const units = values.map(cents)
+  const total = units.reduce((a, b) => a + b, 0)
+  if (!(total > 0)) return values.map(() => 0)
+  const shares = units.map(value => Math.floor(value * 100 / total))
+  const order = units.map((value, i) => ({ i, rest: value * 100 / total - shares[i] })).sort((a, b) => b.rest - a.rest || a.i - b.i)
+  const left = 100 - shares.reduce((a, b) => a + b, 0)
+  for (let n = 0; n < left; n++) shares[order[n].i]++
+  return shares
 }
 
 export function selectDailyAllowance(wallet: Wallet | undefined, days: number, reserve: number, bills: number) {

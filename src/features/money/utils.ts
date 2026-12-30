@@ -1,9 +1,15 @@
-import type { Transaction } from '@/lib/types'
+import type { Loan, Transaction } from '@/lib/types'
 import { selectMoneyReport } from './selectors'
 
-export const formatCurrency = (amount: number, symbol = '৳') => {
-  if (!Number.isFinite(amount)) return 'Unavailable'
-  return `${symbol}${amount.toLocaleString('en-BD', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
+/** Taka and rupees are read in lakh and crore, whichever language the app is in. */
+export const moneyLocale = (currency: string, bn: boolean) => bn ? 'bn-BD' : /BDT|INR|PKR|NPR|[৳₹]/.test(currency) ? 'en-IN' : 'en-US'
+
+/** Sign first, then currency. Whole amounts stay short; anything else shows both paisa digits. */
+export const formatCurrency = (amount: number, symbol = '৳', bn = false) => {
+  if (!Number.isFinite(amount)) return bn ? 'পাওয়া যায়নি' : 'Unavailable'
+  const value = Math.round(Math.abs(amount) * 100) / 100
+  const digits = Number.isInteger(value) ? 0 : 2
+  return `${amount < 0 && value > 0 ? '-' : ''}${symbol}${value.toLocaleString(moneyLocale(symbol, bn), { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
 }
 
 export const toLocalDateISO = (date = new Date()) => {
@@ -42,6 +48,17 @@ export const getRelativeDate = (dateStr: string) => {
   if (diff === 1) return { label: 'Tomorrow', isOverdue: false }
   if (diff < 7) return { label: date.toLocaleDateString('en-US', { weekday: 'long' }), isOverdue: false }
   return { label: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), isOverdue: false }
+}
+
+/** A settled loan is never due. Otherwise say exactly when, or by how much it is late. */
+export const loanDueLabel = (loan: Pick<Loan, 'dueDate' | 'settled'>, today: string, bn: boolean) => {
+  if (!loan.dueDate || loan.settled) return null
+  const days = Math.round((Date.parse(`${loan.dueDate.slice(0, 10)}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000)
+  if (!Number.isFinite(days)) return null
+  if (days < 0) return { label: bn ? `${(-days).toLocaleString('bn-BD')} দিন পার হয়েছে` : `Overdue by ${-days} ${days === -1 ? 'day' : 'days'}`, isOverdue: true }
+  if (days === 0) return { label: bn ? 'আজ শেষ তারিখ' : 'Due today', isOverdue: false }
+  const date = parseLocalDate(loan.dueDate).toLocaleDateString(bn ? 'bn-BD' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  return { label: bn ? `শেষ তারিখ ${date}` : `Due ${date}`, isOverdue: false }
 }
 
 export const getDaysLeft = (dateStr: string) => {

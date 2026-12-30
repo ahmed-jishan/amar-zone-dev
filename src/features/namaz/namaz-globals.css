@@ -215,7 +215,7 @@
   75% { transform: scale(1.02) rotate(-0.5deg); opacity: 0.95; }
 }
 .animate-streak-flame {
-  animation: streak-flame-flicker 2.5s ease-in-out infinite;
+  animation: streak-flame-flicker 2.5s ease-in-out 3;
   transform-origin: center bottom;
 }
 
@@ -224,7 +224,7 @@
   50% { opacity: 0.8; transform: scale(1.08); }
 }
 .animate-streak-glow {
-  animation: streak-glow-pulse 3s ease-in-out infinite;
+  animation: streak-glow-pulse 3s ease-in-out 3;
 }
 
 @keyframes streak-shimmer-slide {
@@ -236,7 +236,7 @@
   position: absolute;
   inset: 0;
   background: linear-gradient(90deg, transparent, rgba(255,255,255,0.08), transparent);
-  animation: streak-shimmer-slide 2.5s ease-in-out infinite;
+  animation: streak-shimmer-slide 2.5s ease-in-out 3;
 }
 
 @keyframes streak-count-up {
@@ -315,7 +315,7 @@
 }
 
 .namaz-root .nz-streak-timeline-label {
-  font-size: 7px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--nz-muted);
   text-transform: uppercase;
@@ -632,7 +632,7 @@
   border: 1px solid var(--nz-border);
   border-radius: 9999px;
   padding: 0.375rem 0.75rem;
-  font-size: 0.6875rem;
+  font-size: .75rem;
   font-weight: 600;
   color: var(--nz-accent-strong);
   box-shadow: var(--nz-shadow-soft);
@@ -738,7 +738,7 @@
   gap: 0.375rem;
   padding: 0.25rem 0.625rem;
   border-radius: 0.375rem;
-  font-size: 0.6875rem;
+  font-size: .75rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;

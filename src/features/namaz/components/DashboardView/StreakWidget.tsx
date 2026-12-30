@@ -217,7 +217,7 @@ export default function DailyStreakWidget({ date, currentStreak, bestStreak, tod
                 initial={{ scale: 0.8, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ type: 'spring', stiffness: 200, damping: 15, delay: 0.4 }}
-                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold"
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-bold"
                 style={{
                   background: 'linear-gradient(135deg, rgba(212,175,55,0.15), rgba(212,175,55,0.08))',
                   color: tier.color,
@@ -233,10 +233,10 @@ export default function DailyStreakWidget({ date, currentStreak, bestStreak, tod
           {/* ── Progress Bar ── */}
           <motion.div variants={ITEM}>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-semibold tracking-wide uppercase" style={{ color: 'var(--nz-accent)' }}>
+              <span className="text-[12px] font-semibold tracking-wide uppercase" style={{ color: 'var(--nz-accent)' }}>
                 {t.progressTitle}
               </span>
-              <span className="text-[11px]" style={{ color: 'var(--nz-muted)' }}>
+              <span className="text-[12px]" style={{ color: 'var(--nz-muted)' }}>
                 {todayProgress}/{totalPrayers} {t.completed}
               </span>
             </div>
@@ -259,7 +259,7 @@ export default function DailyStreakWidget({ date, currentStreak, bestStreak, tod
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ delay: 0.8 }}
-                className="mt-2 text-[11px] font-medium"
+                className="mt-2 text-[12px] font-medium"
                 style={{ color: 'var(--nz-muted)' }}
               >
                 {language === 'bn'
@@ -280,7 +280,7 @@ export default function DailyStreakWidget({ date, currentStreak, bestStreak, tod
                 const isToday = dayDate === date;
                 const label = weekFormat.fullDate.format(day);
                 return (
-                  <li key={dayDate} className="flex min-w-0 flex-col items-center gap-1 text-[11px] tabular-nums">
+                  <li key={dayDate} className="flex min-w-0 flex-col items-center gap-1 text-[12px] tabular-nums">
                     <span aria-hidden="true" className="flex h-8 w-2.5 items-end overflow-hidden rounded-full bg-[var(--sahn-alt)] ring-1 ring-[color:var(--sahn-line)]">
                       {completed > 0 && totalPrayers > 0 && (
                         <span className="w-full rounded-full bg-[var(--sahn-accent)]" style={{ height: `${completed / totalPrayers * 100}%` }} />
@@ -309,10 +309,10 @@ export default function DailyStreakWidget({ date, currentStreak, bestStreak, tod
           {nextTier && (
             <motion.div variants={ITEM}>
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--nz-muted)' }}>
+                <span className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: 'var(--nz-muted)' }}>
                   {t.nextTier}: {language === 'bn' ? nextTier.labelBn : nextTier.label}
                 </span>
-                <span className="text-[10px] font-semibold" style={{ color: tier.color }}>
+                <span className="text-[12px] font-semibold" style={{ color: tier.color }}>
                   {tierProgress}%
                 </span>
               </div>

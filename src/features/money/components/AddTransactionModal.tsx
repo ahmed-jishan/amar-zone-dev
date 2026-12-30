@@ -7,9 +7,11 @@ import { useSettingsStore, type Language } from '@/features/settings/store/setti
 import { DurableStorageError } from '@/lib/store/durablePersist'
 import { CATEGORY_META, EXPENSE_CATEGORIES, INCOME_CATEGORIES, TRANSLATIONS } from '../constants'
 import type { MoneyResult, NewTransaction } from '../ledger'
+import { moneyReason, shortfallWallet } from '../messages'
 import { useMoneyStore } from '../store/moneyStore'
 import { createTransactionDraft, entryIsDirty, transactionEditIssue, validateTransactionDraft, walletCode, type EntryIssue, type TransactionDraft } from '../transactionEntry'
-import { todayISO } from '../utils'
+import { cents, parseMoneyInput } from '../ledger'
+import { formatCurrency, todayISO } from '../utils'
 import MoneyDialog from './MoneyDialog'
 
 export type AddTransactionModalProps = {
@@ -132,7 +134,23 @@ export default function AddTransactionModal({ onClose, onAdd, translations, lang
   const amountHelp = code
     ? t(`Selected wallet currency: ${code}.`, `বেছে নেওয়া ওয়ালেটের মুদ্রা: ${code}।`)
     : t('Choose a wallet to set the currency.', 'মুদ্রা ঠিক করতে একটি ওয়ালেট বেছে নিন।')
-  const walletShortfall = lang === 'bn' && rejection ? /^Insufficient funds in (.+)\. Check its actual balance in Wallet Tools\.$/.exec(rejection)?.[1] : undefined
+  const wallet = wallets.find(item => item.id === draft.walletId)
+  const money = (value: number) => formatCurrency(value, `${code} `, lang === 'bn')
+  const entered = cents(parseMoneyInput(draft.amount))
+  const after = wallet && !original && entered > 0 && !currencyMismatch ? (cents(wallet.balance) + (draft.type === 'income' ? entered : -entered)) / 100 : NaN
+  // A new wallet starts at zero, so the first expense needs a way to say what was really there.
+  const fixBalance = Boolean(!original && wallet && code && rejection && shortfallWallet(rejection))
+  const [counted, setCounted] = useState('')
+  const [countedError, setCountedError] = useState('')
+
+  function correctBalance() {
+    if (!wallet) return
+    const actual = parseMoneyInput(counted)
+    if (!(cents(actual) >= entered)) { setCountedError(t(`Enter what was there before this expense, at least ${money(entered / 100)}.`, `এই খরচের আগে যত ছিল তা লিখুন, অন্তত ${money(entered / 100)}।`)); return }
+    const reason = useMoneyStore.getState().reconcileWalletBalance(wallet.id, actual)
+    if (reason) { setCountedError(moneyReason(reason, lang === 'bn')); return }
+    setCounted(''); setCountedError(''); setFeedback(null)
+  }
 
   return (
     <MoneyDialog title={original ? t('Edit Transaction', 'লেনদেন সম্পাদনা করুন') : labels.addTransaction}
@@ -151,9 +169,17 @@ export default function AddTransactionModal({ onClose, onAdd, translations, lang
         {(issue && !field || rejection !== undefined) && <p ref={formAlert} className="mon-entry-error mon-entry-banner" data-entry-error tabIndex={-1} role="alert">
           {issue && !field ? issues[issue] : <>
             {t('Not saved. Your draft is still here.', 'সংরক্ষণ হয়নি। আপনার খসড়া এখানেই আছে।')}
-            {walletShortfall ? <span>{walletShortfall} ওয়ালেটে যথেষ্ট টাকা নেই। ওয়ালেট টুলসে ব্যালেন্স দেখুন।</span> : rejection && <span lang="en">{rejection}</span>}
+            {rejection && <span>{fixBalance && wallet ? t(`${wallet.name} has only ${money(wallet.balance)} recorded.`, `${wallet.name} ওয়ালেটে রেকর্ড করা আছে মাত্র ${money(wallet.balance)}।`) : moneyReason(rejection, lang === 'bn')}</span>}
           </>}
         </p>}
+        {fixBalance && <div className="mon-entry-amount mon-entry-fix">
+          <label className="mon-dialog-field" htmlFor={`${id}-counted`}>{t('How much was really there before this expense?', 'এই খরচের আগে আসলে কত ছিল?')} ({code})
+            <input id={`${id}-counted`} data-entry-counted inputMode="decimal" value={counted} disabled={review} onChange={event => { setCounted(event.target.value); setCountedError('') }}
+              onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); correctBalance() } }} /></label>
+          <p className="mon-entry-hint">{t('The balance is corrected first. It is not counted as income. Then save your expense.', 'আগে ব্যালান্স ঠিক হবে, এটি আয় হিসেবে ধরা হবে না। তারপর খরচটি সেভ করুন।')}</p>
+          {countedError && <p role="alert" className="mon-entry-error">{countedError}</p>}
+          <button type="button" className="mon-dialog-neutral justify-self-start" disabled={review} onClick={correctBalance}>{t('Correct balance', 'ব্যালান্স ঠিক করুন')}</button>
+        </div>}
         <fieldset className="mon-entry-form" disabled={review}>
           <div role="group" aria-label={t('Transaction type', 'লেনদেনের ধরন')} className="mon-entry-type">
             {(['expense', 'income'] as const).map(type => {
@@ -199,6 +225,7 @@ export default function AddTransactionModal({ onClose, onAdd, translations, lang
           </label>
           {missingWallet && <p className="mon-entry-hint" id={`${id}-wallet-help`} role="status">{issues.wallet}</p>}
           {fieldAlert('wallet')}
+          {wallet && code && !original && <p className="mon-entry-hint" data-entry-balance>{t('Recorded balance', 'রেকর্ড করা ব্যালান্স')}: {money(wallet.balance)}{after >= 0 && ` → ${money(after)}`}</p>}
 
           <div className="mon-entry-fields">
             <div>

@@ -60,7 +60,7 @@ export default function TaraweehTracker({ onStatusChange, onRakatChange }: Taraw
             <Moon size={16} />
             {language === 'bn' ? 'তারাবীহ ট্র্যাকার' : 'Taraweeh Tracker'}
           </h3>
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-400/60 bg-indigo-500/10 rounded-full px-2.5 py-1">
+          <span className="text-[12px] font-semibold uppercase tracking-wider text-indigo-400/60 bg-indigo-500/10 rounded-full px-2.5 py-1">
             {recommended.rakat} {language === 'bn' ? 'রাকাত' : 'rakat'}
           </span>
         </div>
@@ -68,7 +68,7 @@ export default function TaraweehTracker({ onStatusChange, onRakatChange }: Taraw
         {/* Recommendation */}
         {isTraveling && (
           <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-2.5">
-            <p className="text-[11px] font-medium text-amber-300/80">
+            <p className="text-[12px] font-medium text-amber-300/80">
               {recommended.description}
             </p>
           </div>
@@ -95,7 +95,7 @@ export default function TaraweehTracker({ onStatusChange, onRakatChange }: Taraw
                 <p className={`text-base font-bold ${rakatCount === count ? 'text-indigo-300' : 'text-white/60'}`}>
                   {count}
                 </p>
-                <p className="text-[10px] text-white/40">{language === 'bn' ? 'রাকাত' : 'rakats'}</p>
+                <p className="text-[12px] text-white/40">{language === 'bn' ? 'রাকাত' : 'rakats'}</p>
               </motion.button>
             ))}
           </div>

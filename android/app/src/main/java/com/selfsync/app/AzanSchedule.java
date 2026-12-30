@@ -127,6 +127,16 @@ final class AzanSchedule {
         return next;
     }
 
+    /** Only a prayer's own alert can be answered with "Prayed"; a reminder comes before it starts. */
+    static boolean markable(String id) {
+        return id != null && EVENT_ID.matcher(id).matches() && id.endsWith(":azan");
+    }
+
+    static String clock12(String time) {
+        int hour = Integer.parseInt(time.substring(0, 2));
+        return (hour % 12 == 0 ? 12 : hour % 12) + time.substring(2) + (hour < 12 ? " AM" : " PM");
+    }
+
     private static long date(String value) {
         if (!DATE.matcher(value).matches()) throw new IllegalArgumentException("Invalid prayer date");
         SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd", Locale.US);

@@ -306,3 +306,7 @@ dialog.mon-dialog[data-compact] { --mon-dialog-vpad: .38rem; }
   dialog.mon-dialog[open] { animation: mon-dialog-enter 145ms cubic-bezier(.2, .72, .3, 1) both; }
   @keyframes mon-dialog-enter { from { transform: translateY(5px); } to { transform: none; } }
 }
+
+.mon-entry-type-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mon-entry-fix { margin-bottom: .73rem; }
+.mon-dialog .mon-loan-summary dt { color: var(--mon-dialog-muted); }

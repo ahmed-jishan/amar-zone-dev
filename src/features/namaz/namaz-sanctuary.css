@@ -188,7 +188,7 @@
 .sahn-horizon-place-label span { padding: .03rem .27rem; border: 1px solid var(--sahn-line); border-radius: .38rem; color: var(--sahn-accent); }
 .sahn-horizon-place-name { color: var(--sahn-ink); font-size: .92rem; font-weight: 710; line-height: 1.34; margin-block: .12rem; }
 .sahn-horizon-location-action { color: var(--sahn-accent); align-self: center; }
-.sahn-map-credit { display: inline-flex; align-items: center; min-height: 24px; color: var(--sahn-muted); font-size: .73rem; text-decoration: underline; text-underline-offset: .12em; }
+.sahn-map-credit { display: inline-flex; align-items: center; min-height: 24px; color: var(--sahn-muted); font-size: .75rem; text-decoration: underline; text-underline-offset: .12em; }
 .sahn-location-dialog-fix, .sahn-location-lookup { display: grid; gap: .29rem; justify-items: start; }
 .sahn-location-dialog-name { display: flex; align-items: flex-start; gap: .44rem; font-weight: 710; overflow-wrap: anywhere; }
 .sahn-location-dialog-name svg { flex: none; margin-block-start: .16em; color: var(--sahn-accent); }

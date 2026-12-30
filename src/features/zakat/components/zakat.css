@@ -133,7 +133,7 @@
 
 .zk-option-unit {
   display: block;
-  font-size: .74rem;
+  font-size: .75rem;
   color: var(--zk-muted);
   text-transform: uppercase;
   letter-spacing: 0.3px;
@@ -258,7 +258,7 @@
 
 .zk-price-label {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--zk-muted);
   text-transform: uppercase;
@@ -275,7 +275,7 @@
 }
 
 .zk-price-unit {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--zk-muted);
 }
 
@@ -416,7 +416,7 @@
 .zk-conversion-note {
   text-align: center;
   padding: 8px 12px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--zk-muted);
   background: var(--zk-soft);
   border-radius: 8px;

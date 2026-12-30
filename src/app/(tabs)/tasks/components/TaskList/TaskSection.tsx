@@ -3,6 +3,7 @@
 import { useId, useState, memo } from 'react';
 import { Task } from '../../types';
 import TaskCard from '../TaskCard/TaskCard';
+import type { SwipeAction } from '../TaskCard/useCardSwipe';
 
 interface Props {
   title: string;
@@ -10,6 +11,7 @@ interface Props {
   onToggle?: (id: string) => void;
   onFocus?: (task: Task) => void;
   onOpenDetails?: (task: Task) => void;
+  onSwipe?: (task: Task, action: SwipeAction) => void;
   variant?: 'default' | 'danger' | 'muted';
   defaultCollapsed?: boolean;
   draggingId?: string | null;
@@ -39,6 +41,7 @@ function TaskSectionComponent({
   onToggle,
   onFocus,
   onOpenDetails,
+  onSwipe,
   variant = 'default',
   defaultCollapsed = false,
   draggingId,
@@ -117,6 +120,7 @@ function TaskSectionComponent({
               onToggle={onToggle ?? (() => {})}
               onFocus={onFocus}
               onOpenDetails={onOpenDetails}
+              onSwipe={onSwipe}
             />
           </div>
         ))}

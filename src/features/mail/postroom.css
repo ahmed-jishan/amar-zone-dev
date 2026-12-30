@@ -38,7 +38,7 @@
 .post-theme :is(button, a) { touch-action: manipulation; }
 .post-masthead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .85rem 1.25rem; padding-bottom: clamp(1rem, 2.3vw, 1.75rem); border-bottom: 2px solid var(--post-ink); }
 .post-mast-copy, .post-account-type, .post-intro, .post-shelf, .post-list-area { min-width: 0; }
-.post-byline, .post-eyebrow, .post-footer, .post-edition { font: 650 .68rem/1.55 ui-monospace, 'Noto Sans Bengali Variable', monospace; letter-spacing: .09em; }
+.post-byline, .post-eyebrow, .post-footer, .post-edition { font: 650 .75rem/1.55 ui-monospace, 'Noto Sans Bengali Variable', monospace; letter-spacing: .09em; }
 .post-byline { display: flex; align-items: center; gap: .48rem; flex-wrap: wrap; margin: 0 0 .35rem; color: var(--post-muted); }
 .post-byline > [lang="en"] { color: var(--post-ink); font-weight: 800; letter-spacing: .14em; }
 .post-mark { display: grid; place-items: center; width: 1.55rem; height: 1.35rem; background: var(--post-accent); color: var(--post-on-accent); border-radius: 2px; }
@@ -63,7 +63,7 @@
 .post-intro p { max-width: 48ch; margin: 0 0 1.15rem; }
 .post-art-panel { display: grid; place-items: center; border: 1px solid var(--post-line); background: var(--post-soft); padding: clamp(.8rem, 2.3vw, 2rem); color: var(--post-accent); }
 .post-envelope-art { width: min(100%, 15rem); height: auto; }
-.post-edition { display: block; font-size: .58rem; letter-spacing: .2em; }
+.post-edition { display: block; font-size: .75rem; letter-spacing: .2em; }
 .post-guide { border-block: 1px solid var(--post-line); padding: 1.4rem 0; display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(0, 2.6fr); gap: 1rem 2rem; }
 .post-guide h3 { font-size: 1.45rem; letter-spacing: -.03em; margin: .2rem 0; }
 .post-guide ol, .post-account-list, .post-rows, .post-enclosures ul { list-style: none; margin: 0; padding: 0; }
@@ -75,12 +75,12 @@
 .post-avatar.is-current { background: var(--post-accent); color: var(--post-on-accent); }
 .post-account-type { display: grid; gap: .1rem; }
 .post-account-type b { font-size: .82rem; line-height: 1.35; font-weight: 680; overflow-wrap: anywhere; }
-.post-account-type small { color: var(--post-muted); font-size: .73rem; line-height: 1.35; }
+.post-account-type small { color: var(--post-muted); font-size: .75rem; line-height: 1.35; }
 .post-workbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .55rem; padding-block: .8rem; border-bottom: 1px solid var(--post-line); }
 .post-mode { display: flex; flex-wrap: wrap; max-width: 100%; gap: .2rem; padding: 3px; border-radius: .65rem; background: var(--post-soft); }
 .post-mode button, .post-folders button { display: flex; align-items: center; gap: .48rem; min-height: 44px; color: var(--post-muted); border-radius: .45rem; padding: .38rem .83rem; font-size: .86rem; font-weight: 640; }
 .post-mode button[aria-pressed="true"] { color: var(--post-ink); background: var(--post-surface); box-shadow: 0 1px 3px #16251c20; }
-.post-mode-count { min-width: 1.35rem; padding: .06rem .28rem; border-radius: 1rem; color: var(--post-accent); background: var(--post-surface); border: 1px solid var(--post-line); font-size: .73rem; text-align: center; }
+.post-mode-count { min-width: 1.35rem; padding: .06rem .28rem; border-radius: 1rem; color: var(--post-accent); background: var(--post-surface); border: 1px solid var(--post-line); font-size: .75rem; text-align: center; }
 .post-desk { display: grid; grid-template-columns: minmax(0, 1fr); padding-top: clamp(1rem, 2.6vw, 1.9rem); }
 .post-folders { display: none; }
 .post-folder-head { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-bottom: .9rem; }
@@ -120,7 +120,7 @@
 .post-row-top { display: flex; align-items: baseline; justify-content: space-between; gap: .4rem; min-width: 0; }
 .post-row-sender, .post-row-snippet, .post-row-subject { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-row-sender { font-size: .77rem; font-weight: 550; color: var(--post-muted); }
-.post-row-date { color: var(--post-muted); flex: none; font-size: .7rem; font-variant-numeric: tabular-nums; }
+.post-row-date { color: var(--post-muted); flex: none; font-size: .75rem; font-variant-numeric: tabular-nums; }
 .post-row-subject { font-size: .96rem; font-weight: 540; line-height: 1.45; }
 .is-unread .post-row-sender, .is-unread .post-row-subject { color: var(--post-ink); font-weight: 730; }
 .post-row-snippet { font-size: .81rem; line-height: 1.5; color: var(--post-muted); }
@@ -136,7 +136,7 @@
 .post-pagination, .post-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; }
 .post-pagination { padding-top: .9rem; color: var(--post-muted); font-size: .8rem; }
 .post-footer { margin-top: 1.6rem; color: var(--post-muted); }
-.post-footer > span { font-size: .59rem; letter-spacing: .15em; }
+.post-footer > span { font-size: .75rem; letter-spacing: .15em; }
 .post-footer a { display: inline-flex; align-items: center; gap: .25rem; min-height: 44px; font: 500 .76rem/1.5 'Noto Sans Bengali Variable', system-ui, sans-serif; letter-spacing: 0; text-decoration: underline; text-underline-offset: .16rem; }
 .post-notice { margin: .8rem 0; padding: .65rem .85rem; background: var(--post-soft); border-left: 3px solid var(--post-accent); color: var(--post-ink); font-size: .86rem; line-height: 1.6; overflow-wrap: anywhere; }
 .post-notice--error, .post-remove-review { background: var(--post-danger-soft); border-color: var(--post-danger); }
@@ -222,12 +222,12 @@
   .post-masthead--active .post-identity .post-avatar { display: none; }
   .post-page-select { flex: 1; min-width: 0; }
   .post-page-select ~ .post-list-controls { flex-basis: 100%; justify-content: space-between; }
-  .post-page-count { font-size: .72rem; }
+  .post-page-count { font-size: .75rem; }
   .post-row-actions { flex-direction: column; }
   .post-row:has(.post-check) { min-height: 88px; }
   .post-mode button { padding-inline: .6rem; }
   .post-btn { padding-inline: .7rem; }
-  .post-byline { font-size: .62rem; }
+  .post-byline { font-size: .75rem; }
   .post-row-open { padding-inline: .1rem; }
 }
 @media (hover: hover) {

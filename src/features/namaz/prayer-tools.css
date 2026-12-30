@@ -230,3 +230,8 @@ dialog.prayer-dialog {
   :is(.prayer-glass, .prayer-inset, dialog.prayer-dialog, .prayer-button, .prayer-segment, .prayer-field, .prayer-more-items button) { border-color: CanvasText; background: Canvas; }
   :is(.prayer-button, .prayer-segment button, .prayer-more-items button):is([aria-pressed='true'], [aria-selected='true'], [aria-current]) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+.prayer-times { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-space-2); }
+.prayer-times > span { min-width: 0; }
+.prayer-times-label { display: flex; align-items: center; gap: .25rem; color: var(--sahn-muted); font-size: .75rem; font-weight: 600; }
+.prayer-times-value { display: block; color: var(--sahn-ink); font-size: var(--ui-text-md); font-weight: 700; font-variant-numeric: tabular-nums; }

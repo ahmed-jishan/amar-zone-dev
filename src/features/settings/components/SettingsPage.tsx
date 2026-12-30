@@ -513,10 +513,6 @@ export default function SettingsPage() {
       <div className="st-body">
         <ControlCenter
           t={t}
-          quickTool={<Section id="calculator" t={t} collapsed={collapsedSections.has('calculator')} onToggle={toggleSection}>
-            <RowSwitch icon={<Smartphone size={14} />} iconType="neutral" label={t.calculatorToggle}
-              sub={t.calculatorSub} value={calculatorEnabled} onChange={v => update({ calculatorEnabled: v })} />
-          </Section>}
           summaries={{
             theme: themeLabels[theme],
             lang: `${language === 'bn' ? t.bnLabel : t.enLabel} · ${currency}`,
@@ -578,6 +574,12 @@ export default function SettingsPage() {
             onLeft={() => update({ currency: 'BDT', currency_symbol: '৳' })}
             onRight={() => update({ currency: 'USD', currency_symbol: '$' })}
           />
+        </Section>
+
+        {/* Calculator */}
+        <Section id="calculator" t={t} collapsed={collapsedSections.has('calculator')} onToggle={toggleSection}>
+          <RowSwitch icon={<Smartphone size={14} />} iconType="neutral" label={t.calculatorToggle}
+            sub={t.calculatorSub} value={calculatorEnabled} onChange={v => update({ calculatorEnabled: v })} />
         </Section>
 
         {/* Notifications */}
@@ -915,11 +917,10 @@ export default function SettingsPage() {
 }
 
 // ==================== Sub-components ====================
-function ControlCenter({ t, summaries, onSelect, quickTool }: {
+function ControlCenter({ t, summaries, onSelect }: {
   t: SettingsLabels;
   summaries: Partial<Record<SectionId, string>>;
   onSelect: (id: SectionId) => void;
-  quickTool: React.ReactNode;
 }) {
   const [query, setQuery] = useState('')
   const input = useRef<HTMLInputElement>(null)
@@ -1022,7 +1023,6 @@ function ControlCenter({ t, summaries, onSelect, quickTool }: {
         )}
       </div>
 
-      {!term && quickTool}
       {!term && (
         <nav className="st-directory" aria-labelledby="st-directory-title">
           <h2 id="st-directory-title">{t.directory}</h2>

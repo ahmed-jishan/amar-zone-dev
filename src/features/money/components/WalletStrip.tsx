@@ -17,13 +17,13 @@ export default function WalletStrip({ wallets, selectedWalletId, currencySymbol,
   return (
     <section className="mb-5 animate-[mon-slide-up_400ms_ease-out]">
       <div className="mb-3 flex items-center justify-between">
-        <p className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>
+        <p className="text-[12px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>
           Wallets
         </p>
         <button
           type="button"
           onClick={onOpenTools}
-          className="mon-btn mon-btn-ghost text-[11px] !px-3 !py-1.5"
+          className="mon-btn mon-btn-ghost text-[12px] !px-3 !py-1.5"
         >
           Tools
         </button>
@@ -50,7 +50,7 @@ export default function WalletStrip({ wallets, selectedWalletId, currencySymbol,
                 <span className="text-[22px]" aria-hidden="true">{wallet.icon}</span>
                 {wallet.isDefault && (
                   <span
-                    className="rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide"
+                    className="rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide"
                     style={{ color: 'var(--mon-gold)', background: 'var(--mon-gold-bg)' }}
                   >
                     Default

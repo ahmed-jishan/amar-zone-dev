@@ -87,15 +87,15 @@ export default function NetWorthSparkline({
       {/* Header */}
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>
+          <span className="text-[12px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>
             Net Worth Trend
           </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold" style={{ color: trendColor }}>
+          <span className="inline-flex items-center gap-1 text-[12px] font-bold" style={{ color: trendColor }}>
             <TrendIcon size={12} />
             {changePercent > 0 ? '+' : ''}{changePercent.toFixed(1)}%
           </span>
         </div>
-        <span className="text-[11px]" style={{ color: 'var(--mon-text-4)' }}>
+        <span className="text-[12px]" style={{ color: 'var(--mon-text-4)' }}>
           {sparklineData.length}d
         </span>
       </div>
@@ -140,19 +140,19 @@ export default function NetWorthSparkline({
       {/* Stats row */}
       <div className="grid grid-cols-3 gap-2">
         <div className="text-center p-2 rounded-[var(--mon-radius-md)]" style={{ background: 'var(--mon-surface-2)' }}>
-          <p className="text-[9px] font-semibold uppercase tracking-[0.8px]" style={{ color: 'var(--mon-text-4)' }}>Change</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.8px]" style={{ color: 'var(--mon-text-4)' }}>Change</p>
           <p className="text-[13px] font-bold mt-0.5" style={{ color: trendColor }}>
             {change >= 0 ? '+' : ''}{formatAmount(change, currencySymbol)}
           </p>
         </div>
         <div className="text-center p-2 rounded-[var(--mon-radius-md)]" style={{ background: 'var(--mon-surface-2)' }}>
-          <p className="text-[9px] font-semibold uppercase tracking-[0.8px]" style={{ color: 'var(--mon-text-4)' }}>Avg</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.8px]" style={{ color: 'var(--mon-text-4)' }}>Avg</p>
           <p className="text-[13px] font-bold mt-0.5" style={{ color: 'var(--mon-text-1)' }}>
             {formatAmount(avg, currencySymbol)}
           </p>
         </div>
         <div className="text-center p-2 rounded-[var(--mon-radius-md)]" style={{ background: 'var(--mon-surface-2)' }}>
-          <p className="text-[9px] font-semibold uppercase tracking-[0.8px]" style={{ color: 'var(--mon-text-4)' }}>Range</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.8px]" style={{ color: 'var(--mon-text-4)' }}>Range</p>
           <p className="text-[13px] font-bold mt-0.5" style={{ color: 'var(--mon-text-1)' }}>
             {formatAmount(max - min, currencySymbol)}
           </p>

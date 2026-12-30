@@ -37,7 +37,7 @@ export default function DailyBrief({ tasks, transactions, budget, subscriptions,
     >
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-gold)' }}>
+          <p className="text-[12px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-gold)' }}>
             Daily Brief
           </p>
           <h2 className="mt-1 text-[20px] font-black tracking-[-0.5px]" style={{ color: 'var(--mon-text-1)' }}>
@@ -46,7 +46,7 @@ export default function DailyBrief({ tasks, transactions, budget, subscriptions,
         </div>
         <button
           onClick={onOpenTasks}
-          className="mon-btn mon-btn-ghost text-[11px] !px-3 !py-1.5"
+          className="mon-btn mon-btn-ghost text-[12px] !px-3 !py-1.5"
         >
           Tasks
         </button>
@@ -105,7 +105,7 @@ function priorityWeight(priority: Task['priority']) {
 function BriefMetric({ label, value, color }: { label: string; value: string; color: string }) {
   return (
     <div className="rounded-[var(--mon-radius-lg)] px-3 py-2.5" style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)' }}>
-      <p className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>{label}</p>
+      <p className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>{label}</p>
       <p className="mt-0.5 truncate text-[15px] font-black" style={{ color }}>{value}</p>
     </div>
   )

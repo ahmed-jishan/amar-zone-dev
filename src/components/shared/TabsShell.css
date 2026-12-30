@@ -50,6 +50,18 @@
   pointer-events: none;
   background: transparent;
 }
+/* Always-visible tools need a surface once content scrolls beneath them. */
+.shell-bar::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 calc(0px - var(--shell-top-gap));
+  background: var(--shell-page-canvas);
+  border-block-end: 1px solid var(--shell-rim);
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+.app-shell[data-scrolled][data-header='expanded'] .shell-bar::before { opacity: 1; }
 .shell-masthead {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr);

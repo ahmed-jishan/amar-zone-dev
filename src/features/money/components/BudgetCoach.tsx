@@ -41,7 +41,7 @@ export default function BudgetCoach({ budget, transactions, month, currencySymbo
     <section className="rounded-[var(--mon-radius-xl)] p-4" style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)' }}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>Budget Coach</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>Budget Coach</p>
           <h3 className="mt-1 text-[20px] font-black" style={{ color: remaining >= 0 ? 'var(--mon-income)' : 'var(--mon-expense)' }}>
             {formatCurrency(remaining, currencySymbol)}
           </h3>
@@ -50,7 +50,7 @@ export default function BudgetCoach({ budget, transactions, month, currencySymbo
         {risk && (
           <button
             onClick={() => onCreateTask(`Review ${CATEGORY_META[risk.category]?.labelEn || risk.category} budget`)}
-            className="rounded-full px-2.5 py-1 text-[11px] font-bold"
+            className="rounded-full px-2.5 py-1 text-[12px] font-bold"
             style={{ color: 'var(--mon-gold)', background: 'var(--mon-gold-bg)', border: '1px solid var(--mon-gold-glow)' }}
           >
             Make Task
@@ -71,7 +71,7 @@ export default function BudgetCoach({ budget, transactions, month, currencySymbo
               <div key={row.category}>
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <span className="text-[12px] font-semibold" style={{ color: 'var(--mon-text-2)' }}>{meta.icon} {meta.labelEn}</span>
-                  <span className="text-[11px]" style={{ color: row.pct > 100 ? 'var(--mon-expense)' : row.pct > 80 ? 'var(--mon-gold)' : 'var(--mon-text-3)' }}>
+                  <span className="text-[12px]" style={{ color: row.pct > 100 ? 'var(--mon-expense)' : row.pct > 80 ? 'var(--mon-gold)' : 'var(--mon-text-3)' }}>
                     {formatCurrency(row.spent, currencySymbol)} / {formatCurrency(row.limit, currencySymbol)}
                   </span>
                 </div>
@@ -93,7 +93,7 @@ export default function BudgetCoach({ budget, transactions, month, currencySymbo
 function Metric({ label, value, color }: { label: string; value: string | number; color: string }) {
   return (
     <div className="rounded-[var(--mon-radius-lg)] px-3 py-2" style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)' }}>
-      <p className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>{label}</p>
+      <p className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>{label}</p>
       <p className="mt-0.5 text-[16px] font-black" style={{ color }}>{value}</p>
     </div>
   )

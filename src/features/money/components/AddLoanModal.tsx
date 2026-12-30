@@ -1,123 +1,64 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { todayISO } from '../utils'
-import { parseMoneyInput } from '../ledger'
-import type { Wallet } from '@/lib/types'
+import { useId, useState, type FormEvent } from 'react'
+import type { Loan, Wallet } from '@/lib/types'
+import { parseMoneyInput, type MoneyResult } from '../ledger'
+import { moneyReason } from '../messages'
+import { formatCurrency, todayISO } from '../utils'
+import MoneyDialog from './MoneyDialog'
 
-export default function AddLoanModal({ onClose, onAdd, translations: t, wallets, selectedWalletId }: any) {
-  const [mounted, setMounted] = useState(false)
+type Props = {
+  bn: boolean; wallets: Wallet[]; selectedWalletId?: string; onClose: () => void
+  onAdd: (loan: Pick<Loan, 'personName' | 'amount' | 'direction' | 'date' | 'dueDate' | 'note' | 'walletId'>) => MoneyResult
+}
+
+export default function AddLoanModal({ bn, wallets, selectedWalletId, onClose, onAdd }: Props) {
+  const form = useId()
+  const today = todayISO()
+  const [direction, setDirection] = useState<Loan['direction']>('given')
   const [personName, setPersonName] = useState('')
   const [amount, setAmount] = useState('')
-  const [direction, setDirection] = useState<'given' | 'taken'>('given')
+  const [walletId, setWalletId] = useState(selectedWalletId || wallets[0]?.id || '')
+  const [date, setDate] = useState(today)
   const [dueDate, setDueDate] = useState('')
   const [note, setNote] = useState('')
-  const [walletId, setWalletId] = useState(selectedWalletId || wallets[0]?.id || '')
   const [error, setError] = useState('')
+  const wallet = wallets.find(item => item.id === walletId)
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    const reason = onAdd({
-      personName: personName.trim(),
-      amount: parseMoneyInput(amount),
-      walletId,
-      direction,
-      date: todayISO(),
-      dueDate: dueDate || undefined,
-      note: note || undefined,
-    })
-    if (reason) setError(reason)
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const reason = onAdd({ personName: personName.trim(), amount: parseMoneyInput(amount), walletId, direction, date, dueDate: dueDate || undefined, note: note.trim() || undefined })
+    if (reason) setError(moneyReason(reason, bn))
     else onClose()
   }
 
-  useEffect(() => {
-    setMounted(true)
-    document.body.style.overflow = 'hidden'
-    return () => { document.body.style.overflow = '' }
-  }, [])
-
-  if (!mounted) return null
-
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex min-h-[100dvh] items-center justify-center p-4 animate-[mon-fade-in_150ms_ease-out]" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
-      <div role="dialog" aria-modal="true" aria-label={t.addLoan} className="relative w-full max-w-[420px] max-h-[calc(100dvh-2rem)] rounded-[var(--mon-radius-2xl)] overflow-hidden animate-[mon-scale-in_200ms_ease-out] mon-glass shadow-[var(--mon-shadow-lg)] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: '1px solid var(--mon-border)' }}>
-          <h3 className="text-[16px] font-bold" style={{ color: 'var(--mon-text-1)' }}>{t.addLoan}</h3>
-          <button onClick={onClose} aria-label="Close" data-back-dismiss className="p-1.5 rounded-lg text-[var(--mon-text-3)] hover:text-[var(--mon-text-1)] hover:bg-[var(--mon-surface-hover)] transition-all">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path d="M6 18L18 6M6 6l12 12" /></svg>
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
-          {/* Direction */}
-          <div className="flex p-1 rounded-[var(--mon-radius-lg)]" style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)' }}>
-            {(['given', 'taken'] as const).map((d) => (
-              <button key={d} type="button" onClick={() => setDirection(d)}
-                className={`flex-1 py-2 rounded-md text-[13px] font-semibold transition-all ${direction === d ? 'text-white shadow-sm' : 'text-[var(--mon-text-3)]'}`}
-                style={direction === d ? { background: d === 'given' ? 'var(--mon-income)' : 'var(--mon-expense)' } : {}}
-              >
-                {(t as any)[d]}
-              </button>
-            ))}
-          </div>
-
-          {/* Person Name */}
-          <div>
-            <label className="text-[11px] font-semibold uppercase tracking-wide block mb-1.5" style={{ color: 'var(--mon-text-3)' }}>{t.personName}</label>
-            <input type="text" value={personName} onChange={(e) => setPersonName(e.target.value)} placeholder="e.g. John Doe" autoFocus
-              className="w-full px-3 py-2.5 rounded-[var(--mon-radius-lg)] text-[15px] font-semibold outline-none"
-              style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)' }}
-            />
-          </div>
-
-          {/* Amount */}
-          <div>
-            <label className="text-[11px] font-semibold uppercase tracking-wide block mb-1.5" style={{ color: 'var(--mon-text-3)' }}>{t.amount}</label>
-            <div className="flex items-center gap-2 px-3 py-2.5 rounded-[var(--mon-radius-lg)]" style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)' }}>
-              <span className="text-[18px] font-light" style={{ color: 'var(--mon-text-3)' }}>{wallets.find((w: Wallet) => w.id === walletId)?.currency}</span>
-              <input type="text" inputMode="decimal" aria-label={t.amount} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00"
-                className="flex-1 bg-transparent text-[20px] font-bold outline-none" style={{ color: 'var(--mon-text-1)' }}
-              />
-            </div>
-          </div>
-
-          <label className="block text-sm">{direction === 'given' ? 'Lend from wallet' : 'Receive into wallet'}
-            <select className="mt-1 w-full rounded-md bg-[var(--mon-surface-2)] p-2" value={walletId} onChange={e => setWalletId(e.target.value)}>
-              {wallets.map((w: Wallet) => <option key={w.id} value={w.id}>{w.name} ({w.currency})</option>)}
-            </select>
-          </label>
-          {/* Due Date & Note */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wide block mb-1.5" style={{ color: 'var(--mon-text-3)' }}>{t.dueDate}</label>
-              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--mon-radius-lg)] text-[14px] outline-none"
-                style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)' }}
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wide block mb-1.5" style={{ color: 'var(--mon-text-3)' }}>{t.note}</label>
-              <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional"
-                className="w-full px-3 py-2 rounded-[var(--mon-radius-lg)] text-[14px] outline-none"
-                style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)' }}
-              />
-            </div>
-          </div>
-
-          {error && <p role="alert" className="text-sm text-[var(--mon-expense)]">{error}</p>}
-          <button type="submit" disabled={!personName.trim() || !amount}
-            className="w-full py-3 rounded-[var(--mon-radius-xl)] text-[15px] font-bold text-white transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{ background: 'linear-gradient(135deg, var(--mon-gold), var(--mon-gold-2))', boxShadow: '0 4px 20px var(--mon-gold-glow)' }}
-          >
-            {t.save}
-          </button>
-        </form>
+  return <MoneyDialog title={bn ? 'ঋণ যোগ করুন' : 'Add loan'} onDismiss={onClose} initialFocus="[data-loan-name]" footer={<>
+    <button type="button" className="mon-dialog-neutral" onClick={onClose}>{bn ? 'বাতিল' : 'Cancel'}</button>
+    <button type="submit" className="mon-dialog-primary" form={form}>{bn ? 'সেভ করুন' : 'Save loan'}</button>
+  </>}>
+    <form id={form} className="mon-entry-form" onSubmit={submit} noValidate>
+      <div role="group" aria-label={bn ? 'ঋণের ধরন' : 'Loan direction'} className="mon-entry-type">
+        {(['given', 'taken'] as const).map(value => <button key={value} type="button" aria-pressed={direction === value} onClick={() => setDirection(value)}>
+          {value === 'given' ? (bn ? 'ধার দিয়েছি' : 'I lent') : (bn ? 'ধার নিয়েছি' : 'I borrowed')}
+        </button>)}
       </div>
-    </div>,
-    document.body
-  )
+      <label className="mon-dialog-field">{bn ? 'ব্যক্তির নাম' : 'Person'}
+        <input data-loan-name maxLength={120} value={personName} onChange={e => setPersonName(e.target.value)} /></label>
+      <label className="mon-dialog-field">{bn ? 'অঙ্ক' : 'Amount'}{wallet && ` (${wallet.currency})`}
+        <input inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} /></label>
+      <label className="mon-dialog-field">{direction === 'given' ? (bn ? 'যে ওয়ালেট থেকে দিয়েছি' : 'Paid from wallet') : (bn ? 'যে ওয়ালেটে পেয়েছি' : 'Received into wallet')}
+        <select value={walletId} onChange={e => setWalletId(e.target.value)}>
+          {wallets.map(item => <option key={item.id} value={item.id}>{item.name} ({item.currency})</option>)}
+        </select></label>
+      {wallet && <p className="mon-entry-hint">{direction === 'given'
+        ? (bn ? `${wallet.name} থেকে এই টাকা কমবে। এখন আছে ${formatCurrency(wallet.balance, `${wallet.currency} `, bn)}।` : `This lowers ${wallet.name}, which now has ${formatCurrency(wallet.balance, `${wallet.currency} `)}.`)
+        : (bn ? `${wallet.name} ওয়ালেটে এই টাকা যোগ হবে। এটি আয় হিসেবে ধরা হবে না।` : `This is added to ${wallet.name}. It is not counted as income.`)}</p>}
+      <div className="mon-entry-fields">
+        <label className="mon-dialog-field">{bn ? 'ঋণের তারিখ' : 'Loan date'}<input type="date" max={today} value={date} onChange={e => setDate(e.target.value)} /></label>
+        <label className="mon-dialog-field">{bn ? 'শেষ তারিখ (ঐচ্ছিক)' : 'Due date (optional)'}<input type="date" min={date} value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>
+      </div>
+      <label className="mon-dialog-field">{bn ? 'নোট (ঐচ্ছিক)' : 'Note (optional)'}<input value={note} onChange={e => setNote(e.target.value)} /></label>
+      {error && <p role="alert" className="mon-entry-error">{error}</p>}
+    </form>
+  </MoneyDialog>
 }

@@ -56,7 +56,7 @@ export default function StreakFlame({ streak, size = 20, animated = true }: Stre
         }}
         transition={{
           duration: 2.5,
-          repeat: Infinity,
+          repeat: 3,
           ease: 'easeInOut',
         }}
         style={{
@@ -73,7 +73,7 @@ export default function StreakFlame({ streak, size = 20, animated = true }: Stre
         }}
         transition={{
           duration: 2.5,
-          repeat: Infinity,
+          repeat: 3,
           ease: 'easeInOut',
         }}
         style={{ transformOrigin: 'center bottom' }}

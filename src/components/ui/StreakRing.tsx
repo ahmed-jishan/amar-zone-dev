@@ -100,15 +100,15 @@ export default function StreakRing({
         >
           {mounted ? animatedValue : 0}
         </motion.span>
-        {sublabel && (
-          <span className="text-[7px] font-semibold uppercase tracking-wider mt-0.5" style={{ color: 'var(--nz-muted)' }}>
-            {sublabel}
-          </span>
-        )}
       </div>
 
+      {sublabel && (
+        <span className="mt-1.5 text-center text-[12px] font-semibold leading-tight" style={{ color: 'var(--nz-muted)' }}>
+          {sublabel}
+        </span>
+      )}
       {label && (
-        <span className="mt-2 text-[10px] font-semibold tracking-wide" style={{ color: 'var(--nz-muted)' }}>
+        <span className="text-[12px] font-semibold tracking-wide" style={{ color: 'var(--nz-muted)' }}>
           {label}
         </span>
       )}

@@ -109,7 +109,7 @@
 }
 
 .hm-action-btn .label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--hm-muted);
 }
@@ -205,7 +205,7 @@
   border-radius: 6px;
   background: var(--hm-accent-soft);
   color: var(--hm-accent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -238,7 +238,7 @@
   gap: 4px;
   padding: 5px 10px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   border: 1px solid var(--hm-border);
   background: var(--hm-surface);
@@ -273,7 +273,7 @@
   padding: 0 4px;
   border-radius: 8px;
   background: rgba(255,255,255,0.25);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -387,7 +387,7 @@
 }
 
 .hm-note-type-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.4px;
@@ -404,7 +404,7 @@
 }
 
 .hm-note-time {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--hm-muted);
   font-weight: 500;
   flex-shrink: 0;
@@ -437,7 +437,7 @@
 .hm-note-url-text {
   color: var(--hm-accent);
   font-family: monospace;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* Tags */
@@ -449,7 +449,7 @@
 }
 
 .hm-note-tag {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--hm-accent);
   background: var(--hm-accent-softer);
@@ -459,7 +459,7 @@
 }
 
 .hm-note-tag-more {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--hm-muted);
   padding: 2px 4px;
@@ -486,7 +486,7 @@
   left: 50%;
   transform: translate(-50%, -50%);
   font-size: 22px;
-  animation: hm-float 3s ease-in-out infinite;
+  animation: hm-float 3s ease-in-out 3;
 }
 
 @keyframes hm-float {
@@ -620,7 +620,7 @@
 }
 
 .hm-search-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-accent);
   font-weight: 500;
   margin-top: 4px;
@@ -675,7 +675,7 @@
 }
 
 .hm-quick-strip-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--hm-muted);
   text-transform: uppercase;
@@ -726,7 +726,7 @@
 }
 
 .hm-quick-strip-label-text {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--hm-text-soft);
   letter-spacing: 0.2px;
@@ -1071,7 +1071,7 @@
   font-size: 22px;
   line-height: 1;
   display: inline-block;
-  animation: greeting-float 3s ease-in-out infinite;
+  animation: greeting-float 3s ease-in-out 3;
 }
 
 @keyframes greeting-float {
@@ -1354,7 +1354,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--hm-accent-strong);
   margin-left: 10px;
@@ -1400,7 +1400,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-muted);
   opacity: 0.7;
   margin-left: auto;
@@ -1497,7 +1497,7 @@
 
 /* ─── Clock Label ─── */
 .clock-label {
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--hm-muted);
   text-transform: uppercase;
@@ -1639,7 +1639,7 @@
 
 .dm-ampm-label {
   font-family: var(--font-ubuntu), 'SF Pro Display', monospace;
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 1px;
   line-height: 1;
@@ -1681,14 +1681,14 @@
 }
 
 .dm-greeting-text {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--dm-text-primary);
   letter-spacing: 0.2px;
 }
 
 .dm-date-text {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--dm-text-secondary);
   letter-spacing: 0.1px;
@@ -1698,7 +1698,7 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--dm-text-tertiary);
   text-transform: uppercase;
@@ -1748,15 +1748,15 @@
   }
 
   .dm-ampm-label {
-    font-size: 7px;
+    font-size: 12px;
   }
 
   .dm-greeting-text {
-    font-size: 9px;
+    font-size: 12px;
   }
 
   .dm-date-text {
-    font-size: 8px;
+    font-size: 12px;
   }
 }
 
@@ -1802,7 +1802,7 @@
 }
 
 .countdown-label {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--hm-muted);
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1827,7 +1827,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  animation: prayer-dot-pulse 2s ease-in-out infinite;
+  animation: prayer-dot-pulse 2s ease-in-out 3;
 }
 
 @keyframes prayer-dot-pulse {
@@ -1836,7 +1836,7 @@
 }
 
 .prayer-dot-label {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--hm-text-soft);
   text-transform: uppercase;
@@ -1844,7 +1844,7 @@
 }
 
 .prayer-dot-status {
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.3px;
@@ -1885,7 +1885,7 @@
 }
 
 .progress-bar-text {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--hm-muted);
   white-space: nowrap;
@@ -1894,7 +1894,7 @@
 /* ─── Today Focus Card ─── */
 
 .overdue-badge {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: #ef4444;
   padding: 2px 8px;
@@ -1911,7 +1911,7 @@
 }
 
 .ring-label {
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--hm-muted);
   text-transform: uppercase;
@@ -1953,7 +1953,7 @@
 }
 
 .next-task-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--hm-muted);
   text-transform: uppercase;
@@ -1961,7 +1961,7 @@
 }
 
 .priority-badge {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 5px;
@@ -1977,7 +1977,7 @@
 }
 
 .next-task-due {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-muted);
   margin-top: 2px;
 }
@@ -1997,7 +1997,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   padding: 3px 10px;
   border-radius: 8px;
@@ -2009,7 +2009,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  animation: pulse-dot-blink 1.5s ease-in-out infinite;
+  animation: pulse-dot-blink 1.5s ease-in-out 3;
 }
 
 @keyframes pulse-dot-blink {
@@ -2055,7 +2055,7 @@
 }
 
 .pulse-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-muted);
 }
 
@@ -2090,12 +2090,12 @@
 }
 
 .budget-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-muted);
 }
 
 .budget-text {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--hm-text-soft);
 }
@@ -2109,7 +2109,7 @@
 }
 
 .recent-txn-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-muted);
   text-transform: uppercase;
   letter-spacing: 0.4px;
@@ -2245,13 +2245,13 @@
   gap: 4px;
   padding: 3px 8px;
   border-radius: 6px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.5px;
 }
 
 .notes-reader-category-badge {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-muted);
   font-weight: 500;
 }
@@ -2276,7 +2276,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-muted);
 }
 
@@ -2294,7 +2294,7 @@
 }
 
 .notes-reader-tag {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-accent);
   background: var(--hm-accent-soft);
   padding: 2px 8px;
@@ -2467,7 +2467,7 @@
 }
 
 .notes-reader-password-field label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--hm-muted);
   text-transform: uppercase;
@@ -2546,7 +2546,7 @@
   position: absolute;
   bottom: 8px;
   right: 8px;
-  font-size: 10px;
+  font-size: 12px;
   color: white;
   background: rgba(0, 0, 0, 0.5);
   padding: 3px 8px;
@@ -2570,7 +2570,7 @@
 }
 
 .notes-reader-footer-text {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-muted);
   font-weight: 500;
 }
@@ -2655,7 +2655,7 @@
   border: 1px solid var(--hm-border);
   background: transparent;
   color: var(--hm-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s;
@@ -2768,7 +2768,7 @@
   gap: 12px;
   padding: 4px 14px 6px;
   border-top: 1px solid var(--hm-border);
-  font-size: 10px;
+  font-size: 12px;
   color: var(--hm-muted);
   font-weight: 500;
 }
@@ -2828,12 +2828,12 @@
 }
 
 .hm-template-desc {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hm-muted);
 }
 
 .hm-template-badge {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.4px;
@@ -2994,7 +2994,7 @@
   border: none;
   background: transparent;
   color: var(--hm-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s;
@@ -3012,7 +3012,7 @@
 }
 
 .hm-status-count {
-  font-size: 9px;
+  font-size: 12px;
   opacity: 0.7;
 }
 
@@ -3029,7 +3029,7 @@
   border: 1px solid var(--hm-border);
   background: var(--hm-surface);
   color: var(--hm-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s;
@@ -3100,7 +3100,7 @@
   border: 1px solid var(--hm-border);
   background: var(--hm-surface);
   color: var(--hm-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s;
@@ -3124,13 +3124,13 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--hm-amber);
   padding: 1px 6px;
   border-radius: 4px;
   background: rgba(245, 158, 11, 0.1);
-  animation: hm-reminder-pulse 2s ease-in-out infinite;
+  animation: hm-reminder-pulse 2s ease-in-out 3;
 }
 
 @keyframes hm-reminder-pulse {

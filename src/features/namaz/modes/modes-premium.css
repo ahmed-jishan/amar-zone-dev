@@ -48,7 +48,7 @@
   gap: 4px;
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   backdrop-filter: blur(12px);
   text-transform: uppercase;
@@ -76,7 +76,7 @@
   border-radius: 6px;
   background: rgba(56, 189, 248, 0.15);
   color: #7dd3fc;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   border: 1px solid rgba(56, 189, 248, 0.2);
 }
@@ -89,7 +89,7 @@
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.05);
   color: rgba(255, 255, 255, 0.5);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -100,7 +100,7 @@
 }
 
 .ramadan-glow {
-  animation: ramadan-glow 3s ease-in-out infinite;
+  animation: ramadan-glow 3s ease-in-out 3;
 }
 
 /* ── Iftar Pulse ──────────────────────────────────────────── */
@@ -110,7 +110,7 @@
 }
 
 .iftar-pulse-dot {
-  animation: iftar-pulse 2s ease-in-out infinite;
+  animation: iftar-pulse 2s ease-in-out 3;
 }
 
 /* ── Combined Prayer Card (Travel) ────────────────────────── */
@@ -204,7 +204,7 @@ html:not(.dark) .mode-banner [class*="text-white"] {
 /* ── Responsive ───────────────────────────────────────────── */
 @media (max-width: 640px) {
   .mode-banner .mode-badge {
-    font-size: 9px;
+    font-size: 12px;
     padding: 3px 8px;
   }
 }

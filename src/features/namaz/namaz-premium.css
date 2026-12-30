@@ -189,7 +189,7 @@
 }
 
 .np-hero-ring-label {
-  font-size: 7px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--st-text-3, #5c5e72);
@@ -225,7 +225,7 @@
 }
 
 .np-hero-stat-label {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--st-text-3, #5c5e72);
   margin-top: 3px;
   letter-spacing: 0.3px;
@@ -313,7 +313,7 @@
 }
 
 .np-prayer-name {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--st-text-2, #9a9bad);
   letter-spacing: 0.2px;
@@ -336,7 +336,7 @@
 .np-prayer-dot--missed { background: var(--st-danger, #f87171); }
 
 .np-prayer-dot-label {
-  font-size: 8px;
+  font-size: 12px;
   color: var(--st-text-4, #3a3c4c);
 }
 
@@ -389,7 +389,7 @@
 }
 
 .np-section-title {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 2px;
   text-transform: uppercase;
@@ -453,7 +453,7 @@
 .np-chart-card:nth-child(2) { animation-delay: 0.08s; }
 
 .np-chart-title {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 2px;
   text-transform: uppercase;
@@ -512,7 +512,7 @@
 }
 
 .np-group-header {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 1.5px;
   text-transform: uppercase;
@@ -600,7 +600,7 @@
 }
 
 .np-group-row-sub {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--st-text-3, #5c5e72);
   margin-top: 1px;
 }
@@ -754,7 +754,7 @@
 .np-empty-icon {
   margin-bottom: 16px;
   opacity: 0.4;
-  animation: np-float 3s ease-in-out infinite;
+  animation: np-float 3s ease-in-out 3;
 }
 
 .np-empty-title {

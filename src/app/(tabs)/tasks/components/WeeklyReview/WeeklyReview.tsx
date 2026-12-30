@@ -43,10 +43,10 @@ export default function WeeklyReview({ tasks, onCarryForward, onArchive }: Props
     <section className="mb-4 rounded-[var(--az-radius-2xl)] border border-[var(--az-border)] bg-[var(--az-surface-1)] p-4 shadow-[var(--az-shadow-sm)]">
       <div className="mb-4 flex items-start justify-between">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">Weekly Review</p>
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">Weekly Review</p>
           <h2 className="mt-1 text-[18px] font-bold text-[var(--az-text-1)]">Close the loop</h2>
         </div>
-        <span className="rounded-full border border-[var(--az-border)] bg-[var(--az-surface-2)] px-2.5 py-1 text-[11px] font-semibold text-[var(--az-text-3)]">
+        <span className="rounded-full border border-[var(--az-border)] bg-[var(--az-surface-2)] px-2.5 py-1 text-[12px] font-semibold text-[var(--az-text-3)]">
           7 days
         </span>
       </div>
@@ -93,7 +93,7 @@ export default function WeeklyReview({ tasks, onCarryForward, onArchive }: Props
 function Metric({ label, value, color }: { label: string; value: string | number; color: string }) {
   return (
     <div className="rounded-[var(--az-radius-lg)] border border-[var(--az-border)] bg-[var(--az-surface-2)] px-3 py-2">
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">{label}</p>
+      <p className="text-[12px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">{label}</p>
       <p className="mt-0.5 text-[17px] font-bold" style={{ color }}>{value}</p>
     </div>
   );
@@ -114,12 +114,12 @@ function ReviewRow({
     <div className="flex items-center gap-2 rounded-[var(--az-radius-lg)] border border-[var(--az-border)] bg-[var(--az-surface-2)] px-3 py-2">
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-semibold text-[var(--az-text-1)]">{task.title}</p>
-        <p className="mt-0.5 text-[11px] text-[var(--az-text-3)]">{task.dueDate ? `Due ${task.dueDate}` : 'Inbox task'}</p>
+        <p className="mt-0.5 text-[12px] text-[var(--az-text-3)]">{task.dueDate ? `Due ${task.dueDate}` : 'Inbox task'}</p>
       </div>
-      <button onClick={onPrimary} className="rounded-[var(--az-radius-md)] bg-[var(--az-accent)] px-2.5 py-1.5 text-[11px] font-semibold text-white">
+      <button onClick={onPrimary} className="rounded-[var(--az-radius-md)] bg-[var(--az-accent)] px-2.5 py-1.5 text-[12px] font-semibold text-white">
         {actionLabel}
       </button>
-      <button onClick={onSecondary} className="rounded-[var(--az-radius-md)] border border-[var(--az-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--az-text-3)] hover:text-[var(--az-text-1)]">
+      <button onClick={onSecondary} className="rounded-[var(--az-radius-md)] border border-[var(--az-border)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--az-text-3)] hover:text-[var(--az-text-1)]">
         Archive
       </button>
     </div>

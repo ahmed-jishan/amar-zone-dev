@@ -156,7 +156,6 @@ export function formatRemaining(target?: Date | null, now: Date = new Date()): s
 
 interface PrayerTimeFormatOptions {
   banglaDigits?: boolean;
-  padHour?: boolean;
 }
 
 function toBanglaDigits(value: string): string {
@@ -171,7 +170,6 @@ export function formatPrayerTime12h(time: string, options: PrayerTimeFormatOptio
   const minutes = Number.isFinite(rawMinutes) ? rawMinutes : 0;
   const period = hours >= 12 ? 'PM' : 'AM';
   const displayHours = hours % 12 || 12;
-  const hourText = options.padHour ? String(displayHours).padStart(2, '0') : String(displayHours);
-  const value = `${hourText}:${String(minutes).padStart(2, '0')} ${period}`;
+  const value = `${displayHours}:${String(minutes).padStart(2, '0')} ${period}`;
   return options.banglaDigits ? toBanglaDigits(value) : value;
 }

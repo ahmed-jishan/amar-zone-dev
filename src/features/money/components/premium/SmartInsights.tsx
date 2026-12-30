@@ -101,11 +101,11 @@ export default function SmartInsights({
     <div className="space-y-2">
       <div className="flex items-center gap-2 mb-2">
         <Lightbulb size={14} style={{ color: 'var(--mon-gold)' }} />
-        <span className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>
+        <span className="text-[12px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>
           Smart Insights
         </span>
         {visibleItems.length > 0 && (
-          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: 'var(--mon-gold-bg)', color: 'var(--mon-gold)' }}>
+          <span className="text-[12px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: 'var(--mon-gold-bg)', color: 'var(--mon-gold)' }}>
             {visibleItems.length}
           </span>
         )}
@@ -125,11 +125,11 @@ export default function SmartInsights({
           <span className="text-lg flex-shrink-0">{item.icon}</span>
           <div className="flex-1 min-w-0">
             <p className="text-[12px] font-semibold" style={{ color: 'var(--mon-text-1)' }}>{item.title}</p>
-            <p className="text-[11px] mt-0.5" style={{ color: 'var(--mon-text-2)' }}>{item.description}</p>
+            <p className="text-[12px] mt-0.5" style={{ color: 'var(--mon-text-2)' }}>{item.description}</p>
             {item.action && (
               <button
                 onClick={() => onSetTab(item.action!.tab)}
-                className="mt-1.5 inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-[0.5px] transition-colors"
+                className="mt-1.5 inline-flex items-center gap-0.5 text-[12px] font-bold uppercase tracking-[0.5px] transition-colors"
                 style={{ color: item.color }}
               >
                 {item.action.label}

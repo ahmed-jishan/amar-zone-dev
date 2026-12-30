@@ -3,6 +3,7 @@
 import { ArrowDownLeft, ArrowUpRight, BookOpen, Eye, EyeOff, Wallet as WalletIcon } from 'lucide-react'
 import ShellTabRow from '@/components/shared/ShellTabRow'
 import type { Wallet } from '@/lib/types'
+import { moneyLocale } from '../utils'
 import type { MoneyTabKey } from './premium/types'
 
 const tabs: { id: MoneyTabKey; en: string; bn: string }[] = [
@@ -15,8 +16,8 @@ export const moneyTabs = tabs.map(tab => tab.id)
 
 export function bookAmount(amount: number, currency: string, bn: boolean) {
   if (!Number.isFinite(amount)) return '–'
-  const number = amount.toLocaleString(bn ? 'bn-BD' : 'en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return `${currency} ${number}`
+  const number = Math.abs(amount).toLocaleString(moneyLocale(currency, bn), { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return `${amount <= -0.005 ? '-' : ''}${currency} ${number}`
 }
 
 export function StudioControls({ bn, tab, wallets, selected, onWallet, onEntry, onTools, onTab }: {
@@ -64,13 +65,14 @@ export function LedgerCover({ bn, currency, walletCount, balance, income, expens
       </button>
     </div>
     <h2 id="mon-ledger-cover-heading">{bn ? 'ওয়ালেটগুলোর রেকর্ড করা ব্যালান্স' : 'Recorded wallet balance'}</h2>
-    {visible ? <p className="mon-ledger-balance"><span>{currency}</span> {bookAmount(balance, '', bn).trim()}</p> : <p className="mon-ledger-balance" aria-label={bn ? 'ব্যালান্স ঢাকা আছে' : 'Wallet balance hidden'}>••••••</p>}
+    {visible ? <p className="mon-ledger-balance"><span>{currency}</span> {Number.isFinite(balance) ? `${balance < 0 ? '-' : ''}${Math.abs(balance).toLocaleString(moneyLocale(currency, bn), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '–'}</p> : <p className="mon-ledger-balance" aria-label={bn ? 'ব্যালান্স ঢাকা আছে' : 'Wallet balance hidden'}>••••••</p>}
     <div className="mon-ledger-foot">
       <p className="mon-ledger-period">{bn ? `এই মাসে ${day} পর্যন্ত` : `This month through ${day}`}</p>
       <div className="mon-ledger-flows">
         <div><span>{bn ? 'রেকর্ড করা আয়' : 'Recorded income'}</span><strong className="mon-ledger-in">{bookAmount(income, currency, bn)}</strong></div>
         <div><span>{bn ? 'রেকর্ড করা খরচ' : 'Recorded spending'}</span><strong className="mon-ledger-out">{bookAmount(expense, currency, bn)}</strong></div>
       </div>
+      <p className="mon-ledger-period">{bn ? 'স্থানান্তর, ঋণ, সঞ্চয় ও ব্যালান্স সংশোধন আয় বা খরচে ধরা হয় না।' : 'Transfers, loans, savings and balance corrections are not counted as income or spending.'}</p>
     </div>
   </section>
 }

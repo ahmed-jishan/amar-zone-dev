@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useId, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { ArrowDownLeft, ArrowUpRight, CalendarClock } from 'lucide-react'
 import type { Language, RecurringTemplate, Subscription, Wallet } from '@/lib/types'
 import { cents, validDate } from '../ledger'
 import { getUpcomingSchedule, type ScheduleItem } from '../recurring'
 import { useMoneyStore } from '../store/moneyStore'
-import { todayISO, toLocalDateISO } from '../utils'
+import { moneyLocale, todayISO, toLocalDateISO } from '../utils'
 import { CATEGORY_META } from '../constants'
 import MoneyDialog from './MoneyDialog'
 
@@ -94,7 +95,7 @@ export function scheduleDateLabel(date: string, language: Language) {
 }
 
 function formatMinor(amount: bigint, currency: string | undefined, language: Language) {
-  const units = (amount / base).toLocaleString(locale(language))
+  const units = (amount / base).toLocaleString(moneyLocale(currency ?? '', language === 'bn'))
   const fraction = (amount % base).toLocaleString(locale(language), { minimumIntegerDigits: 2, useGrouping: false })
   return `${units}.${fraction}${currency ? ` ${currency}` : ''}`
 }
@@ -299,17 +300,17 @@ export default function UpcomingMoneyTimeline({ language }: { language: Language
         <div className="grid size-11 shrink-0 place-items-center rounded-[var(--mon-radius-md)] border border-[var(--mon-gold-glow)] bg-[var(--mon-gold-bg)] text-[var(--mon-gold)]"><CalendarClock aria-hidden="true" size={21} /></div>
         <div className="min-w-0">
           <h2 id={heading} className="text-lg font-extrabold">{bn ? 'আসন্ন সময়সূচি' : 'Upcoming schedule'}</h2>
-          <p className="text-sm text-[var(--mon-text-2)]">{bn ? '৩০ ক্যালেন্ডার দিন' : '30 calendar days'} · <time dateTime={today}>{scheduleDateLabel(today, language)}</time> {'–'} <time dateTime={end}>{scheduleDateLabel(end, language)}</time></p>
+          <p className="text-sm text-[var(--mon-text-2)]">{bn ? 'আগামী ৩০ দিন' : 'Next 30 days'} · <time dateTime={today}>{scheduleDateLabel(today, language)}</time> {'–'} <time dateTime={end}>{scheduleDateLabel(end, language)}</time></p>
         </div>
       </header>
-      <p className="text-sm text-[var(--mon-text-2)]">{bn ? 'সব ওয়ালেটের পরিকল্পনা। রেকর্ড না করা পর্যন্ত ব্যালান্স বদলাবে না। মেয়াদ পেরোনো কিস্তি মোটে নেই।' : 'Plans for all wallets. Balances change only when you log an occurrence. Overdue items are outside these totals.'}</p>
+      <p className="text-sm text-[var(--mon-text-2)]">{bn ? 'সব ওয়ালেটের পরিকল্পনা। রেকর্ড না করা পর্যন্ত ব্যালান্স বদলাবে না। মেয়াদ পেরোনো কিস্তি মোটে নেই।' : 'Bills and income planned across all wallets. Your balance changes only when you log one. Overdue items are not in these totals.'}</p>
       <ScheduleTotals items={inWindow} language={language} />
       {(overdue.some(needsWallet) || inWindow.some(needsWallet)) && <p className="text-sm text-[var(--mon-text-2)]">{bn ? 'বিল বা নিয়মিত পরিকল্পনা থেকে ওয়ালেট যুক্ত করা যায়।' : 'Assign a wallet from Bills or Recurring plans.'}</p>}
       <p role="status" className={status ? 'text-sm text-[var(--mon-text-1)]' : 'sr-only'}>{status}</p>
       {overdue.length > 0 && <TimelineGroup items={overdue} language={language} wallets={wallets} onReview={openReview} title={bn ? 'মেয়াদ পেরিয়েছে' : 'Overdue'} />}
       {inWindow.length > 0
-        ? <TimelineGroup items={inWindow} language={language} wallets={wallets} onReview={openReview} title={bn ? 'এই সময়ে নির্ধারিত' : 'Scheduled in this window'} />
-        : <p className="rounded-[var(--mon-radius-lg)] bg-[var(--mon-surface-2)] p-4 text-sm text-[var(--mon-text-2)]">{bn ? 'এই সময়ে কোনো কিস্তি নির্ধারিত নেই।' : 'No occurrences scheduled in this window.'}</p>}
+        ? <TimelineGroup items={inWindow} language={language} wallets={wallets} onReview={openReview} title={bn ? 'সামনে আসছে' : 'Coming up'} />
+        : <p className="rounded-[var(--mon-radius-lg)] bg-[var(--mon-surface-2)] p-4 text-sm text-[var(--mon-text-2)]">{bn ? 'আগামী ৩০ দিনে কোনো বিল বা আয় নেই।' : 'Nothing due in the next 30 days.'} <Link href="/money/?tab=bills" prefetch={false} scroll={false} className="inline-flex min-h-11 items-center font-bold text-[var(--mon-gold)] underline underline-offset-4">{bn ? 'বিল যোগ করুন' : 'Add a bill'}</Link></p>}
       {review && <ScheduleReviewDialog review={review} wallets={wallets} language={language} onDismiss={() => setReview(null)} onSave={message => { setStatus(message); setReview(null) }} />}
     </section>
   )

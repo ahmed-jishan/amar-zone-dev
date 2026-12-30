@@ -103,6 +103,13 @@ export function getNextScheduleDate(item: ScheduleItem) {
   } : undefined
 }
 
+/** What one wallet still has to pay over the next days, today included, with its overdue bills. */
+export function scheduledOutgoing(plans: Pick<Parameters<typeof getUpcomingSchedule>[0], 'recurringTemplates' | 'subscriptions' | 'wallets' | 'transactions'>, walletId: string, today: string, days: number) {
+  const units = getUpcomingSchedule({ ...plans, fromDate: new Date(`${today}T00:00:00`), daysAhead: days })
+    .reduce((sum, item) => sum + (item.type === 'expense' && item.walletId === walletId ? Math.round(item.amount * 100) : 0), 0)
+  return units / 100
+}
+
 /** Include the current overdue head separately; daysAhead counts the reference day and is capped at 366. */
 export function getUpcomingSchedule({ recurringTemplates, subscriptions, wallets, transactions = [], fromDate = new Date(), daysAhead = 30 }: {
   recurringTemplates: readonly RecurringTemplate[]

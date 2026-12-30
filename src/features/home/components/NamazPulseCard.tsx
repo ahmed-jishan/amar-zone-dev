@@ -5,7 +5,7 @@ import { ChevronRight } from 'lucide-react'
 import { PRAYER_NAMES, PRAYER_NAME_LABELS } from '@/features/namaz/constants/prayerNames'
 import { usePrayerClock, usePrayerTimes } from '@/features/namaz/hooks/usePrayerTimes'
 import { getCompletedPrayerCount, getPrayerStatusFromLog, useLogsStore } from '@/features/namaz/store/logsStore'
-import { getNextPrayer } from '@/features/namaz/utils/prayerSchedule'
+import { formatPrayerTime12h, getNextPrayer } from '@/features/namaz/utils/prayerSchedule'
 import { parseLocalDateKey, shiftDateKey } from '@/features/namaz/utils/dateHelpers'
 import { calculateCurrentStreak } from '@/features/namaz/utils/streakCalculator'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
@@ -24,6 +24,8 @@ export default function NamazPulseCard() {
   const bn = language === 'bn'
   const locale = bn ? 'bn-BD' : 'en-GB'
   const number = (n: number) => n.toLocaleString(locale)
+  const minutesLeft = next ? Math.max(0, Math.ceil((Date.parse(next.timestamp) - +now) / 60_000)) : 0
+  const hoursLeft = Math.floor(minutesLeft / 60)
   const count = getCompletedPrayerCount(logs[date])
   const streak = calculateCurrentStreak(logs, parseLocalDateKey(date))
 
@@ -35,8 +37,8 @@ export default function NamazPulseCard() {
     <div className="mt-3 mb-3">
       {next && data ? <>
         <div className="next-prayer-label">{bn ? 'পরের ওয়াক্ত' : 'Next prayer'}: {PRAYER_NAME_LABELS[next.name][language]}</div>
-        <p className="next-prayer-time">{new Date(next.timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', timeZone: data.timezone })} <span className="text-xs">{data.timezone}</span></p>
-        <p className="text-xs" style={{ color: 'var(--hm-muted)' }}>{number(Math.ceil((Date.parse(next.timestamp) - +now) / 60_000))} {bn ? 'মিনিট বাকি' : 'minutes remaining'}</p>
+        <p className="next-prayer-time">{formatPrayerTime12h(next.time, { banglaDigits: bn })} <span className="text-xs">{data.timezone}</span></p>
+        <p className="text-xs" style={{ color: 'var(--hm-muted)' }}>{hoursLeft > 0 && `${number(hoursLeft)} ${bn ? 'ঘণ্টা' : 'hr'} `}{number(minutesLeft % 60)} {bn ? 'মিনিট বাকি' : 'min left'}</p>
       </> : <p className="text-sm">{bn ? 'সময়সূচি নেই। নামাজের লোকেশন ও সময় অঞ্চল দেখুন।' : error || 'No upcoming prayer time available.'} <ChevronRight className="inline" size={14} /></p>}
     </div>
     <div className="prayer-dots-row">
@@ -53,7 +55,7 @@ export default function NamazPulseCard() {
       {Array.from({ length: 7 }, (_, i) => {
         const key = shiftDateKey(date, i - 6)
         const completed = getCompletedPrayerCount(logs[key])
-        return <div key={key} className="flex-1 text-center text-[10px]" aria-label={`${key}: ${number(completed)}/${number(5)}`}>
+        return <div key={key} className="flex-1 text-center text-[12px]" aria-label={`${key}: ${number(completed)}/${number(5)}`}>
           <div className="h-1 rounded my-1" style={{ background: 'var(--hm-green)', opacity: completed ? completed / 5 : 0.1 }} />
           {parseLocalDateKey(key).toLocaleDateString(locale, { weekday: 'short' })}
         </div>

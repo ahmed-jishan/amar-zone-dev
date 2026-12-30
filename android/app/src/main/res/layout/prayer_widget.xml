@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/prayer_widget_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical"
+    android:background="@drawable/widget_surface" android:padding="14dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/prayer_widget_label" android:textColor="#A6E7CB" android:textSize="12sp" />
+    <TextView android:id="@+id/prayer_widget_name" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/prayer_widget_empty" android:textColor="#EFFBF5" android:textSize="16sp"
+        android:textStyle="bold" android:maxLines="2" android:ellipsize="end" />
+    <TextView android:id="@+id/prayer_widget_time" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="#EFFBF5" android:textSize="22sp" android:textStyle="bold" android:maxLines="1" android:visibility="gone" />
+</LinearLayout>

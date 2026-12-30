@@ -33,7 +33,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
   if (!mounted) return null
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4">
       <div
         className="absolute inset-0"
         style={{ backgroundColor: 'rgba(0,0,0,0.64)' }}
@@ -51,7 +51,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
           else if (event.shiftKey && (document.activeElement === first || document.activeElement === sheet.current)) { event.preventDefault(); last.focus() }
           else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
         }}
-        className="relative z-10 w-full max-w-md rounded-3xl p-6
+        className="relative z-10 w-full max-w-md rounded-t-3xl p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:pb-6
                    max-h-[min(90dvh,720px)] overflow-y-auto animate-dialog-in shadow-2xl"
         style={{ backgroundColor: 'rgb(var(--bg))', border: '1px solid rgb(var(--border))' }}
       >

@@ -3,7 +3,8 @@
 import { useId, useState, type FormEvent } from 'react'
 import type { SavingsGoal, Transaction, Wallet } from '@/lib/types'
 import { cents, parseMoneyInput, validDate, type MoneyResult } from '../ledger'
-import { goalSupportsWallet, isGoalPosting } from '../savings'
+import { moneyReason } from '../messages'
+import { goalSupportsWallet } from '../savings'
 import { bookAmount } from './MoneyStudio'
 import MoneyDialog from './MoneyDialog'
 
@@ -27,7 +28,7 @@ export function AddGoalModal({ onClose, onAdd, wallets, selectedWalletId, bn }: 
       setError(bn ? 'নাম, ওয়ালেট, সঠিক লক্ষ্য ও শুরুর অঙ্ক দিন।' : 'Enter a name, a wallet, a valid target and opening amount.'); return
     }
     const reason = onAdd({ title: name.trim(), targetAmount, currentAmount, deadline: date || undefined, walletId: wallet.id })
-    if (reason) setError(reason)
+    if (reason) setError(moneyReason(reason, bn))
     else onClose()
   }
   return <MoneyDialog title={discard ? (bn ? 'খসড়া বাদ দেবেন?' : 'Discard savings draft?') : (bn ? 'সঞ্চয়ের লক্ষ্য যোগ করুন' : 'Add savings goal')}
@@ -53,11 +54,11 @@ export function AddGoalModal({ onClose, onAdd, wallets, selectedWalletId, bn }: 
 type Props = {
   goals: SavingsGoal[]; wallets: Wallet[]; rows: Transaction[]; bn: boolean; onAdd: () => void;
   onBind: (id: string, walletId: string) => MoneyResult; onContribute: (id: string, amount: number, walletId: string) => MoneyResult;
-  onDelete: (id: string) => MoneyResult; onCreateTask: (title: string, due?: string) => void;
+  onWithdraw: (id: string, amount: number, walletId: string) => MoneyResult; onDelete: (id: string) => MoneyResult; onCreateTask: (title: string, due?: string) => void;
 }
 
-export default function SavingsGoals({ goals, wallets, rows, bn, onAdd, onBind, onContribute, onDelete, onCreateTask }: Props) {
-  const [review, setReview] = useState<{ kind: 'bind' | 'contribute' | 'delete'; goal: SavingsGoal } | null>(null)
+export default function SavingsGoals({ goals, wallets, rows, bn, onAdd, onBind, onContribute, onWithdraw, onDelete, onCreateTask }: Props) {
+  const [review, setReview] = useState<{ kind: 'bind' | 'contribute' | 'withdraw' | 'delete'; goal: SavingsGoal } | null>(null)
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
   const form = useId()
@@ -77,8 +78,8 @@ export default function SavingsGoals({ goals, wallets, rows, bn, onAdd, onBind, 
     if (review.kind === 'delete') reason = onDelete(review.goal.id)
     else if (review.kind === 'bind') reason = onBind(review.goal.id, input)
     else if (!currentWallet || !(cents(amount) > 0)) reason = bn ? 'ধনাত্মক অঙ্ক দিন।' : 'Enter a positive amount with up to two decimal places.'
-    else reason = onContribute(review.goal.id, amount, currentWallet.id)
-    if (reason) setError(reason)
+    else reason = (review.kind === 'withdraw' ? onWithdraw : onContribute)(review.goal.id, amount, currentWallet.id)
+    if (reason) setError(moneyReason(reason, bn))
     else close()
   }
 
@@ -88,7 +89,7 @@ export default function SavingsGoals({ goals, wallets, rows, bn, onAdd, onBind, 
     {!goals.length && <p className="mon-studio-card mon-studio-card-note">{bn ? 'এখনও কোনো লক্ষ্য নেই।' : 'No savings goals yet.'}</p>}
     {goals.map(goal => {
       const wallet = walletFor(goal)
-      const funded = goal.currentAmount !== 0 || rows.some(row => isGoalPosting(row, goal.id))
+      const funded = goal.currentAmount !== 0
       const saved = cents(goal.currentAmount), target = cents(goal.targetAmount)
       const progress = wallet && target > 0 && saved >= 0 ? saved >= target ? 100 : Math.min(99, Math.floor(saved / target * 100)) : null
       return <article key={goal.id} className="mon-studio-card space-y-2">
@@ -100,14 +101,14 @@ export default function SavingsGoals({ goals, wallets, rows, bn, onAdd, onBind, 
         <div className="flex flex-wrap gap-2">
           {!wallet ? <button type="button" className="mon-studio-action" onClick={() => setReview({ kind: 'bind', goal })}>{bn ? 'ওয়ালেট যুক্ত করুন' : 'Link a wallet'}</button>
             : progress != null && progress < 100 && <button type="button" className="mon-studio-primary" onClick={() => setReview({ kind: 'contribute', goal })}>{bn ? 'সঞ্চয় যোগ করুন' : 'Add savings'}</button>}
+          {wallet && goal.currentAmount > 0 && <button type="button" className="mon-studio-action" onClick={() => setReview({ kind: 'withdraw', goal })}>{bn ? 'ফেরত নিন' : 'Take back'}</button>}
           <button type="button" className="mon-studio-action" onClick={() => onCreateTask(goal.title, goal.deadline)}>{bn ? 'কাজ তৈরি করুন' : 'Create task'}</button>
           {!funded && <button type="button" className="mon-studio-action" onClick={() => setReview({ kind: 'delete', goal })}>{bn ? 'খালি লক্ষ্য সরান' : 'Remove empty goal'}</button>}
         </div>
-        {funded && <p className="mon-studio-card-note">{bn ? 'সঞ্চয়ের অঙ্ক বা সংযুক্ত এন্ট্রি থাকলে লক্ষ্য সরানো যায় না।' : 'Goals with savings or linked entries cannot be removed.'}</p>}
       </article>
     })}
     {review && <MoneyDialog onDismiss={close} kind={review.kind === 'delete' ? 'alert' : 'sheet'}
-      title={review.kind === 'delete' ? (bn ? 'খালি লক্ষ্য সরাবেন?' : 'Remove empty goal?') : review.kind === 'bind' ? (bn ? 'সঠিক ওয়ালেট যুক্ত করুন' : 'Link a savings wallet') : (bn ? 'সঞ্চয় রেকর্ড করুন' : 'Record a contribution')}
+      title={review.kind === 'delete' ? (bn ? 'খালি লক্ষ্য সরাবেন?' : 'Remove empty goal?') : review.kind === 'bind' ? (bn ? 'সঠিক ওয়ালেট যুক্ত করুন' : 'Link a savings wallet') : review.kind === 'withdraw' ? (bn ? 'সঞ্চয় ফেরত নিন' : 'Take savings back') : (bn ? 'সঞ্চয় রেকর্ড করুন' : 'Record a contribution')}
       initialFocus={review.kind === 'delete' ? '[data-money-safe]' : '[data-goal-value]'} footer={<>
         <button type="button" className="mon-dialog-neutral" data-money-safe onClick={close}>{bn ? 'বাতিল' : 'Cancel'}</button>
         <button type="submit" form={form} className={review.kind === 'delete' ? 'mon-dialog-danger' : 'mon-dialog-primary'} disabled={review.kind === 'bind' && !input}>{bn ? 'নিশ্চিত করুন' : 'Confirm'}</button>
@@ -119,8 +120,8 @@ export default function SavingsGoals({ goals, wallets, rows, bn, onAdd, onBind, 
             <option value="">{bn ? 'বাছুন' : 'Choose'}</option>{accessibleWallets.map(wallet => <option key={wallet.id} value={wallet.id}>{wallet.name} · {wallet.currency}</option>)}
           </select></label> : <p className="mon-studio-card-note">{bn ? 'আগের এন্ট্রির সঙ্গে কোনো ওয়ালেট মেলেনি। ব্যালান্স না বদলে লক্ষ্যটি রাখা হয়েছে।' : 'No wallet matches every linked entry. The goal is retained without changing balances.'}</p>}
         </>}
-        {review.kind === 'contribute' && currentWallet && <>
-          <p className="mon-studio-card-note">{bn ? `রেকর্ড করা টাকা ${currentWallet.name} থেকে সঞ্চয়ে যাবে। ব্যাংকে টাকা পাঠানো হবে না।` : `This moves recorded funds from ${currentWallet.name} to savings. It does not send a bank payment.`}</p>
+        {(review.kind === 'contribute' || review.kind === 'withdraw') && currentWallet && <>
+          <p className="mon-studio-card-note">{review.kind === 'withdraw' ? (bn ? `লক্ষ্যে জমা আছে ${bookAmount(review.goal.currentAmount, currentWallet.currency, bn)}। যা ফেরত নেবেন তা ${currentWallet.name} ওয়ালেটে যোগ হবে, আয় হিসেবে ধরা হবে না।` : `This goal has ${bookAmount(review.goal.currentAmount, currentWallet.currency, bn)}. What you take back is added to ${currentWallet.name} and is not counted as income.`) : bn ? `রেকর্ড করা টাকা ${currentWallet.name} থেকে সঞ্চয়ে যাবে। ব্যাংকে টাকা পাঠানো হবে না।` : `This moves recorded funds from ${currentWallet.name} to savings. It does not send a bank payment.`}</p>
           <label className="mon-dialog-field">{bn ? 'অঙ্ক' : 'Amount'} ({currentWallet.currency})<input data-goal-value inputMode="decimal" value={input} onChange={e => setInput(e.target.value)} /></label>
         </>}
         {error && <p role="alert" className="text-[var(--mon-expense)]">{error}</p>}

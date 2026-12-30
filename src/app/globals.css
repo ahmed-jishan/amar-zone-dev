@@ -22,6 +22,16 @@
   --border: 229 231 235;
   --muted: 107 114 128;
   --brand: 99 102 241;
+  /* Shared scale. New and revised screens use these instead of one-off values. */
+  --ui-text-sm: .8125rem;
+  --ui-text-md: .9375rem;
+  --ui-text-lg: 1.125rem;
+  --ui-space-2: .5rem;
+  --ui-space-3: .75rem;
+  --ui-space-4: 1rem;
+  --ui-radius-md: .75rem;
+  --ui-radius-lg: 1.25rem;
+  --ui-motion: 180ms cubic-bezier(.2, .8, .2, 1);
 }
 
 .dark {
@@ -181,7 +191,7 @@ body {
   50% { opacity: 1; transform: scale(1.15); }
 }
 .animate-glow-pulse {
-  animation: glow-pulse 2s ease-in-out infinite;
+  animation: glow-pulse 2s ease-in-out 3;
 }
 
 /* Subtle shimmer for loading states */
@@ -205,7 +215,7 @@ body {
   50% { transform: translateY(-2px); }
 }
 .animate-float {
-  animation: float 3s ease-in-out infinite;
+  animation: float 3s ease-in-out 3;
 }
 
 /* Confetti burst for streak milestones */
@@ -260,6 +270,11 @@ body {
 button, a, [role="button"], input, select, textarea {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+}
+
+/* One press response for touch. The scale property leaves component transforms alone. */
+@media (hover: none) and (prefers-reduced-motion: no-preference) {
+  :where(button, [role="button"]):where(:not(:disabled)):active { scale: .975; }
 }
 
 /* GPU compositing for smoother scrolling on all scroll containers */

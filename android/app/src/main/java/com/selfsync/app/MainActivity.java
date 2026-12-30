@@ -22,6 +22,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PrayerAddressPlugin.class);
         registerPlugin(CommandVoicePlugin.class);
         super.onCreate(savedInstanceState);
+        AppShortcuts.publish(this);
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
     }
 }

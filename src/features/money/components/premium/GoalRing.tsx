@@ -73,17 +73,17 @@ export default function GoalRing({ goal, currencySymbol, size = 80, strokeWidth 
 
       {/* Label */}
       <div className="text-center min-w-0 max-w-[120px]">
-        <p className="text-[11px] font-semibold truncate" style={{ color: 'var(--mon-text-1)' }}>
+        <p className="text-[12px] font-semibold truncate" style={{ color: 'var(--mon-text-1)' }}>
           {goal.title}
         </p>
-        <p className="text-[10px] mt-0.5" style={{ color: 'var(--mon-text-3)' }}>
+        <p className="text-[12px] mt-0.5" style={{ color: 'var(--mon-text-3)' }}>
           {formatAmount(goal.currentAmount)} / {formatAmount(goal.targetAmount)}
         </p>
       </div>
 
       {/* Milestone badge */}
       <span
-        className="inline-flex items-center px-2 py-0.5 rounded-full text-[8px] font-bold uppercase tracking-[0.5px]"
+        className="inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-bold uppercase tracking-[0.5px]"
         style={{
           background: `${ringColor}20`,
           color: ringColor,

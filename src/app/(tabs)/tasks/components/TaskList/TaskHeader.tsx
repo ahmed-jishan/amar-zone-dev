@@ -26,17 +26,17 @@ export default function TaskHeader({ stats, day, bn, onToggleDashboard, onAdd, n
         <button type="button" className="az-dialog-primary" onClick={onAdd}><Plus size={18} aria-hidden="true" />{bn ? 'নতুন কাজ' : 'New task'}</button>
       </div>
     </div>
-    <section className="az-workroom-brief" aria-labelledby="az-workroom-summary">
+    {stats.total > 0 && <section className="az-workroom-brief" aria-labelledby="az-workroom-summary">
       <div className="az-workroom-summary">
         <p>{bn ? 'কাজের সারসংক্ষেপ' : 'Work at a glance'}</p>
         <h2 id="az-workroom-summary">{bn ? `${count(stats.completed)} / ${count(stats.total)} সম্পন্ন` : `${stats.completed} of ${stats.total} complete`}</h2>
-        {stats.total > 0 && <progress className="az-workroom-meter" max={stats.total} value={stats.completed} aria-label={bn ? 'মোট কাজের অগ্রগতি' : 'Overall task completion'} />}
+        <progress className="az-workroom-meter" max={stats.total} value={stats.completed} aria-label={bn ? 'মোট কাজের অগ্রগতি' : 'Overall task completion'} />
         <p className="mt-1.5">{stats.pending ? (bn ? `${count(stats.pending)} বাকি` : `${stats.pending} pending`) : (bn ? 'বাকি কাজ নেই' : 'All clear')}{stats.streak > 0 && (bn ? ` · ${count(stats.streak)} দিনের ধারাবাহিকতা` : ` · ${stats.streak}-day streak`)}</p>
       </div>
       {nextTaskTitle && <div className="az-workroom-next">
         <div><p>{bn ? 'পরের ফোকাস' : 'Next focus'}</p><strong dir="auto">{nextTaskTitle}</strong></div>
         <button type="button" className="az-dialog-secondary az-control-surface" onClick={onStartNext}><Play size={16} aria-hidden="true" />{bn ? 'ফোকাস শুরু' : 'Start focus'}</button>
       </div>}
-    </section>
+    </section>}
   </header>;
 }

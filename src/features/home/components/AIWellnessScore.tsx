@@ -61,7 +61,7 @@ function ScoreRing({ value, label, icon: Icon, color, bg }: {
           <Icon size={20} color={color} />
         </div>
       </div>
-      <span className="text-[11px] font-semibold text-[var(--hm-muted)]">{label}</span>
+      <span className="text-[12px] font-semibold text-[var(--hm-muted)]">{label}</span>
       <span className="text-lg font-bold" style={{ color }}>{value}</span>
     </div>
   )
@@ -130,7 +130,7 @@ export default function AIWellnessScore({ scores, overallScore }: AIWellnessScor
             <span className="text-3xl font-bold" style={{ color: overallColor }}>
               {overallScore}
             </span>
-            <span className="text-[10px] text-[var(--hm-muted)] font-medium">OVERALL</span>
+            <span className="text-[12px] text-[var(--hm-muted)] font-medium">OVERALL</span>
           </div>
         </div>
 

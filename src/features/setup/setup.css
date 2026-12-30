@@ -1,0 +1,10 @@
+.setup-card { margin-block: var(--ui-space-4); padding: var(--ui-space-4); border: 1px solid var(--rhythm-line); border-radius: var(--ui-radius-lg); background: var(--rhythm-paper); color: var(--rhythm-ink); }
+.setup-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
+.setup-head h2 { font-size: var(--ui-text-lg); font-weight: 720; }
+.setup-head button { display: grid; place-items: center; width: 44px; height: 44px; margin: -.5rem -.5rem -.5rem 0; border-radius: 50%; color: var(--rhythm-muted); }
+.setup-card a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--ui-space-3); min-height: 56px; padding-block: var(--ui-space-2); }
+.setup-card li + li { border-block-start: 1px solid var(--rhythm-line); }
+.setup-card strong, .setup-card small { display: block; }
+.setup-card strong { font-size: var(--ui-text-md); font-weight: 650; }
+.setup-card small { color: var(--rhythm-muted); font-size: var(--ui-text-sm); }
+.setup-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--ui-radius-md); background: var(--rhythm-plate); color: var(--rhythm-accent); }

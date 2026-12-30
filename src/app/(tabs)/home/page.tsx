@@ -11,6 +11,7 @@ import TabErrorBoundary from '@/components/shared/TabErrorBoundary'
 import '@/features/home/today.css'
 import '@/features/home/today-dayline.css'
 import '@/features/home/personal-tools.css'
+import '@/features/setup/setup.css'
 
 function PanelLoading() {
   const bn = useSettingsStore((s) => s.language === 'bn')

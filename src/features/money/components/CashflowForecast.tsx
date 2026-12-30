@@ -19,7 +19,7 @@ export default function CashflowForecast({ language }: { language: Language }) {
     </header>
     <p className="text-sm text-[var(--mon-text-2)]">{bn ? 'সব ওয়ালেটের নির্ধারিত আয় ও ব্যয়ের হিসাব। মেয়াদ পেরোনো কিস্তি ও অনির্ধারিত লেনদেন এতে নেই। এটি মাস শেষের ব্যালান্স নয়।' : 'Scheduled income and expenses only, across all wallets. Excludes overdue and unscheduled activity. This is not a projected wallet balance.'}</p>
     {inWindow.length > 0 ? <ScheduleTotals items={inWindow} language={language} /> : <p className="text-sm text-[var(--mon-text-2)]">
-      {bn ? 'মাসের বাকি সময়ে কোনো কিস্তি নির্ধারিত নেই।' : 'No occurrences scheduled for the rest of this month.'}
+      {bn ? 'মাসের বাকি সময়ে কোনো কিস্তি নির্ধারিত নেই।' : 'Nothing else is due this month.'}
     </p>}
   </section>
 }

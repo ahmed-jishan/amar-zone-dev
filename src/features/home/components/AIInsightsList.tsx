@@ -157,7 +157,7 @@ export default function AIInsightsList({ insights, onDismiss, onMarkRead, onActi
           </div>
           <span className="font-semibold text-sm text-[var(--hm-text)]">AI Insights</span>
           {unreadCount > 0 && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#6366f1] text-white font-medium">
+            <span className="text-[12px] px-1.5 py-0.5 rounded-full bg-[#6366f1] text-white font-medium">
               {unreadCount} new
             </span>
           )}

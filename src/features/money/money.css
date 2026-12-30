@@ -314,7 +314,7 @@ html:not(.dark) {
 .mon-animate-slide-up { animation: mon-slide-up var(--mon-transition-slow) cubic-bezier(0.16, 1, 0.3, 1); }
 .mon-animate-scale-in { animation: mon-scale-in var(--mon-transition-spring); }
 .mon-animate-spring-in { animation: mon-spring-in var(--mon-transition-bounce); }
-.mon-animate-breathe { animation: mon-breathe 3s ease-in-out infinite; }
+.mon-animate-breathe { animation: mon-breathe 3s ease-in-out 3; }
 
 .mon-glass {
   background: var(--mon-brand-grad), var(--mon-glass);
@@ -375,7 +375,7 @@ html:not(.dark) {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  animation: mon-breathe 2s ease-in-out infinite;
+  animation: mon-breathe 2s ease-in-out 3;
 }
 
 /* ── Quick Action FAB ── */
@@ -914,7 +914,7 @@ html:not(.dark) {
 }
 
 .mon-pull-indicator .pull-text {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--mon-text-3);
   margin-left: 8px;
@@ -1104,7 +1104,7 @@ html:not(.dark) {
   align-items: center;
   gap: 4px;
   padding: 5px 10px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--mon-text-3);
   background: none;
@@ -1194,7 +1194,7 @@ html:not(.dark) {
   background: var(--mon-income-bg);
   color: var(--mon-income);
   font-weight: 600;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .hub-expense-badge {
@@ -1206,7 +1206,7 @@ html:not(.dark) {
   background: var(--mon-expense-bg);
   color: var(--mon-expense);
   font-weight: 600;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .hub-expand-indicator {
@@ -1277,7 +1277,7 @@ html:not(.dark) {
 .hub-stat-card.health .hub-stat-icon { background: var(--mon-accent-bg); color: var(--mon-accent); }
 
 .hub-stat-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.8px;
@@ -1310,7 +1310,7 @@ html:not(.dark) {
   gap: 6px;
   padding: 10px 8px;
   border-radius: var(--mon-radius-lg);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   border: none;
   cursor: pointer;
@@ -1349,7 +1349,7 @@ html:not(.dark) {
 }
 
 .hub-nw-label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.8px;
@@ -1459,7 +1459,7 @@ html:not(.dark) {
 }
 
 .hub-wallet-type {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--mon-text-3);
   text-transform: capitalize;
 }
@@ -1575,7 +1575,7 @@ html:not(.dark) {
   height: 18px;
   padding: 0 5px;
   border-radius: 9999px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--mon-gold);
   background: var(--mon-gold-bg);
@@ -1599,7 +1599,7 @@ html:not(.dark) {
 .feed-empty-icon {
   font-size: 32px;
   margin-bottom: 12px;
-  animation: mon-float 4s ease-in-out infinite;
+  animation: mon-float 4s ease-in-out 3;
 }
 
 .feed-empty-text {
@@ -1686,7 +1686,7 @@ html:not(.dark) {
 }
 
 .feed-item-desc {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--mon-text-3);
 }
 
@@ -1694,14 +1694,14 @@ html:not(.dark) {
   display: inline-flex;
   padding: 2px 7px;
   border-radius: 9999px;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 .feed-item-time {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--mon-text-4);
 }
 
@@ -1787,7 +1787,7 @@ html:not(.dark) {
   gap: 4px;
   padding: 2px 8px;
   border-radius: 9999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   background: var(--mon-accent-bg);
   color: var(--mon-accent);
@@ -1812,7 +1812,7 @@ html:not(.dark) {
 }
 
 .sd-balance-label {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.8px;
@@ -1845,7 +1845,7 @@ html:not(.dark) {
   gap: 5px;
   padding: 7px 14px;
   border-radius: 9999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--mon-text-3);
   background: var(--mon-surface-2);
@@ -1904,7 +1904,7 @@ html:not(.dark) {
 }
 
 .sd-focus-desc {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--mon-text-3);
   margin-top: 2px;
 }
@@ -1953,7 +1953,7 @@ html:not(.dark) {
 }
 
 .sd-metric-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -2033,7 +2033,7 @@ html:not(.dark) {
 }
 
 .sd-pulse-stat-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--mon-text-3);
 }
 
@@ -2089,7 +2089,7 @@ html:not(.dark) {
   font-size: 28px;
   display: block;
   margin-bottom: 6px;
-  animation: mon-float 4s ease-in-out infinite;
+  animation: mon-float 4s ease-in-out 3;
 }
 
 .sd-actions-empty-text {
@@ -2104,7 +2104,7 @@ html:not(.dark) {
 }
 
 .sd-actions-quick-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -2176,7 +2176,7 @@ html:not(.dark) {
   width: 200%;
   height: 200%;
   background: conic-gradient(from 0deg, transparent, var(--mon-gold-glow), transparent, var(--mon-accent-glow), transparent);
-  animation: mon-orb-float 8s ease-in-out infinite;
+  animation: mon-orb-float 8s ease-in-out 3;
   opacity: 0.15;
   pointer-events: none;
 }

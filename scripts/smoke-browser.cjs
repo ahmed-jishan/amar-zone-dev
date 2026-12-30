@@ -139,8 +139,10 @@ async function main() {
     const root = page.locator(`.home-root[data-tool="${tool}"]`)
     await root.getByRole('heading', { name: heading, level: 1, exact: true }).waitFor()
     await root.locator('.tool-glass:visible').first().waitFor()
-    return root.evaluate(el => {
+    return root.evaluate(async el => {
       const scroller = el.closest('.shell-content')
+      // Reduced motion still runs a one-frame colour transition; read the settled canvas.
+      await Promise.all(scroller.getAnimations().map(animation => animation.finished.catch(() => {})))
       const intro = el.querySelector('.tool-hero')
       const hero = getComputedStyle(intro)
       return { canvas: getComputedStyle(scroller).backgroundColor, blur: hero.backdropFilter, motion: hero.animationName,
@@ -698,10 +700,8 @@ async function main() {
     const headerToggle = nativePage.locator('.shell-header-toggle')
     await headerToggle.waitFor()
     const nativeMasthead = nativePage.locator('#selfsync-masthead')
-    assert.equal(await headerToggle.getAttribute('aria-expanded'), 'false')
-    assert.equal(await nativeMasthead.isVisible(), false)
-    await assertHeaderReflow(nativePage, '.st-control-center', false)
-    await headerToggle.click()
+    assert.equal(await headerToggle.getAttribute('aria-expanded'), 'true')
+    await assertHeaderReflow(nativePage, '.st-control-center')
     await nativeMasthead.getByRole('button', { name: 'Notifications', exact: true }).waitFor()
     assert.equal(await headerToggle.getAttribute('aria-expanded'), 'true')
     await headerToggle.click()
@@ -719,7 +719,7 @@ async function main() {
     await nativePage.waitForFunction(() => Boolean(document.activeElement?.closest('[id^="st-section-"]')))
     assert.deepEqual([...nativeHeader.external], [])
     await nativeHeader.context.close()
-    console.log('PASS: Android header folds by default and preserves notifications; Settings search opens a section by keyboard')
+    console.log('PASS: Android header shows search and alerts by default, folds on request and preserves notifications; Settings search opens a section by keyboard')
 
     const locked = await open(390, { 'selfsync-settings': JSON.stringify({ version: 0, state: { language: 'en', pinEnabled: true, pinHash: '1509442', autoLockEnabled: true, autoLockMinutes: 1 } }) })
     await locked.page.clock.install()
@@ -807,6 +807,56 @@ async function main() {
     assert.deepEqual([...workroom.external], [])
     await workroom.context.close()
     console.log('PASS: Tasks native draft review, keyboard focus, short viewport, exact filtered deletion and redacted archive download')
+
+    const swiper = await open(390, { ...base, 'selfsync-tasks': JSON.stringify({ version: 0, state: { viewMode: 'list', sortMode: 'manual', tasks: ['Swipe done', 'Swipe later'].map((title, i) => ({
+      id: `swipe-${i}`, title, status: 'in-progress', priority: 'medium', category: 'personal', completed: false, recurring: 'none', tags: [], subtasks: [], reminders: [], dependencies: [],
+      sessions: [], completedDates: [], position: i, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' })) } }) })
+    const sw = swiper.page
+    await sw.goto(origin + '/tasks/')
+    const stored = () => sw.evaluate(() => JSON.parse(localStorage.getItem('selfsync-tasks')).state.tasks)
+    const drag = async (title, dx, dy = 0) => {
+      const row = sw.locator('.az-swipe').filter({ hasText: title })
+      await row.scrollIntoViewIfNeeded()
+      const box = await row.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2
+      const cdp = await swiper.context.newCDPSession(sw)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 8, y: y + dy * i / 8 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await cdp.detach()
+    }
+    await drag('Swipe done', 50)
+    await drag('Swipe done', 20, 90)
+    assert.ok((await stored()).every(task => !task.completed), 'A short or vertical drag must not change a task')
+    assert.equal(await sw.locator('dialog[open]').count(), 0)
+    await drag('Swipe done', 125)
+    await sw.locator('.az-undo-bar').getByText('Task completed.', { exact: true }).waitFor()
+    assert.equal((await stored()).find(task => task.id === 'swipe-0').completed, true)
+    assert.ok(await sw.evaluate(() => {
+      const bar = document.querySelector('.az-undo-bar').getBoundingClientRect(), dock = document.querySelector('.shell-dock').getBoundingClientRect()
+      return bar.left >= 0 && bar.right <= innerWidth && bar.top > innerHeight / 2 && bar.bottom <= dock.top
+    }), 'Undo must be fully visible above the navigation')
+    await sw.getByRole('button', { name: 'Undo', exact: true }).click()
+    await sw.locator('.az-undo-bar').waitFor({ state: 'hidden' })
+    assert.equal((await stored()).find(task => task.id === 'swipe-0').completed, false)
+    await sw.locator('.az-swipe').filter({ hasText: 'Swipe done' }).getByRole('checkbox').click()
+    await sw.locator('.az-undo-bar').getByRole('button', { name: 'Undo', exact: true }).click()
+    assert.equal((await stored()).find(task => task.id === 'swipe-0').completed, false, 'Checkbox completion offers the same Undo')
+    await drag('Swipe later', -125)
+    await sw.locator('.az-undo-bar').getByText('Moved to tomorrow.', { exact: true }).waitFor()
+    assert.equal((await stored()).find(task => task.id === 'swipe-1').status, 'upcoming')
+    await swiper.context.close()
+    const newcomer = await open(320, base)
+    await newcomer.page.goto(origin + '/tasks/')
+    await newcomer.page.getByText('Add your first task', { exact: true }).waitFor()
+    assert.equal(await newcomer.page.getByRole('searchbox', { name: 'Search tasks' }).count(), 0)
+    await newcomer.page.goto(origin + '/home/')
+    assert.notEqual(await newcomer.page.locator('.setup-card').evaluate(el => getComputedStyle(el).borderTopWidth), '0px', 'Setup card styles must load with Today')
+    await newcomer.page.getByRole('button', { name: 'Hide setup card', exact: true }).click()
+    await newcomer.page.reload()
+    await newcomer.page.locator('.rhythm-hero').waitFor()
+    assert.equal(await newcomer.page.locator('.setup-card').count(), 0)
+    await newcomer.context.close()
+    console.log('PASS: task swipe thresholds and Undo, first-task screen, and dismissible setup')
 
     const rounds = Number(process.env.SELFSYNC_BENCH_RUNS || 0)
     if (rounds > 0 && rounds <= 100) {
@@ -903,6 +953,98 @@ async function main() {
     assert.deepEqual([...money.external], [])
     await money.context.close()
     console.log('PASS: Money sums all nine bills, keeps currencies separate, preserves drafts, and records the reviewed bill once')
+
+    // A new user, on the narrowest phone: every Money section used once, checking the ledger after each step.
+    const fresh = await open(320, { ...base, 'selfsync-money-v2': JSON.stringify({ version: 0, state: {
+      wallets: [{ ...planWallets[0], balance: 0 }], transactions: [],
+      budgets: [{ month: '2026-11', salary: 0, budgets: { food: 1000 } }], categoryLimits: [{ category: 'rent', monthlyLimit: 900, spent: 0, alertAtPercent: 80, enabled: true }],
+    } }) })
+    const n = fresh.page
+    await n.clock.install({ time: new Date('2026-12-03T06:00:00Z') })
+    await n.goto(`${origin}/money/`)
+    await n.getByRole('heading', { name: 'Money', exact: true }).waitFor()
+    const book = () => n.evaluate(() => JSON.parse(localStorage.getItem('selfsync-money-v2')).state)
+    const cash = async () => (await book()).wallets[0].balance
+    const dialog = n.locator('dialog[open]')
+    const section = name => n.getByRole('group', { name: 'Money sections' }).getByRole('button', { name, exact: true }).click()
+    const fits = async name => assert.ok(await n.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} must fit 320px`)
+
+    await n.getByRole('button', { name: 'Log expense', exact: true }).click()
+    await dialog.locator('[data-entry-amount]').fill('850')
+    await dialog.getByLabel('Category').selectOption('food')
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await dialog.locator('[data-entry-counted]').fill('500')
+    await dialog.getByRole('button', { name: 'Correct balance', exact: true }).click()
+    await dialog.getByText(/at least BDT 850/).waitFor()
+    assert.equal(await cash(), 0, 'A refused correction changes nothing')
+    await dialog.locator('[data-entry-counted]').fill('150000')
+    await dialog.getByRole('button', { name: 'Correct balance', exact: true }).click()
+    await dialog.getByText(/BDT 1,50,000 → BDT 1,49,150/).waitFor()
+    assert.equal(await dialog.locator('[data-entry-amount]').inputValue(), '850', 'The expense draft is kept')
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+    assert.equal(await cash(), 149150)
+    await n.getByText('BDT 850.00', { exact: false }).first().waitFor()
+
+    await section('Budget')
+    await n.getByRole('button', { name: 'Use the same limits', exact: true }).click()
+    await n.getByText('Close to the limit', { exact: true }).waitFor()
+    await n.getByRole('button', { name: 'Add them to this month', exact: true }).click()
+    assert.deepEqual((await book()).budgets.find(b => b.month === '2026-12').budgets, { food: 1000, rent: 900 })
+    await fits('Budget')
+
+    await section('Loans')
+    await n.getByRole('button', { name: 'Add loan', exact: true }).click()
+    await dialog.getByLabel('Person').fill('Rahim')
+    await dialog.getByLabel('Amount (BDT)').fill('২০০০')
+    await dialog.getByLabel('Loan date').fill('2026-11-01')
+    await dialog.getByLabel('Due date (optional)').fill('2026-12-01')
+    await dialog.getByRole('button', { name: 'Save loan', exact: true }).click()
+    await n.getByText('Overdue by 2 days', { exact: true }).waitFor()
+    await n.getByRole('button', { name: 'Money returned', exact: true }).click()
+    await dialog.getByLabel('Amount (BDT)').fill('500')
+    await dialog.getByText('Outstanding after saving: BDT 1,500').waitFor()
+    await dialog.getByRole('button', { name: 'Save entry', exact: true }).click()
+    await n.getByRole('button', { name: 'Edit loan: Rahim', exact: true }).waitFor()
+    await fits('Loans')
+    await n.getByRole('button', { name: 'Returned in full', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Save entry', exact: true }).click()
+    await n.getByText('Settled', { exact: true }).waitFor()
+    assert.equal(await n.getByText(/Overdue/).count(), 0, 'A settled loan is not overdue')
+    assert.equal(await cash(), 149150)
+
+    await section('Goals')
+    await n.getByRole('button', { name: 'Add goal', exact: true }).click()
+    await dialog.locator('[data-goal-name]').fill('Trip')
+    await dialog.getByLabel('Target amount (BDT)').fill('5000')
+    await dialog.getByRole('button', { name: 'Save goal', exact: true }).click()
+    for (const [button, amount, expected] of [['Add savings', '300', 148850], ['Take back', '300', 149150]]) {
+      await n.getByRole('button', { name: button, exact: true }).click()
+      await dialog.locator('[data-goal-value]').fill(amount)
+      await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+      await dialog.waitFor({ state: 'detached' })
+      assert.equal(await cash(), expected)
+    }
+    await n.getByRole('button', { name: 'Remove empty goal', exact: true }).waitFor()
+    await fits('Goals')
+
+    await section('Analytics')
+    await n.getByText(/Nothing recorded|more went out than came in/).waitFor()
+    await n.getByText('BDT 850 more went out than came in.', { exact: true }).waitFor()
+    assert.equal(await n.locator('[data-report-period]').innerText(), 'December 2026')
+    await n.getByRole('button', { name: 'Later period', exact: true }).waitFor()
+    await fits('Analytics')
+
+    await n.getByRole('button', { name: 'Wallet tools', exact: true }).click()
+    await dialog.getByLabel('Actual balance now (BDT)').fill('100')
+    await dialog.getByText(/BDT 1,49,050 will be removed as a correction/).waitFor()
+    await dialog.getByRole('button', { name: 'Correct balance', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+    assert.equal(await cash(), 100)
+    await n.getByText('BDT 850 more went out than came in.', { exact: true }).waitFor()
+    assert.deepEqual([...fresh.external], [])
+    await fresh.context.close()
+    console.log('PASS: a new Money user can record the first expense, reuse limits, settle a loan, take savings back and read an exact report')
 
     const cachedAyahs = Array.from({ length: 7 }, (_, i) => ({ number: i + 1, numberInSurah: i + 1, arabic: 'Reader test text', bangla: 'Layout test translation.' }))
     const prayerRoom = await open(320, { ...base, 'namaz-quran-cache': JSON.stringify({ 1: { surah: 1, ayahs: cachedAyahs } }), 'namaz-settings': JSON.stringify({ version: 3, state: {
@@ -1465,7 +1607,7 @@ async function main() {
     const upkeep = maintenance.page
     await maintenance.context.addInitScript(() => {
       window.Capacitor = {
-        PluginHeaders: [{ name: 'AzanNative', methods: [{ name: 'replacePlan', rtype: 'promise' }] },
+        PluginHeaders: [{ name: 'AzanNative', methods: ['replacePlan', 'readMarks', 'clearMarks'].map(name => ({ name, rtype: 'promise' })) },
           { name: 'LocalNotifications', methods: ['getPending', 'cancel', 'checkPermissions'].map(name => ({ name, rtype: 'promise' })) },
           { name: 'NativeFileSave', methods: [{ name: 'saveText', rtype: 'promise' }] }],
         async nativePromise(plugin, method, options) {
@@ -1474,6 +1616,8 @@ async function main() {
             const armed = options.items.slice(0, 8).map(({ id, time }) => ({ id, time }))
             return { status: armed.length ? 'ready' : 'empty', count: armed.length, armed, blockedKinds: [], coverage: options.coverage }
           }
+          if (plugin === 'AzanNative' && method === 'readMarks') return { ids: window.testClearedMarks ? [] : ['prayer:2026-01-02:asr:azan'] }
+          if (plugin === 'AzanNative' && method === 'clearMarks') { window.testClearedMarks = options.ids; return }
           if (plugin === 'LocalNotifications' && method === 'getPending') return { notifications: [] }
           if (plugin === 'LocalNotifications' && method === 'checkPermissions') return { display: 'granted' }
           if (plugin === 'LocalNotifications' && method === 'cancel') return
@@ -1491,6 +1635,8 @@ async function main() {
     const armedPlan = await upkeep.evaluate(() => window.testAnnualAzan)
     assert.deepEqual(armedPlan.coverage, { from: '2026-12-08', through: '2027-12-08', timezone: 'Asia/Dhaka', language: 'en' })
     assert.ok(armedPlan.items.every(item => item.kind === 'azan' && item.time % 60000 === 0))
+    await upkeep.waitForFunction(() => window.testClearedMarks?.length === 1)
+    assert.equal(await upkeep.evaluate(() => JSON.parse(localStorage.getItem('namaz-prayer-logs')).state.logs['2026-01-02'].asr.status), 'onTime', 'A notification answer must be saved before Android forgets it')
 
     const calcToggle = upkeep.getByRole('switch', { name: 'Floating calculator', exact: true })
     await calcToggle.click()

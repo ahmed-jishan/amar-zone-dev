@@ -118,7 +118,7 @@
 .mon-studio-tabs button[aria-pressed='true'] { background: var(--mon-gold-bg); color: var(--mon-gold); box-shadow: inset 0 1px var(--studio-rim), inset 0 -2px currentColor; }
 .mon-studio :is(button, a, input, select, summary):focus-visible { outline: 2px solid var(--mon-gold); outline-offset: 2px; }
 .mon-studio .mon-studio-tabs button:focus-visible { outline-offset: -3px; }
-.mon-studio button:disabled { cursor: not-allowed; }
+.mon-studio button:disabled { cursor: not-allowed; opacity: .45; }
 
 .mon-ledger-cover {
   position: relative;
@@ -210,3 +210,14 @@
   :is(.mon-studio-primary, .mon-studio-action, .mon-studio-tabs button):active { transform: scale(.98); }
   @keyframes studio-in { from { opacity: .7; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 }
+
+/* Income and spending stay apart for colour-blind readers; checked against both card surfaces. */
+.mon-studio { --mon-chart-in: #2a78d6; --mon-chart-out: #e34948; }
+.mon-meter { height: 8px; overflow: hidden; border-radius: 4px; background: var(--mon-surface-3); }
+.mon-meter > span { display: block; height: 100%; border-radius: 4px; background: var(--mon-gold); }
+.mon-loan-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .6rem; }
+.mon-loan-summary dt { font-size: .82rem; color: var(--mon-text-3); }
+.mon-loan-summary dd { font-size: 1.1rem; font-weight: 740; overflow-wrap: anywhere; }
+.mon-report-table { width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.mon-report-table :is(th, td) { padding: .35rem .2rem; border-top: 1px solid var(--mon-border); text-align: right; }
+.mon-report-table :is(th:first-child) { text-align: left; font-weight: 600; }

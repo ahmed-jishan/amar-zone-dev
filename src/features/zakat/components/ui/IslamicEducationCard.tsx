@@ -141,7 +141,7 @@ export default function IslamicEducationCard() {
         <h3 className="text-sm font-bold text-[var(--zk-text)]">
           ইসলামিক যাকাত শিক্ষা
         </h3>
-        <span className="text-[10px] text-[var(--zk-muted)] ml-auto">Islamic Zakat Guide</span>
+        <span className="text-[12px] text-[var(--zk-muted)] ml-auto">Islamic Zakat Guide</span>
       </div>
 
       <div className="space-y-2">
@@ -175,7 +175,7 @@ export default function IslamicEducationCard() {
                         <>
                           <p className="mb-2">{section.content}</p>
                           <hr className="my-2 border-[var(--zk-border)]" />
-                          <p className="text-[10px] text-[var(--zk-muted)] opacity-70 italic">{section.contentEn}</p>
+                          <p className="text-[12px] text-[var(--zk-muted)] opacity-70 italic">{section.contentEn}</p>
                         </>
                       )}
                     </div>

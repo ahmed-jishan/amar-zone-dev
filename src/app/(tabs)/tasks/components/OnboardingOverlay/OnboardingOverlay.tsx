@@ -117,7 +117,7 @@ export default function OnboardingOverlay() {
               </div>
               <button
                 onClick={skipToEnd}
-                className="text-[11px] font-semibold text-[var(--az-text-3)] hover:text-[var(--az-text-1)] transition-colors"
+                className="text-[12px] font-semibold text-[var(--az-text-3)] hover:text-[var(--az-text-1)] transition-colors"
               >
                 {step < STEPS.length - 1 ? 'Skip' : ''}
               </button>

@@ -51,7 +51,7 @@ export default function ProductivityHeatmap({ tasks }: Props) {
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-[13px] font-semibold text-[var(--az-text-2)] uppercase tracking-wide">Activity Heatmap</h3>
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] text-[var(--az-text-3)]">Less</span>
+          <span className="text-[12px] text-[var(--az-text-3)]">Less</span>
           {[0, 1, 2, 3, 4].map((i) => (
             <div
               key={i}
@@ -59,7 +59,7 @@ export default function ProductivityHeatmap({ tasks }: Props) {
               style={{ opacity: i === 0 ? 1 : i * 0.25 }}
             />
           ))}
-          <span className="text-[10px] text-[var(--az-text-3)]">More</span>
+          <span className="text-[12px] text-[var(--az-text-3)]">More</span>
         </div>
       </div>
 
@@ -68,7 +68,7 @@ export default function ProductivityHeatmap({ tasks }: Props) {
         {weeks.map((_, wi) => {
           const label = monthLabels.find((m) => m.index === wi);
           return (
-            <div key={wi} className="w-[11px] text-[9px] text-[var(--az-text-4)] text-center">
+            <div key={wi} className="w-[11px] text-[12px] text-[var(--az-text-4)] text-center">
               {label?.label ?? ''}
             </div>
           );
@@ -80,7 +80,7 @@ export default function ProductivityHeatmap({ tasks }: Props) {
         {/* Day labels */}
         <div className="flex flex-col gap-[3px] mr-1">
           {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, i) => (
-            <div key={i} className="h-[11px] text-[9px] text-[var(--az-text-4)] w-4 flex items-center justify-center">
+            <div key={i} className="h-[11px] text-[12px] text-[var(--az-text-4)] w-4 flex items-center justify-center">
               {i % 2 === 0 ? day : ''}
             </div>
           ))}

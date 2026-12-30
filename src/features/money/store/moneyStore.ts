@@ -9,7 +9,7 @@ import { toLocalDateISO, todayISO } from '@/features/money/utils'
 import { getNextScheduleDate, getScheduleHead, scheduleBinding, validSchedulePlan, type ScheduleItem } from '../recurring'
 import { cents, loanPosting, makePosting, managedPosting, postWalletChanges, validDate, type MoneyResult, type NewTransaction } from '../ledger'
 import { selectBudgetUsage, selectCategoryBreakdown, selectCurrencyTransactions, selectIncomeBreakdown, selectMoneyReport, selectMonthSummary, selectNetWorth } from '../selectors'
-import { goalSupportsWallet, isGoalPosting } from '../savings'
+import { goalSupportsWallet } from '../savings'
 
 // ─── Undo Action Types ───
 type MoneyUndoAction = { rows: { txn: Transaction; fromEnd: number }[]; loan?: Loan; loanIndex?: number; floors: Map<string, number> }
@@ -67,6 +67,7 @@ interface MoneyState {
   assignSavingsGoalWallet: (id: string, walletId: string) => MoneyResult
   deleteSavingsGoal: (id: string) => MoneyResult
   contributeToGoal: (id: string, amount: number, walletId?: string) => MoneyResult
+  withdrawFromGoal: (id: string, amount: number, walletId?: string) => MoneyResult
 
   // ── Actions: Wallets ──
   addWallet: (w: Omit<Wallet, 'id'>) => MoneyResult
@@ -136,6 +137,10 @@ interface MoneyState {
  * R7: Savings contributions MUST deduct from wallet + create expense transaction.
  * R8: Net Worth calculation MUST avoid double-counting wallet + savings goal overlap.
  */
+
+// A dated row changes the balance the moment it is saved, so it must already have happened.
+const FUTURE_DATE = 'Money that has not moved yet cannot be recorded. Choose today or an earlier date, not a future one.'
+const LOAN_DUE_EARLY = 'The due date cannot be earlier than the loan date.'
 
 function defaultWalletId(s: MoneyState) {
   return s.wallets.find(w => w.id === s.selectedWalletId)?.id ?? s.wallets.find(w => w.isDefault)?.id ?? s.wallets[0]?.id
@@ -290,6 +295,7 @@ export const useMoneyStore = create<MoneyState>()(
 
       addTransaction: (t, receiptId) => commit(s => {
         if (!validDate(t.date)) return 'Choose a valid transaction date.'
+        if (t.date > todayISO()) return FUTURE_DATE
         if (managedPosting(t)) return 'Use Wallet Tools, Loans or Goals to record this movement.'
         if (receiptId && s.transactions.some(row => row.id === receiptId)) return 'This reviewed entry was already saved.'
         const txn = makePosting({ ...t, walletId: t.walletId ?? defaultWalletId(s) })
@@ -304,6 +310,7 @@ export const useMoneyStore = create<MoneyState>()(
         const next = { ...previous, ...updates, id, createdAt: previous.createdAt }
         if (managedPosting(previous) || managedPosting(next)) return 'Linked postings cannot be edited as standalone transactions.'
         if (!validDate(next.date) || !(cents(next.amount) > 0) || !s.wallets.some(w => w.id === next.walletId)) return 'Choose a valid wallet, amount and date.'
+        if (next.date !== previous.date && next.date > todayISO()) return FUTURE_DATE
         const wallets = postWalletChanges(s.wallets, [next], [previous])
         return typeof wallets === 'string' ? wallets : { wallets, transactions: s.transactions.map(t => t.id === id ? next : t) }
       }),
@@ -344,6 +351,8 @@ export const useMoneyStore = create<MoneyState>()(
         if (!l.personName?.trim() || !['given', 'taken'].includes(l.direction)) return 'Enter a person and choose whether you lent or borrowed.'
         if (!(cents(l.amount) > 0)) return 'Enter a positive loan amount with at most two decimal places.'
         if (!validDate(l.date) || (l.dueDate && !validDate(l.dueDate))) return 'Choose a valid loan date.'
+        if (l.date > todayISO()) return FUTURE_DATE
+        if (l.dueDate && l.dueDate < l.date) return LOAN_DUE_EARLY
         const loan: Loan = { ...l, personName: l.personName.trim(), id: generateId(), walletId: l.walletId ?? defaultWalletId(s),
           initialAmount: l.amount, currentBalance: l.amount, entries: [], settled: false, status: 'active', reminderEnabled: true }
         loan.status = s.getLoanStatus(loan)
@@ -358,6 +367,7 @@ export const useMoneyStore = create<MoneyState>()(
         if (Object.keys(updates).some(key => !['personName', 'dueDate', 'note'].includes(key))) return 'Use a loan entry to change principal.'
         const next = { ...loan, ...updates }
         if (!next.personName?.trim() || (next.dueDate && !validDate(next.dueDate))) return 'Enter a name and a valid due date.'
+        if (updates.dueDate && updates.dueDate !== loan.dueDate && updates.dueDate < loan.date.slice(0, 10)) return LOAN_DUE_EARLY
         return { loans: s.loans.map(l => l.id === id ? { ...next, status: s.getLoanStatus(next) } : l) }
       }),
 
@@ -379,6 +389,8 @@ export const useMoneyStore = create<MoneyState>()(
         const balance = cents(loan.currentBalance), units = cents(amount)
         if (!['given', 'taken'].includes(loan.direction) || !(balance >= 0) || !Array.isArray(loan.entries)) return 'This loan has an invalid recorded balance or history.'
         if ((kind !== 'added' && kind !== 'repaid') || !(units > 0) || !validDate(date)) return 'Choose a valid date and enter a positive amount with at most two decimal places.'
+        if (date > todayISO()) return FUTURE_DATE
+        if (date < loan.date.slice(0, 10)) return 'This date is before the loan started. Choose the loan date or later.'
         if (kind === 'repaid' && (loan.settled || units > balance)) return 'Repayment cannot exceed the outstanding loan.'
         const after = balance + (kind === 'added' ? units : -units)
         if (!Number.isSafeInteger(after) || cents(after / 100) !== after) return 'Loan amount is too large.'
@@ -429,7 +441,7 @@ export const useMoneyStore = create<MoneyState>()(
 
       deleteSavingsGoal: id => commit(s => {
         const goal = s.savingsGoals.find(item => item.id === id)
-        if (!goal || cents(goal.currentAmount) !== 0 || s.transactions.some(row => isGoalPosting(row, id))) return 'Only an empty goal without linked postings can be removed.'
+        if (!goal || cents(goal.currentAmount) !== 0) return 'Only an empty goal can be removed. Take the savings back to a wallet first.'
         return { savingsGoals: s.savingsGoals.filter(item => item.id !== id) }
       }),
 
@@ -473,6 +485,20 @@ export const useMoneyStore = create<MoneyState>()(
             wallets,
           }
         }),
+
+      withdrawFromGoal: (id, amount, walletId) => commit(s => {
+        const goal = s.savingsGoals.find(g => g.id === id)
+        if (!goal || !(cents(amount) > 0)) return 'Enter a positive amount with at most two decimal places.'
+        if (!(cents(amount) <= cents(goal.currentAmount))) return 'You cannot take back more than this goal has saved.'
+        const wallet = s.wallets.find(item => item.id === walletId), anchor = s.wallets.find(item => item.id === goal.walletId)
+        if (!wallet || !anchor || !goalSupportsWallet(goal, wallet, s.wallets, s.transactions)) return 'Confirm the goal currency and a matching wallet before moving savings.'
+        const row = makePosting({ type: 'income', amount, category: 'other-income', note: `Savings taken back: ${goal.title}`,
+          date: todayISO(), isRecurring: false, walletId: wallet.id, tags: ['savings-goal', id] })
+        const wallets = postWalletChanges(s.wallets, [row])
+        if (typeof wallets === 'string') return wallets
+        return { wallets, transactions: [row, ...s.transactions],
+          savingsGoals: s.savingsGoals.map(g => g.id === id ? { ...g, currentAmount: (cents(g.currentAmount) - cents(amount)) / 100 } : g) }
+      }),
 
       // ──────────────────────────────────────────
       // ── Wallets (Financial Integrity Core) ──

@@ -75,7 +75,7 @@ export default function TodayPlan({ tasks, onFocus, onOpenDetails, onShowToday }
   if (plan.activeCount === 0) {
     return (
       <section className="mb-4 rounded-[var(--az-radius-xl)] border border-[var(--az-border)] bg-[var(--az-surface-1)] p-4 shadow-[var(--az-shadow-sm)]">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">Today Plan</p>
+        <p className="text-[12px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">Today Plan</p>
         <h2 className="mt-1 text-[18px] font-bold text-[var(--az-text-1)]">Clear day</h2>
         <p className="mt-1 text-[13px] leading-relaxed text-[var(--az-text-3)]">
           No active tasks are waiting. Add one when something becomes worth tracking.
@@ -89,7 +89,7 @@ export default function TodayPlan({ tasks, onFocus, onOpenDetails, onShowToday }
       <div className="p-4">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">Today Plan</p>
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">Today Plan</p>
             <h2 className="mt-1 text-[20px] font-bold tracking-tight text-[var(--az-text-1)]">
               {primaryTask ? primaryTask.title : 'Build a focused day'}
             </h2>
@@ -118,7 +118,7 @@ export default function TodayPlan({ tasks, onFocus, onOpenDetails, onShowToday }
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
-                    className="rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+                    className="rounded-md border px-2 py-0.5 text-[12px] font-semibold"
                     style={{
                       color: PRIORITIES[primaryTask.priority].textColor,
                       background: PRIORITIES[primaryTask.priority].bgColor,
@@ -128,12 +128,12 @@ export default function TodayPlan({ tasks, onFocus, onOpenDetails, onShowToday }
                     {PRIORITIES[primaryTask.priority].label}
                   </span>
                   {primaryTask.dueDate && (
-                    <span className="rounded-md border border-[var(--az-border)] bg-[var(--az-surface-2)] px-2 py-0.5 text-[11px] font-medium text-[var(--az-text-2)]">
+                    <span className="rounded-md border border-[var(--az-border)] bg-[var(--az-surface-2)] px-2 py-0.5 text-[12px] font-medium text-[var(--az-text-2)]">
                       {formatTaskDate(primaryTask.dueDate)}
                     </span>
                   )}
                   {primaryTask.energyLevel && (
-                    <span className="rounded-md border border-[var(--az-border)] bg-[var(--az-surface-2)] px-2 py-0.5 text-[11px] font-medium capitalize text-[var(--az-text-2)]">
+                    <span className="rounded-md border border-[var(--az-border)] bg-[var(--az-surface-2)] px-2 py-0.5 text-[12px] font-medium capitalize text-[var(--az-text-2)]">
                       {primaryTask.energyLevel} energy
                     </span>
                   )}
@@ -173,7 +173,7 @@ export default function TodayPlan({ tasks, onFocus, onOpenDetails, onShowToday }
               >
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: PRIORITIES[task.priority].accentColor }} />
                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--az-text-2)]">{task.title}</span>
-                <span className="text-[11px] text-[var(--az-text-4)]">{task.timeEstimate || 25}m</span>
+                <span className="text-[12px] text-[var(--az-text-4)]">{task.timeEstimate || 25}m</span>
               </button>
             ))}
           </div>
@@ -186,7 +186,7 @@ export default function TodayPlan({ tasks, onFocus, onOpenDetails, onShowToday }
 function Metric({ label, value, tone }: { label: string; value: string | number; tone: string }) {
   return (
     <div className="rounded-[var(--az-radius-lg)] border border-[var(--az-border)] bg-[var(--az-surface-2)] px-3 py-2">
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">{label}</p>
+      <p className="text-[12px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">{label}</p>
       <p className="mt-0.5 text-[17px] font-bold" style={{ color: tone }}>{value}</p>
     </div>
   );

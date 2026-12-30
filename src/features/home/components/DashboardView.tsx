@@ -12,6 +12,7 @@ import TodayFocusCard from './TodayFocusCard'
 import TodayMailCard from './TodayMailCard'
 import MoneyGlanceCard from './MoneyGlanceCard'
 import TodayMarketCard from '@/features/market/TodayMarketCard'
+import SetupCard from '@/features/setup/SetupCard'
 
 export default function DashboardView({ bn, path }: { bn: boolean; path: string }) {
   const today = useLocalDay()
@@ -19,6 +20,7 @@ export default function DashboardView({ bn, path }: { bn: boolean; path: string 
   return (
     <>
       <SafeRender name="Dayline" fallback={<h1 className="today-heading">{bn ? 'আজ' : 'Today'}</h1>}><TodayDayline bn={bn} today={today} date={date} /></SafeRender>
+      <SafeRender name="Setup" fallback={null}><SetupCard bn={bn} /></SafeRender>
       <div className="rhythm-capture-heading">
         <p className="rhythm-section-label">{bn ? 'দ্রুত যোগ করুন' : 'Quick capture'}</p>
         <CommandLauncher bn={bn} />

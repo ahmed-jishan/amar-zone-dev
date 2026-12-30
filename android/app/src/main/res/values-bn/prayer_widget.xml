@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prayer_widget_name">SelfSync পরের নামাজ</string>
+    <string name="prayer_widget_description">যে নামাজের নোটিফিকেশন চালু আছে তার পরেরটি দেখায়। লোকেশন দেখানো হয় না।</string>
+    <string name="prayer_widget_label">পরের নামাজের নোটিফিকেশন</string>
+    <string name="prayer_widget_empty">SelfSync-এ নামাজের নোটিফিকেশন চালু করুন</string>
+</resources>

@@ -73,7 +73,7 @@ const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮'
 const toBN = (value: string) => value.replace(/\d/g, (digit) => BN_DIGITS[Number(digit)] ?? digit);
 
 function displayTime(time: string, language: 'bn' | 'en') {
-  return formatPrayerTime12h(time, { banglaDigits: language === 'bn', padHour: true });
+  return formatPrayerTime12h(time, { banglaDigits: language === 'bn' });
 }
 
 function displayDate(date: string, language: 'bn' | 'en') {
@@ -204,7 +204,7 @@ function RemainingText({
   if (!target) return null;
 
   return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50/70 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200">
+    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50/70 px-1.5 py-0.5 text-[12px] font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200">
       <Clock size={10} />
       {isActive
         ? (language === 'bn' ? `${label} শেষ:` : `${label} ends:`)
@@ -252,16 +252,16 @@ export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse,
                   transition={{ duration: 0.8, ease: [0.34, 1.56, 0.64, 1] }}
                 />
               </div>
-              <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 tabular-nums">
-                {completedCount}/{totalCount}
+              <span className="text-[12px] font-bold text-slate-400 dark:text-slate-500 tabular-nums">
+                {language === 'bn' ? toBN(`${completedCount}/${totalCount}`) : `${completedCount}/${totalCount}`}
               </span>
             </div>
           </div>
         </div>
-        <p className="text-[11px] font-medium leading-relaxed text-[var(--sahn-muted)]">
+        <p className="text-[12px] font-medium leading-relaxed text-[var(--sahn-muted)]">
           {language === 'bn'
             ? 'শুরুর সময় আজান, শেষ সময় পরবর্তী ওয়াক্তের সীমা।'
-            : 'Prayer start stays calculated. Azan and Jamat follow your saved settings.'}
+            : 'Azan and Jamaat follow your saved settings.'}
         </p>
       </div>
 
@@ -307,18 +307,18 @@ export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse,
               <span className="min-w-0">
                 {/* Prayer name row */}
                 <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/80 dark:bg-slate-800/60 px-2 py-1 text-[12px] font-bold text-slate-800 dark:text-slate-100 shadow-sm border border-slate-200/40 dark:border-slate-700/30">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/80 dark:bg-slate-800/60 px-2 py-1 text-[15px] font-bold text-slate-800 dark:text-slate-100 shadow-sm border border-slate-200/40 dark:border-slate-700/30">
                     {PRAYER_ICONS[key]}
                     {label}
                   </span>
-                  <span className="text-[9px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">{periodLabel}</span>
+                  <span className="text-[12px] font-semibold text-[var(--sahn-muted)]">{periodLabel}</span>
                   {isActive && (
-                    <span className="rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[8px] font-bold text-white tracking-wide">
+                    <span className="rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[12px] font-bold text-white tracking-wide">
                       {language === 'bn' ? 'চলছে' : 'LIVE'}
                     </span>
                   )}
                   {!isActive && isUpcoming && (
-                    <span className="rounded-full bg-slate-200/60 px-1.5 py-0.5 text-[8px] font-bold text-slate-500 dark:bg-slate-700/40 dark:text-slate-400">
+                    <span className="rounded-full bg-slate-200/60 px-1.5 py-0.5 text-[12px] font-bold text-slate-500 dark:bg-slate-700/40 dark:text-slate-400">
                       {language === 'bn' ? 'পরবর্তী' : 'NEXT'}
                     </span>
                   )}
@@ -332,40 +332,26 @@ export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse,
                     />
                   )}
                 </span>
-
-                {/* Time badges row — compact inline */}
-                <span id={timesId} className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-white/60 dark:bg-slate-800/40 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 border border-slate-200/40 dark:border-slate-700/30">
-                    <BellRing size={9} className="text-slate-400" aria-hidden="true" />
-                    <span className="sr-only">{language === 'bn' ? 'আজান' : 'Azan'}</span>
-                    {displayTime(entry.adhan, language)}
-                    <span aria-hidden="true" className="text-[8px] font-medium text-slate-400 dark:text-slate-500 ml-px">{language === 'bn' ? 'আ.' : 'Az'}</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-50/70 dark:bg-amber-900/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 border border-amber-200/40 dark:border-amber-800/30">
-                    <UsersRound size={9} className="text-amber-500" aria-hidden="true" />
-                    <span className="sr-only">{language === 'bn' ? 'জামাত' : 'Jamaat'}</span>
-                    {displayTime(entry.jamaat, language)}
-                    <span aria-hidden="true" className="text-[8px] font-medium text-amber-500 dark:text-amber-400 ml-px">{language === 'bn' ? 'জা.' : 'Jm'}</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-md bg-white/40 dark:bg-slate-800/30 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400 border border-slate-200/30 dark:border-slate-700/20">
-                    <Clock size={9} className="text-slate-400" aria-hidden="true" />
-                    <span className="sr-only">{language === 'bn' ? 'শেষ' : 'Ends at'}</span>
-                    {displayTime(entry.endTime, language)}
-                    <span aria-hidden="true" className="text-[8px] font-medium text-slate-400 ml-px">
-                      {language === 'bn' ? 'শে.' : 'End'}{key === 'Isha' ? '*' : ''}
-                    </span>
-                  </span>
-                </span>
               </span>
 
               {/* Status badge — compact pill */}
               <span aria-hidden="true" className="flex items-center">
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold shadow-sm transition-all ${STATUS_META[entry.status].className}`}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[12px] font-bold shadow-sm transition-all ${STATUS_META[entry.status].className}`}
                 >
                   {STATUS_META[entry.status].icon}
                   {statusLabel}
                 </span>
+              </span>
+              <span id={timesId} className="prayer-times">
+                {([
+                  [language === 'bn' ? 'আজান' : 'Azan', entry.adhan, BellRing],
+                  [language === 'bn' ? 'জামাত' : 'Jamaat', entry.jamaat, UsersRound],
+                  [language === 'bn' ? 'শেষ' : 'Ends', entry.endTime, Clock],
+                ] as const).map(([name, time, Icon]) => <span key={name}>
+                  <span className="prayer-times-label"><Icon size={13} aria-hidden="true" />{name}{' '}</span>
+                  <span className="prayer-times-value">{displayTime(time, language)}</span>
+                </span>)}
               </span>
             </motion.button>
           );

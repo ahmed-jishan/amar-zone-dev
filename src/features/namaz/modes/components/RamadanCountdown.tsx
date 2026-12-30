@@ -90,7 +90,7 @@ export default function RamadanCountdown({
             <Moon size={16} />
             {language === 'bn' ? 'পরবর্তী রমজান' : 'Next Ramadan'}
           </h3>
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400/60 bg-emerald-500/10 rounded-full px-2.5 py-1">
+          <span className="text-[12px] font-semibold uppercase tracking-wider text-emerald-400/60 bg-emerald-500/10 rounded-full px-2.5 py-1">
             {ramadanInfo.nextHijriYear} AH
           </span>
         </div>
@@ -129,7 +129,7 @@ export default function RamadanCountdown({
 
         {/* Progress bar: Ramadan cycle with Hijri years */}
         <div className="space-y-1.5">
-          <div className="flex justify-between text-[10px] text-white/40">
+          <div className="flex justify-between text-[12px] text-white/40">
             <span>{formatLastRamadanDate(ramadanInfo, language) || (language === 'bn' ? 'গত রমজান' : 'Last')}</span>
             <span>{formatNextRamadanShort(ramadanInfo, language)}</span>
           </div>
@@ -164,7 +164,7 @@ export default function RamadanCountdown({
                 className="rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 p-2.5 text-left transition-all"
               >
                 <Target size={14} className="text-emerald-300 mb-1" />
-                <p className="text-[10px] font-bold text-white/80">
+                <p className="text-[12px] font-bold text-white/80">
                   {language === 'bn' ? 'রোজার লক্ষ্য নির্ধারণ' : 'Set Fasting Goal'}
                 </p>
               </button>
@@ -177,7 +177,7 @@ export default function RamadanCountdown({
                 className="rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 p-2.5 text-left transition-all"
               >
                 <BookOpen size={14} className="text-amber-300 mb-1" />
-                <p className="text-[10px] font-bold text-white/80">
+                <p className="text-[12px] font-bold text-white/80">
                   {language === 'bn' ? 'কুরআন খতম প্ল্যান' : 'Quran Khatam Plan'}
                 </p>
               </button>
@@ -186,7 +186,7 @@ export default function RamadanCountdown({
         )}
 
         {/* Show date info at bottom */}
-        <div className="flex items-center justify-center gap-2 text-[10px] text-white/30">
+        <div className="flex items-center justify-center gap-2 text-[12px] text-white/30">
           <Calendar size={10} />
           <span>
             {language === 'bn' 
@@ -229,7 +229,7 @@ function RamadanPreparationCard({
             <p className="text-xs font-bold text-amber-300/80 dark-text">
               {language === 'bn' ? 'রমজানের প্রস্তুতি' : 'Ramadan Preparation'}
             </p>
-            <p className="text-[10px] text-amber-200/50 dark-text">
+            <p className="text-[12px] text-amber-200/50 dark-text">
               {formatNextRamadanDate(ramadanInfo, language)}
             </p>
           </div>
@@ -313,7 +313,7 @@ function PrepItem({
       <div className="text-amber-300/60 shrink-0">{icon}</div>
       <div>
         <p className="text-xs font-bold text-amber-100/90">{label}</p>
-        <p className="text-[10px] text-amber-200/50">{description}</p>
+        <p className="text-[12px] text-amber-200/50">{description}</p>
       </div>
     </div>
   );

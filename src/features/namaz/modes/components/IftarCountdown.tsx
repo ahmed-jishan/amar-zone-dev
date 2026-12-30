@@ -122,7 +122,7 @@ export default function IftarCountdown({ variant = 'full' }: IftarCountdownProps
             <Moon size={16} />
             {language === 'bn' ? 'ইফতার কাউন্টডাউন' : 'Iftar Countdown'}
           </h3>
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-400/60 bg-amber-500/10 rounded-full px-2.5 py-1">
+          <span className="text-[12px] font-semibold uppercase tracking-wider text-amber-400/60 bg-amber-500/10 rounded-full px-2.5 py-1">
             {engine.ramadanData.dayOfRamadan 
               ? (language === 'bn' ? `রমজান ${engine.ramadanData.dayOfRamadan}` : `Ramadan ${engine.ramadanData.dayOfRamadan}`)
               : (language === 'bn' ? 'রমজান' : 'Ramadan')}
@@ -138,7 +138,7 @@ export default function IftarCountdown({ variant = 'full' }: IftarCountdownProps
               animate={{ opacity: 1, y: 0 }}
               className="space-y-1"
             >
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-amber-300/50">
+              <p className="text-[12px] font-semibold uppercase tracking-widest text-amber-300/50">
                 {isIftarPassed
                   ? (language === 'bn' ? 'আজকের ইফতার সমাপ্ত' : 'Today\'s Iftar Complete')
                   : (language === 'bn' ? `ইফতার সময় ${times.iftarTime}` : `Iftar at ${times.iftarTime}`)}
@@ -150,7 +150,7 @@ export default function IftarCountdown({ variant = 'full' }: IftarCountdownProps
                 <motion.p
                   initial={{ scale: 0.8 }}
                   animate={{ scale: [1, 1.05, 1] }}
-                  transition={{ repeat: Infinity, duration: 2 }}
+                  transition={{ repeat: 3, duration: 2 }}
                   className="text-sm font-bold text-amber-400"
                 >
                   {language === 'bn' ? '⏰ ইফতারের সময় ঘনিয়ে এসেছে!' : '⏰ Iftar time is near!'}
@@ -175,24 +175,24 @@ export default function IftarCountdown({ variant = 'full' }: IftarCountdownProps
           <div className="rounded-xl bg-white/5 p-3">
             <div className="flex items-center gap-2 mb-1">
               <Utensils size={12} className="text-amber-300/60" />
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-300/50">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-amber-300/50">
                 {language === 'bn' ? 'ইফতার' : 'Iftar'}
               </span>
             </div>
             <p className="text-sm font-bold text-white">{times.iftarTime}</p>
-            <p className="text-[10px] text-white/40">
+            <p className="text-[12px] text-white/40">
               {language === 'bn' ? 'মাগরিব' : 'Maghrib'}
             </p>
           </div>
           <div className="rounded-xl bg-white/5 p-3">
             <div className="flex items-center gap-2 mb-1">
               <Coffee size={12} className="text-sky-300/60" />
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-sky-300/50">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-sky-300/50">
                 {language === 'bn' ? 'সেহরির শেষ' : 'Sehri ends'}
               </span>
             </div>
             <p className="text-sm font-bold text-white">{times.sehriEnd}</p>
-            <p className="text-[10px] text-white/40">
+            <p className="text-[12px] text-white/40">
               {language === 'bn' ? 'ফজর' : 'Fajr'}
             </p>
           </div>
@@ -203,7 +203,7 @@ export default function IftarCountdown({ variant = 'full' }: IftarCountdownProps
           <p className="text-center text-sm text-amber-200/80 font-arabic" dir="rtl">
             ٱللَّٰهُمَّ لَكَ صُمْتُ وَعَلَىٰ رِزْقِكَ أَفْطَرْتُ
           </p>
-          <p className="text-center text-[10px] text-amber-300/50 mt-1">
+          <p className="text-center text-[12px] text-amber-300/50 mt-1">
             {language === 'bn' ? 'ইফতারের দোয়া' : 'Iftar Du\'a'}
           </p>
         </div>

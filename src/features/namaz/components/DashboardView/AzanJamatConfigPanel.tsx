@@ -42,7 +42,7 @@ function SegmentedControl({
           type="button"
           aria-pressed={value === opt}
           onClick={() => onChange(opt)}
-          className={`relative z-10 flex-1 rounded-[10px] px-3 py-1.5 text-[11px] font-bold capitalize tracking-wide transition-colors duration-200 ${
+          className={`relative z-10 flex-1 rounded-[10px] px-3 py-1.5 text-[12px] font-bold capitalize tracking-wide transition-colors duration-200 ${
             value === opt
               ? 'text-slate-800 dark:text-slate-100'
               : 'text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300'
@@ -102,7 +102,7 @@ function TimeRow({
             </button>
             <div className="flex-1 text-center">
               <span className="text-[17px] font-bold tabular-nums text-slate-800 dark:text-slate-100">{offsetMinutes}</span>
-              <span className="ml-1 text-[11px] font-medium text-slate-400 dark:text-slate-500">min</span>
+              <span className="ml-1 text-[12px] font-medium text-slate-400 dark:text-slate-500">min</span>
             </div>
             <button
               type="button"
@@ -143,17 +143,17 @@ function PreviewStrip({
     <div className="rounded-xl bg-gradient-to-r from-emerald-50/40 via-amber-50/30 to-slate-50/40 dark:from-emerald-950/20 dark:via-amber-950/15 dark:to-slate-950/20 p-3 ring-1 ring-slate-200/30 dark:ring-slate-700/20">
       <div className="flex items-center justify-between gap-2">
         <div className="flex-1 text-center">
-          <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Start</p>
+          <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Start</p>
           <p className="mt-0.5 text-[13px] font-bold tabular-nums text-slate-700 dark:text-slate-300">{start}</p>
         </div>
         <div className="h-8 w-px bg-slate-200/50 dark:bg-slate-700/30" />
         <div className="flex-1 text-center">
-          <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-emerald-500/70 dark:text-emerald-400/70">Azan</p>
+          <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-emerald-500/70 dark:text-emerald-400/70">Azan</p>
           <p className="mt-0.5 text-[13px] font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{azan}</p>
         </div>
         <div className="h-8 w-px bg-slate-200/50 dark:bg-slate-700/30" />
         <div className="flex-1 text-center">
-          <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-amber-500/70 dark:text-amber-400/70">Jamat</p>
+          <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-amber-500/70 dark:text-amber-400/70">Jamat</p>
           <p className="mt-0.5 text-[13px] font-bold tabular-nums text-amber-700 dark:text-amber-300">{jamat}</p>
         </div>
       </div>
@@ -164,7 +164,7 @@ function PreviewStrip({
           className="mt-2 pt-2 border-t border-red-200/50 dark:border-red-800/30"
         >
           {errors.map((error) => (
-            <p key={error} className="text-[10px] font-semibold text-red-500 dark:text-red-400 leading-relaxed">⚠ {error}</p>
+            <p key={error} className="text-[12px] font-semibold text-red-500 dark:text-red-400 leading-relaxed">⚠ {error}</p>
           ))}
         </motion.div>
       )}
@@ -221,10 +221,10 @@ function PreferenceCard({
           </div>
           <div>
             <h4 className="text-[15px] font-bold text-slate-800 dark:text-slate-100">{PRAYER_CONFIG_LABELS[prayer]}</h4>
-            <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500">{preview.prayerStartDisplay}</p>
+            <p className="text-[12px] font-medium text-slate-400 dark:text-slate-500">{preview.prayerStartDisplay}</p>
           </div>
         </div>
-        <div className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+        <div className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-bold ${
           isValid
             ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400 ring-1 ring-emerald-200/50 dark:ring-emerald-800/30'
             : 'bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400 ring-1 ring-red-200/50 dark:ring-red-800/30'
@@ -291,11 +291,11 @@ export default function AzanJamatConfigPanel({ prayerTimesResponse }: Props) {
             <SlidersHorizontal size={16} className="text-emerald-600 dark:text-emerald-400" />
           </div>
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-emerald-600 dark:text-emerald-400">Azan & Jamat</p>
+            <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-emerald-600 dark:text-emerald-400">Azan & Jamat</p>
             <h3 className="text-[17px] font-bold text-slate-800 dark:text-slate-100 -mt-0.5">Prayer time configuration</h3>
           </div>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-slate-500 dark:text-slate-400 ring-1 ring-slate-200/50 dark:ring-slate-700/30">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-[12px] font-bold text-slate-500 dark:text-slate-400 ring-1 ring-slate-200/50 dark:ring-slate-700/30">
           <Clock3 size={10} /> Live preview
         </span>
       </motion.div>

@@ -57,7 +57,7 @@ export default function CategoryLimits({ currencySymbol, transactions, month }: 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>
+        <h3 className="text-[12px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>
           Category Limits
         </h3>
       </div>
@@ -95,7 +95,7 @@ export default function CategoryLimits({ currencySymbol, transactions, month }: 
                     strokeDashoffset={offset}
                   />
                 </svg>
-                <span className="absolute text-[9px] font-bold" style={{ color: isOver ? 'var(--mon-expense)' : isWarning ? 'var(--mon-amber)' : 'var(--mon-income)' }}>
+                <span className="absolute text-[12px] font-bold" style={{ color: isOver ? 'var(--mon-expense)' : isWarning ? 'var(--mon-amber)' : 'var(--mon-income)' }}>
                   {Math.round(pct)}%
                 </span>
               </div>
@@ -106,7 +106,7 @@ export default function CategoryLimits({ currencySymbol, transactions, month }: 
                   </span>
                   <button
                     onClick={() => handleRemove(limit.category)}
-                    className="text-[10px] font-medium opacity-0 group-hover:opacity-100 hover:text-[var(--mon-expense)] transition"
+                    className="text-[12px] font-medium opacity-0 group-hover:opacity-100 hover:text-[var(--mon-expense)] transition"
                     style={{ color: 'var(--mon-text-3)' }}
                   >
                     ✕
@@ -116,7 +116,7 @@ export default function CategoryLimits({ currencySymbol, transactions, month }: 
                   <span className="text-[12px] font-semibold" style={{ color: 'var(--mon-text-2)' }}>
                     {formatCurrency(limit.spent, currencySymbol)}
                   </span>
-                  <span className="text-[10px]" style={{ color: 'var(--mon-text-3)' }}>/</span>
+                  <span className="text-[12px]" style={{ color: 'var(--mon-text-3)' }}>/</span>
                   <span className="text-[12px]" style={{ color: 'var(--mon-text-3)' }}>
                     {formatCurrency(limit.monthlyLimit, currencySymbol)}
                   </span>
@@ -134,7 +134,7 @@ export default function CategoryLimits({ currencySymbol, transactions, month }: 
             Limit for {CATEGORY_META[editingCategory]?.labelEn || editingCategory}
           </p>
           <div>
-            <label className="text-[11px] font-medium block mb-1" style={{ color: 'var(--mon-text-3)' }}>Monthly Limit</label>
+            <label className="text-[12px] font-medium block mb-1" style={{ color: 'var(--mon-text-3)' }}>Monthly Limit</label>
             <input
               type="number"
               value={editLimit}
@@ -144,7 +144,7 @@ export default function CategoryLimits({ currencySymbol, transactions, month }: 
             />
           </div>
           <div>
-            <label className="text-[11px] font-medium block mb-1" style={{ color: 'var(--mon-text-3)' }}>Alert at {editAlert}%</label>
+            <label className="text-[12px] font-medium block mb-1" style={{ color: 'var(--mon-text-3)' }}>Alert at {editAlert}%</label>
             <input
               type="range"
               min={50}
@@ -166,7 +166,7 @@ export default function CategoryLimits({ currencySymbol, transactions, month }: 
               <button
                 key={cat}
                 onClick={() => handleAdd(cat)}
-                className="text-[11px] font-medium rounded-full px-3 py-1.5 transition-all active:scale-95"
+                className="text-[12px] font-medium rounded-full px-3 py-1.5 transition-all active:scale-95"
                 style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-2)' }}
               >
                 + {CATEGORY_META[cat]?.labelEn || cat}

@@ -10,6 +10,7 @@ import AppLockGate from '@/components/security/AppLockGate'
 import DurableStorageNotice from '@/lib/store/DurableStorageNotice'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import { useTheme } from '@/lib/hooks/useTheme'
+import { triggerHaptic } from '@/lib/native/haptics'
 import SafeRender from './SafeRender'
 import './TabsShell.css'
 
@@ -77,12 +78,13 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [headerPreference, setHeaderPreference] = useState<boolean | null>(null)
   const android = Capacitor.getPlatform() === 'android'
-  const headerOpen = headerPreference ?? !android
+  const headerOpen = headerPreference ?? true
   const isMail = route === '/mail'
   const shell = useRef<HTMLDivElement>(null)
   const header = useRef<HTMLElement>(null)
   const main = useRef<HTMLElement>(null)
   const positions = useRef(new Map<string, number>())
+  const shownRoute = useRef(route)
   const searchButton = useRef<HTMLButtonElement>(null)
   const headerToggle = useRef<HTMLButtonElement>(null)
 
@@ -102,7 +104,13 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   }, [headerOpen])
 
   useLayoutEffect(() => {
-    if (main.current) main.current.scrollTop = positions.current.get(route) ?? 0
+    if (!main.current) return
+    main.current.scrollTop = positions.current.get(route) ?? 0
+    shell.current?.toggleAttribute('data-scrolled', main.current.scrollTop > 8)
+    if (shownRoute.current === route) return
+    shownRoute.current = route
+    // Opacity only: a transform here would re-anchor fixed descendants.
+    if (window.matchMedia('(prefers-reduced-motion: no-preference)').matches) main.current.animate?.([{ opacity: .4 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
   }, [route])
 
   useEffect(() => {
@@ -170,7 +178,11 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main className="shell-content" ref={main} onScroll={(e) => positions.current.set(route, e.currentTarget.scrollTop)}>
+      <main className="shell-content" ref={main} onScroll={(e) => {
+        const top = e.currentTarget.scrollTop
+        positions.current.set(route, top)
+        shell.current?.toggleAttribute('data-scrolled', top > 8)
+      }}>
         <DurableStorageNotice />
         {children}
       </main>
@@ -180,7 +192,8 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
             <div className="shell-destinations">
               {destinations.map(({ path, icon: Icon, en, bn: label }) => (
                 <Link key={path} href={`${path}/`} prefetch={false} scroll={false} className="shell-destination" aria-current={route === path ? 'page' : undefined}
-                  onFocus={() => { if (route !== path) router.prefetch(`${path}/`) }} onPointerDown={() => { if (route !== path) router.prefetch(`${path}/`) }}>
+                  onFocus={() => { if (route !== path) router.prefetch(`${path}/`) }} onPointerDown={() => { if (route !== path) router.prefetch(`${path}/`) }}
+                  onClick={() => { if (android && route !== path) void triggerHaptic('light') }}>
                   <span className="shell-symbol"><Icon size={20} aria-hidden="true" /></span><span>{bn ? label : en}</span>
                 </Link>
               ))}

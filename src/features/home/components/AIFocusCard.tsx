@@ -40,7 +40,7 @@ export default function AIFocusCard({ suggestion, overallScore }: AIFocusCardPro
           <span className="font-semibold text-sm text-[var(--hm-text)]">Focus Suggestion</span>
         </div>
         <div
-          className="text-[10px] px-2 py-0.5 rounded-full font-medium"
+          className="text-[12px] px-2 py-0.5 rounded-full font-medium"
           style={{
             background: `${confidenceColor}18`,
             color: confidenceColor,

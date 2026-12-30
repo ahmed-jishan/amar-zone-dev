@@ -128,7 +128,7 @@ export default function SmartPlanSection({
         </motion.div>
 
         <div className="flex-1 min-w-0 text-left">
-          <p className="text-[11px] font-bold uppercase tracking-[1px] text-[var(--az-accent)]">Smart Plan</p>
+          <p className="text-[12px] font-bold uppercase tracking-[1px] text-[var(--az-accent)]">Smart Plan</p>
           <p className="text-[13px] font-semibold text-[var(--az-text-1)] mt-0.5 truncate">
             {!hasContent
               ? '✅ All clear — no active tasks'
@@ -141,16 +141,16 @@ export default function SmartPlanSection({
 
         <div className="flex items-center gap-2 flex-shrink-0">
           {plan.dueTodayCount > 0 && (
-            <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[var(--az-accent-bg)] text-[var(--az-accent)] border border-[var(--az-accent-border)]">
+            <span className="px-2 py-0.5 rounded-md text-[12px] font-bold bg-[var(--az-accent-bg)] text-[var(--az-accent)] border border-[var(--az-accent-border)]">
               {plan.dueTodayCount} today
             </span>
           )}
           {plan.overdueCount > 0 && (
-            <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[var(--az-danger-bg)] text-[var(--az-danger)] border border-[var(--az-danger-border)]">
+            <span className="px-2 py-0.5 rounded-md text-[12px] font-bold bg-[var(--az-danger-bg)] text-[var(--az-danger)] border border-[var(--az-danger-border)]">
               {plan.overdueCount} overdue
             </span>
           )}
-          <span className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--az-surface-2)] text-[var(--az-text-3)] border border-[var(--az-border)]">
+          <span className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] font-medium bg-[var(--az-surface-2)] text-[var(--az-text-3)] border border-[var(--az-border)]">
             {plan.completedThisWeek} ✓ week
           </span>
         </div>
@@ -184,7 +184,7 @@ export default function SmartPlanSection({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className="rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+                          className="rounded-md border px-2 py-0.5 text-[12px] font-semibold"
                           style={{
                             color: PRIORITIES[primaryTask.priority].textColor,
                             background: PRIORITIES[primaryTask.priority].bgColor,
@@ -194,7 +194,7 @@ export default function SmartPlanSection({
                           {PRIORITIES[primaryTask.priority].label}
                         </span>
                         {primaryTask.dueDate && (
-                          <span className="rounded-md border border-[var(--az-border)] bg-[var(--az-surface-2)] px-2 py-0.5 text-[11px] font-medium text-[var(--az-text-2)]">
+                          <span className="rounded-md border border-[var(--az-border)] bg-[var(--az-surface-2)] px-2 py-0.5 text-[12px] font-medium text-[var(--az-text-2)]">
                             {formatTaskDate(primaryTask.dueDate)}
                           </span>
                         )}
@@ -236,7 +236,7 @@ export default function SmartPlanSection({
               {/* More recommended tasks */}
               {plan.recommended.length > 1 && (
                 <div className="rounded-[var(--az-radius-lg)] border border-[var(--az-border)] bg-[var(--az-surface-1)] p-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--az-text-3)] mb-2">Also Consider</p>
+                  <p className="text-[12px] font-semibold uppercase tracking-wide text-[var(--az-text-3)] mb-2">Also Consider</p>
                   <div className="space-y-1">
                     {plan.recommended.slice(1).map((task) => (
                       <button
@@ -247,7 +247,7 @@ export default function SmartPlanSection({
                       >
                         <span className="h-1.5 w-1.5 rounded-full" style={{ background: PRIORITIES[task.priority].accentColor }} />
                         <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--az-text-2)]">{task.title}</span>
-                        <span className="text-[11px] text-[var(--az-text-4)]">{task.timeEstimate ? `${task.timeEstimate}m` : 'No estimate'}</span>
+                        <span className="text-[12px] text-[var(--az-text-4)]">{task.timeEstimate ? `${task.timeEstimate}m` : 'No estimate'}</span>
                       </button>
                     ))}
                   </div>
@@ -311,7 +311,7 @@ export default function SmartPlanSection({
 function Metric({ label, value, tone }: { label: string; value: string | number; tone: string }) {
   return (
     <div className="rounded-[var(--az-radius-lg)] border border-[var(--az-border)] bg-[var(--az-surface-2)] px-3 py-2">
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">{label}</p>
+      <p className="text-[12px] font-semibold uppercase tracking-wide text-[var(--az-text-3)]">{label}</p>
       <p className="mt-0.5 text-[17px] font-bold" style={{ color: tone }}>{value}</p>
     </div>
   );
@@ -332,12 +332,12 @@ function ReviewRow({
     <div className="flex items-center gap-2 rounded-[var(--az-radius-lg)] border border-[var(--az-border)] bg-[var(--az-surface-2)] px-3 py-2">
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-semibold text-[var(--az-text-1)]">{task.title}</p>
-        <p className="mt-0.5 text-[11px] text-[var(--az-text-3)]">{task.dueDate ? `Due ${task.dueDate}` : 'Inbox task'}</p>
+        <p className="mt-0.5 text-[12px] text-[var(--az-text-3)]">{task.dueDate ? `Due ${task.dueDate}` : 'Inbox task'}</p>
       </div>
-      <button onClick={onPrimary} className="rounded-[var(--az-radius-md)] bg-[var(--az-accent)] px-2.5 py-1.5 text-[11px] font-semibold text-white">
+      <button onClick={onPrimary} className="rounded-[var(--az-radius-md)] bg-[var(--az-accent)] px-2.5 py-1.5 text-[12px] font-semibold text-white">
         {actionLabel}
       </button>
-      <button onClick={onSecondary} className="rounded-[var(--az-radius-md)] border border-[var(--az-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--az-text-3)] hover:text-[var(--az-text-1)]">
+      <button onClick={onSecondary} className="rounded-[var(--az-radius-md)] border border-[var(--az-border)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--az-text-3)] hover:text-[var(--az-text-1)]">
         Archive
       </button>
     </div>

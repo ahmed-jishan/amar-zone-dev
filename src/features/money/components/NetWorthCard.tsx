@@ -65,7 +65,7 @@ export default function NetWorthCard({ wallets, savingsGoals, loans, assets, cur
       {netWorth.totalAssets > 0 && (
         <div className="mt-4">
           <div className="flex items-center gap-2 mb-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>Assets</span>
+            <span className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>Assets</span>
             <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ background: 'var(--mon-surface-3)' }}>
               <div
                 className="h-full rounded-full transition-all duration-700"
@@ -75,11 +75,11 @@ export default function NetWorthCard({ wallets, savingsGoals, loans, assets, cur
                 }}
               />
             </div>
-            <span className="text-[10px] font-semibold" style={{ color: 'var(--mon-text-3)' }}>{formatCurrency(netWorth.totalAssets, currencySymbol)}</span>
+            <span className="text-[12px] font-semibold" style={{ color: 'var(--mon-text-3)' }}>{formatCurrency(netWorth.totalAssets, currencySymbol)}</span>
           </div>
           {netWorth.totalLiabilities > 0 && (
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>Liabilities</span>
+              <span className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>Liabilities</span>
               <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ background: 'var(--mon-surface-3)' }}>
                 <div
                   className="h-full rounded-full transition-all duration-700"
@@ -89,7 +89,7 @@ export default function NetWorthCard({ wallets, savingsGoals, loans, assets, cur
                   }}
                 />
               </div>
-              <span className="text-[10px] font-semibold" style={{ color: 'var(--mon-text-3)' }}>{formatCurrency(netWorth.totalLiabilities, currencySymbol)}</span>
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--mon-text-3)' }}>{formatCurrency(netWorth.totalLiabilities, currencySymbol)}</span>
             </div>
           )}
         </div>
@@ -106,10 +106,10 @@ function MetricCard({ label, value, color, icon, sub }: { label: string; value: 
     >
       <div className="flex items-center gap-2 mb-2">
         <span className="text-sm">{icon}</span>
-        <p className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>{label}</p>
+        <p className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>{label}</p>
       </div>
       <p className="text-[17px] font-black tabular-nums truncate" style={{ color }}>{value}</p>
-      <p className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--mon-text-3)' }}>{sub}</p>
+      <p className="text-[12px] mt-0.5 truncate" style={{ color: 'var(--mon-text-3)' }}>{sub}</p>
     </div>
   )
 }

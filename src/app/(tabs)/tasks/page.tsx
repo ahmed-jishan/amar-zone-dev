@@ -8,6 +8,7 @@ import QuickAddSheet from './components/QuickAdd/QuickAddSheet';
 import FocusCard from './components/FocusCard/FocusCard';
 import SmartPlanSection from './components/SmartPlanSection/SmartPlanSection';
 import TaskList from './components/TaskList/TaskList';
+import EmptyState from './components/EmptyState/EmptyState';
 import { useTaskFilters } from './hooks/useTaskFilters';
 import { useTaskAnalytics } from './hooks/useTaskAnalytics';
 import { useLocalDay } from './hooks/useLocalDay';
@@ -21,6 +22,9 @@ import { taskLinkIntent } from './utils/taskLinks';
 import { matchesTaskSearch } from './utils/taskBatch';
 import TabErrorBoundary from '@/components/shared/TabErrorBoundary';
 import TaskDialog, { TaskDialogFocus, taskOverlayOpen } from './components/TaskDialog/TaskDialog';
+import type { SwipeAction } from './components/TaskCard/useCardSwipe';
+import { offsetDay } from '@/lib/utils/helpers';
+import { triggerHaptic } from '@/lib/native/haptics';
 import './tasks.css';
 import './task-workroom.css';
 
@@ -50,6 +54,7 @@ function TasksPageInner() {
   const [notice, setNotice] = useState('');
   const [savedTask, setSavedTask] = useState<string | null>(null);
   const [focusError, setFocusError] = useState('');
+  const [swiped, setSwiped] = useState<{ text: string; undo?: () => void } | null>(null);
   const workspaceFocus = useRef<HTMLElement | null>(null);
   const day = useLocalDay();
   const { filter, setFilter, filteredTasks } = useTaskFilters(tasks);
@@ -136,6 +141,38 @@ function TasksPageInner() {
       }
     });
   }, [query, filteredTasks, sort]);
+  const firstUse = !tasks.length && filter === 'all' && !query.trim();
+  const swipe = useCallback((task: Task, action: SwipeAction) => {
+    const state = useTaskStore.getState();
+    const before = state.undoStack[0];
+    try {
+      state.updateTask(task.id, action === 'complete' ? { completed: true } : { status: 'upcoming', dueDate: offsetDay(day, 1) });
+    } catch (error) {
+      if (!(error instanceof DurableStorageError)) throw error;
+      setSwiped(null); setNotice(error.message); return;
+    }
+    const entry = useTaskStore.getState().undoStack[0];
+    if (!entry || entry === before) return;
+    void triggerHaptic('success');
+    setSwiped({ text: action === 'complete' ? (bn ? 'কাজ সম্পন্ন হয়েছে।' : 'Task completed.') : (bn ? 'আগামীকালের জন্য রাখা হয়েছে।' : 'Moved to tomorrow.'), undo: () => {
+      const latest = useTaskStore.getState();
+      // Never undo an unrelated, newer change.
+      if (latest.undoStack[0] !== entry) { setSwiped({ text: bn ? 'এরপর অন্য পরিবর্তন হয়েছে, তাই ফেরানো যায়নি।' : 'A newer change prevents this undo.' }); return; }
+      try { latest.undo(); setSwiped(null); }
+      catch (error) { if (!(error instanceof DurableStorageError)) throw error; setSwiped({ text: error.message }); }
+    } });
+  }, [bn, day]);
+  const toggle = useCallback((id: string) => {
+    const state = useTaskStore.getState();
+    const task = state.tasks.find(t => t.id === id);
+    if (task && !task.completed && task.status !== 'archived') swipe(task, 'complete');
+    else { setSwiped(null); state.toggleTask(id); }
+  }, [swipe]);
+  useEffect(() => {
+    if (!swiped) return;
+    const timer = window.setTimeout(() => setSwiped(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [swiped]);
   const canSelect = filter !== 'archived' && view !== 'timeline';
   useEffect(() => {
     if (!selecting) return;
@@ -157,14 +194,17 @@ function TasksPageInner() {
       {savedTask && tasks.some(task => task.id === savedTask) && <div className="az-workroom-saved" role="status"><span>{bn ? 'কাজ সেভ হয়েছে।' : 'Task saved.'}</span>
         <button type="button" className="az-dialog-secondary" onClick={() => { setOverlay({ type: 'details', id: savedTask }); setSavedTask(null); }}>{bn ? 'সেভ করা কাজ দেখুন' : 'View saved task'}</button>
       </div>}
-      <TaskFilters bn={bn} activeFilter={filter} count={display.length} onFilterChange={setFilter} onOptions={() => setOverlay({ type: 'options' })} />
+      {!firstUse && <TaskFilters bn={bn} activeFilter={filter} count={display.length} onFilterChange={setFilter} onOptions={() => setOverlay({ type: 'options' })} />}
       <SmartPlanSection tasks={tasks} onFocus={startFocus} onOpenDetails={openDetails} onShowToday={() => setFilter('today')}
         onCarryForward={(t) => store.updateTask(t.id, { status: 'today', dueDate: day })} onArchive={(t) => store.archiveTask(t.id)} />
-      {filter === 'archived' ? <ArchivedTasks tasks={display} /> : view === 'timeline' ? <Timeline tasks={display} bn={bn} onToggle={store.toggleTask} onOpenDetails={openDetails} />
-        : view === 'board' ? <TaskBoard tasks={display} filter={filter} onToggle={store.toggleTask} onFocus={startFocus} onOpenDetails={openDetails} />
-        : <TaskList tasks={display} filter={filter} onToggle={store.toggleTask} onFocus={startFocus} onOpenDetails={openDetails}
+      {firstUse ? <EmptyState /> : filter === 'archived' ? <ArchivedTasks tasks={display} /> : view === 'timeline' ? <Timeline tasks={display} bn={bn} onToggle={toggle} onOpenDetails={openDetails} />
+        : view === 'board' ? <TaskBoard tasks={display} filter={filter} onToggle={toggle} onFocus={startFocus} onOpenDetails={openDetails} />
+        : <TaskList tasks={display} filter={filter} onToggle={toggle} onSwipe={swipe} onFocus={startFocus} onOpenDetails={openDetails}
           onReorder={sort === 'manual' && filter === 'all' && !query.trim() && !selecting ? store.reorderTasks : undefined} />}
     </div>
+    {swiped && <div className="az-undo-bar" role="status"><span>{swiped.text}</span>
+      {swiped.undo && <button type="button" onClick={swiped.undo}>{bn ? 'ফেরান' : 'Undo'}</button>}
+    </div>}
     {detailsTask && <TaskDetailsModal key={detailsTask.id} task={detailsTask} onClose={closeOverlay} />}
     {overlay?.type === 'activity' && <TaskActivitySheet tasks={tasks} bn={bn} onClose={closeOverlay} />}
     {overlay?.type === 'add' && <QuickAddSheet onClose={closeOverlay} onSaved={id => { setSavedTask(id); closeOverlay(); }} />}

@@ -105,7 +105,7 @@ export default function NoteAnalytics() {
             const height = maxMonthly > 0 ? (count / maxMonthly) * 100 : 0
             return (
               <div key={key} className="flex-1 flex flex-col items-center gap-1">
-                <span className="text-[10px] font-bold text-[var(--hm-text)]">{count}</span>
+                <span className="text-[12px] font-bold text-[var(--hm-text)]">{count}</span>
                 <div
                   className="w-full rounded-t-md transition-all"
                   style={{
@@ -114,7 +114,7 @@ export default function NoteAnalytics() {
                     opacity: 0.5 + (count / Math.max(maxMonthly, 1)) * 0.5,
                   }}
                 />
-                <span className="text-[9px] text-[var(--hm-muted)]">{monthLabels[i]}</span>
+                <span className="text-[12px] text-[var(--hm-muted)]">{monthLabels[i]}</span>
               </div>
             )
           })}
@@ -131,7 +131,7 @@ export default function NoteAnalytics() {
             {analytics.topTags.map(({ tag, count }) => (
               <span key={tag} className="hm-note-tag flex items-center gap-1">
                 #{tag}
-                <span className="text-[9px] opacity-60">({count})</span>
+                <span className="text-[12px] opacity-60">({count})</span>
               </span>
             ))}
           </div>
@@ -145,21 +145,21 @@ export default function NoteAnalytics() {
             <Archive size={14} />
           </div>
           <div className="text-lg font-bold text-[var(--hm-text)]">{analytics.archivedCount}</div>
-          <div className="text-[10px] text-[var(--hm-muted)]">Archived</div>
+          <div className="text-[12px] text-[var(--hm-muted)]">Archived</div>
         </div>
         <div className="hm-glass-card text-center py-3">
           <div className="flex items-center justify-center gap-1 text-[var(--hm-red)] mb-1">
             <Trash2 size={14} />
           </div>
           <div className="text-lg font-bold text-[var(--hm-text)]">{analytics.trashedCount}</div>
-          <div className="text-[10px] text-[var(--hm-muted)]">Trashed</div>
+          <div className="text-[12px] text-[var(--hm-muted)]">Trashed</div>
         </div>
         <div className="hm-glass-card text-center py-3">
           <div className="flex items-center justify-center gap-1 text-[var(--hm-amber)] mb-1">
             <BookOpen size={14} />
           </div>
           <div className="text-lg font-bold text-[var(--hm-text)]">{analytics.notesThisWeek}</div>
-          <div className="text-[10px] text-[var(--hm-muted)]">This Week</div>
+          <div className="text-[12px] text-[var(--hm-muted)]">This Week</div>
         </div>
       </div>
     </div>

@@ -105,7 +105,7 @@ export default function Dashboard({ tasks, bn }: Props) {
                   style={{ height: `${d.createdHeight}%`, backgroundColor: 'var(--az-accent)' }}
                 />
               </div>
-              {period === 'week' && <span className="text-[11px] font-medium text-[var(--az-text-3)]">{d.day}</span>}
+              {period === 'week' && <span className="text-[12px] font-medium text-[var(--az-text-3)]">{d.day}</span>}
             </div>
           ))}
         </div>
@@ -161,9 +161,9 @@ function StatCard({
 }) {
   return (
     <div className="p-4 rounded-[var(--az-radius-xl)] bg-[var(--az-surface-1)] border border-[var(--az-border)] hover:border-[var(--az-border-hover)] transition-all duration-300 hover:shadow-[var(--az-shadow-sm)]">
-      <div className="text-[11px] font-semibold text-[var(--az-text-3)] uppercase tracking-wide mb-1">{label}</div>
+      <div className="text-[12px] font-semibold text-[var(--az-text-3)] uppercase tracking-wide mb-1">{label}</div>
       <div className="text-[24px] font-bold text-[var(--az-text-1)] leading-tight">{value}</div>
-      <div className="mt-1 text-[11px] text-[var(--az-text-3)] flex items-center gap-1">
+      <div className="mt-1 text-[12px] text-[var(--az-text-3)] flex items-center gap-1">
         <span className="font-semibold" style={{ color }}>{trend}</span>
         <span>{trendLabel}</span>
       </div>

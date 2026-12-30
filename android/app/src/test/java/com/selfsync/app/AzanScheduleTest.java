@@ -1,5 +1,6 @@
 package com.selfsync.app;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.time.Instant;
@@ -15,6 +16,20 @@ public class AzanScheduleTest {
 
     private static void check(boolean value, String message) {
         assertTrue(message, value);
+    }
+
+    @Test public void onlyAPrayersOwnAlertCanBeMarked() {
+        assertTrue(AzanSchedule.markable("prayer:2026-12-30:fajr:azan"));
+        for (String id : new String[] { null, "", "prayer:2026-12-30:fajr:reminder", "prayer:2026-12-30:witr:azan", "x:prayer:2026-12-30:fajr:azan" }) {
+            assertTrue(!AzanSchedule.markable(id));
+        }
+    }
+
+    @Test public void showsTwelveHourTimes() {
+        assertEquals("12:05 AM", AzanSchedule.clock12("00:05"));
+        assertEquals("5:52 AM", AzanSchedule.clock12("05:52"));
+        assertEquals("12:00 PM", AzanSchedule.clock12("12:00"));
+        assertEquals("5:21 PM", AzanSchedule.clock12("17:21"));
     }
 
     @Test public void rollsOverOnceAndHonoursQuietHours() {

@@ -15,6 +15,7 @@ interface TransactionFilterBarProps {
   onReset: () => void
   sort: MoneySortMode
   onSort: (sort: MoneySortMode) => void
+  bn?: boolean
 }
 
 type ActivePanel = 'categories' | 'wallet' | 'date' | 'amount' | null
@@ -25,7 +26,7 @@ export default function TransactionFilterBar({
   filter,
   onChange,
   onReset,
-  sort, onSort,
+  sort, onSort, bn = false,
 }: TransactionFilterBarProps) {
   const haptics = useMoneyHaptics()
   const [activePanel, setActivePanel] = useState<ActivePanel>(null)
@@ -60,10 +61,10 @@ export default function TransactionFilterBar({
   }, [transactions])
 
   const panels: { key: ActivePanel; icon: React.ReactNode; label: string; active: boolean }[] = [
-    { key: 'categories', icon: <SlidersHorizontal size={14} />, label: 'Category', active: filter.categories.length > 0 },
-    { key: 'wallet', icon: <Wallet size={14} />, label: 'Wallet', active: !!filter.walletId },
-    { key: 'date', icon: <Calendar size={14} />, label: 'Date', active: !!(filter.dateFrom || filter.dateTo) },
-    { key: 'amount', icon: <SlidersHorizontal size={14} />, label: 'Amount', active: !!(filter.minAmount || filter.maxAmount) },
+    { key: 'categories', icon: <SlidersHorizontal size={14} />, label: bn ? 'বিভাগ' : 'Category', active: filter.categories.length > 0 },
+    { key: 'wallet', icon: <Wallet size={14} />, label: bn ? 'ওয়ালেট' : 'Wallet', active: !!filter.walletId },
+    { key: 'date', icon: <Calendar size={14} />, label: bn ? 'তারিখ' : 'Date', active: !!(filter.dateFrom || filter.dateTo) },
+    { key: 'amount', icon: <SlidersHorizontal size={14} />, label: bn ? 'অঙ্ক' : 'Amount', active: !!(filter.minAmount || filter.maxAmount) },
   ]
 
   return (
@@ -77,8 +78,8 @@ export default function TransactionFilterBar({
             type="text"
             value={filter.query}
             onChange={e => onChange({ ...filter, query: e.target.value })}
-            placeholder="Search transactions..."
-            aria-label="Search transactions"
+            placeholder={bn ? 'লেনদেন খুঁজুন...' : 'Search transactions...'}
+            aria-label={bn ? 'লেনদেন খুঁজুন' : 'Search transactions'}
             className="w-full rounded-[var(--mon-radius-lg)] pl-9 pr-3 py-2.5 text-[13px] font-medium outline-none transition-all duration-200"
             style={{
               background: 'var(--mon-surface-2)',
@@ -88,6 +89,7 @@ export default function TransactionFilterBar({
           />
           {filter.query && (
             <button
+              type="button" aria-label={bn ? 'খোঁজা মুছুন' : 'Clear search'}
               onClick={() => onChange({ ...filter, query: '' })}
               className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded-full transition-colors"
               style={{ color: 'var(--mon-text-3)' }}
@@ -97,16 +99,17 @@ export default function TransactionFilterBar({
           )}
         </div>
 
-        <label className="text-xs">Sort by
+        <label className="text-xs">{bn ? 'সাজান' : 'Sort by'}
           <select value={sort} onChange={e => onSort(e.target.value as MoneySortMode)} className="block rounded-md bg-[var(--mon-surface-2)] py-1">
-            <option value="date">Newest date</option>
-            <option value="amount">Largest amount</option>
-            <option value="category">Category A-Z</option>
+            <option value="date">{bn ? 'নতুন তারিখ আগে' : 'Newest date'}</option>
+            <option value="amount">{bn ? 'বড় অঙ্ক আগে' : 'Largest amount'}</option>
+            <option value="category">{bn ? 'বিভাগ অনুযায়ী' : 'Category A-Z'}</option>
           </select>
         </label>
         {/* Active filter count badge */}
         {activeCount > 0 && (
           <button
+            type="button" aria-label={bn ? 'সব ফিল্টার মুছুন' : 'Clear all filters'}
             onClick={handleReset}
             className="flex items-center gap-1 px-3 py-2.5 rounded-[var(--mon-radius-lg)] text-[12px] font-semibold transition-all active:scale-[0.97]"
             style={{
@@ -128,7 +131,7 @@ export default function TransactionFilterBar({
           <button
             key={type}
             onClick={() => { haptics.tap(); onChange({ ...filter, type }) }}
-            className="flex-shrink-0 px-3.5 py-1.5 rounded-full text-[11px] font-bold transition-all active:scale-[0.96]"
+            className="flex-shrink-0 px-3.5 py-1.5 rounded-full text-[12px] font-bold transition-all active:scale-[0.96]"
             style={{
               background: filter.type === type
                 ? type === 'income' ? 'var(--mon-income-bg)' : type === 'expense' ? 'var(--mon-expense-bg)' : 'var(--mon-surface-1)'
@@ -143,7 +146,7 @@ export default function TransactionFilterBar({
                 : 'var(--mon-text-3)',
             }}
           >
-            {type === 'all' ? 'All' : type === 'income' ? 'Income' : 'Expense'}
+            {type === 'all' ? (bn ? 'সব' : 'All') : type === 'income' ? (bn ? 'আয়' : 'Income') : (bn ? 'খরচ' : 'Expense')}
           </button>
         ))}
 
@@ -152,7 +155,7 @@ export default function TransactionFilterBar({
           <button
             key={p.key}
             onClick={() => { haptics.tap(); setActivePanel(activePanel === p.key ? null : p.key) }}
-            className="flex items-center gap-1.5 flex-shrink-0 px-3.5 py-1.5 rounded-full text-[11px] font-bold transition-all active:scale-[0.96]"
+            className="flex items-center gap-1.5 flex-shrink-0 px-3.5 py-1.5 rounded-full text-[12px] font-bold transition-all active:scale-[0.96]"
             style={{
               background: p.active ? 'var(--mon-gold-bg)' : 'var(--mon-surface-2)',
               border: `1px solid ${p.active ? 'var(--mon-gold-glow)' : 'var(--mon-border)'}`,
@@ -184,7 +187,7 @@ export default function TransactionFilterBar({
                   <button
                     key={cat}
                     onClick={() => toggleCategory(cat)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all active:scale-[0.96]"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold transition-all active:scale-[0.96]"
                     style={{
                       background: selected ? `${meta.color}20` : 'var(--mon-surface-2)',
                       border: `1px solid ${selected ? meta.color : 'var(--mon-border)'}`,
@@ -192,7 +195,7 @@ export default function TransactionFilterBar({
                     }}
                   >
                     <span>{meta.icon}</span>
-                    {meta.labelEn}
+                    {bn ? meta.labelBn : meta.labelEn}
                     {selected && <X size={12} />}
                   </button>
                 )
@@ -205,20 +208,20 @@ export default function TransactionFilterBar({
             <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => { haptics.tap(); onChange({ ...filter, walletId: null }) }}
-                className="px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all active:scale-[0.96]"
+                className="px-3 py-1.5 rounded-full text-[12px] font-semibold transition-all active:scale-[0.96]"
                 style={{
                   background: !filter.walletId ? 'var(--mon-surface-2)' : 'transparent',
                   border: `1px solid ${!filter.walletId ? 'var(--mon-border-hover)' : 'var(--mon-border)'}`,
                   color: !filter.walletId ? 'var(--mon-text-1)' : 'var(--mon-text-3)',
                 }}
               >
-                All Wallets
+                {bn ? 'সব ওয়ালেট' : 'All Wallets'}
               </button>
               {wallets.map(w => (
                 <button
                   key={w.id}
                   onClick={() => { haptics.tap(); onChange({ ...filter, walletId: w.id }) }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all active:scale-[0.96]"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold transition-all active:scale-[0.96]"
                   style={{
                     background: filter.walletId === w.id ? 'var(--mon-gold-bg)' : 'var(--mon-surface-2)',
                     border: `1px solid ${filter.walletId === w.id ? 'var(--mon-gold-glow)' : 'var(--mon-border)'}`,
@@ -236,23 +239,25 @@ export default function TransactionFilterBar({
           {activePanel === 'date' && (
             <div className="flex items-center gap-3">
               <div className="flex-1">
-                <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--mon-text-4)' }}>From</label>
+                <label className="block text-[12px] font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--mon-text-4)' }}>{bn ? 'শুরু' : 'From'}</label>
                 <input
                   type="date"
+                  aria-label={bn ? 'শুরুর তারিখ' : 'From date'}
                   value={filter.dateFrom}
                   onChange={e => onChange({ ...filter, dateFrom: e.target.value })}
                   className="w-full rounded-[var(--mon-radius-md)] px-3 py-2 text-[12px] font-medium outline-none"
-                  style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)', colorScheme: 'dark' }}
+                  style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)'}}
                 />
               </div>
               <div className="flex-1">
-                <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--mon-text-4)' }}>To</label>
+                <label className="block text-[12px] font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--mon-text-4)' }}>{bn ? 'শেষ' : 'To'}</label>
                 <input
                   type="date"
+                  aria-label={bn ? 'শেষ তারিখ' : 'To date'}
                   value={filter.dateTo}
                   onChange={e => onChange({ ...filter, dateTo: e.target.value })}
                   className="w-full rounded-[var(--mon-radius-md)] px-3 py-2 text-[12px] font-medium outline-none"
-                  style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)', colorScheme: 'dark' }}
+                  style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)'}}
                 />
               </div>
             </div>
@@ -262,11 +267,12 @@ export default function TransactionFilterBar({
           {activePanel === 'amount' && (
             <div className="flex items-center gap-3">
               <div className="flex-1">
-                <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--mon-text-4)' }}>Min</label>
+                <label className="block text-[12px] font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--mon-text-4)' }}>{bn ? 'সর্বনিম্ন' : 'Min'}</label>
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
                   placeholder="0"
+                  aria-label={bn ? 'সর্বনিম্ন অঙ্ক' : 'Minimum amount'}
                   value={filter.minAmount}
                   onChange={e => onChange({ ...filter, minAmount: e.target.value })}
                   className="w-full rounded-[var(--mon-radius-md)] px-3 py-2 text-[12px] font-medium outline-none"
@@ -274,11 +280,12 @@ export default function TransactionFilterBar({
                 />
               </div>
               <div className="flex-1">
-                <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--mon-text-4)' }}>Max</label>
+                <label className="block text-[12px] font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--mon-text-4)' }}>{bn ? 'সর্বোচ্চ' : 'Max'}</label>
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
                   placeholder="99999"
+                  aria-label={bn ? 'সর্বোচ্চ অঙ্ক' : 'Maximum amount'}
                   value={filter.maxAmount}
                   onChange={e => onChange({ ...filter, maxAmount: e.target.value })}
                   className="w-full rounded-[var(--mon-radius-md)] px-3 py-2 text-[12px] font-medium outline-none"

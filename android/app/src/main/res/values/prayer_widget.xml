@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prayer_widget_name">SelfSync next prayer alert</string>
+    <string name="prayer_widget_description">The next prayer you have an alert for. No location is shown.</string>
+    <string name="prayer_widget_label">Next prayer alert</string>
+    <string name="prayer_widget_empty">Turn on prayer alerts in SelfSync</string>
+</resources>

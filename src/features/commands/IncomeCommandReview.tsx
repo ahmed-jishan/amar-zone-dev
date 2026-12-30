@@ -1,5 +1,6 @@
 'use client'
 
+import { moneyLocale } from '@/features/money/utils'
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { ArrowDownLeft, Check, Undo2 } from 'lucide-react'
@@ -28,7 +29,7 @@ export default function IncomeCommandReview({ bn, command, onEdit, onNext, onDis
   const wallet = choices.find(candidate => candidate.id === draft.walletId)
   const currency = draft.amountCurrency
   const locale = bn ? 'bn-BD' : 'en-BD'
-  const money = (value: number, code: string) => new Intl.NumberFormat(locale, { style: 'currency', currency: code }).format(value)
+  const money = (value: number, code: string) => new Intl.NumberFormat(moneyLocale(code, bn), { style: 'currency', currency: code }).format(value)
 
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }) }, [receipt, undone])
 

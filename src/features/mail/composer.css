@@ -46,7 +46,7 @@
 }
 .letter-imprint { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; gap: .1rem .5rem; color: var(--letter-teal); }
 .letter-imprint span { font: 700 1.05rem var(--letter-serif); }
-.letter-imprint small { color: var(--letter-muted); font-size: .74rem; }
+.letter-imprint small { color: var(--letter-muted); font-size: .75rem; }
 .letter-imprint i { width: 1rem; height: 1px; background: var(--letter-teal); }
 .letter-close, .letter-btn, .letter-copies {
   display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
@@ -59,7 +59,7 @@
 :is(.post-compose, .post-drafts) :is(button, input, textarea):focus-visible { outline: 2px solid var(--letter-teal); outline-offset: -2px; }
 .letter-sheet { overflow-y: auto; min-height: 0; padding: 1.2rem clamp(1rem, 4vw, 1.8rem) 1rem; overscroll-behavior: contain; }
 .letter-kicker, .letter-bodylabel {
-  font-size: .7rem; line-height: 1.55; font-weight: 700; letter-spacing: .12em;
+  font-size: .75rem; line-height: 1.55; font-weight: 700; letter-spacing: .12em;
   text-transform: uppercase; color: var(--letter-teal);
 }
 :lang(bn) > .letter-kicker, :lang(bn) .letter-kicker, :lang(bn) .letter-bodylabel { letter-spacing: normal; }

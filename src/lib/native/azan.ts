@@ -21,7 +21,18 @@ export interface PrayerAlarmCoverage {
 
 const AzanNative = registerPlugin<{
   replacePlan(options: { items: PrayerAlarm[]; quietStart?: string; quietEnd?: string; coverage?: PrayerAlarmCoverage }): Promise<unknown>;
+  readMarks(): Promise<{ ids?: unknown }>;
+  clearMarks(options: { ids: string[] }): Promise<void>;
 }>('AzanNative');
+
+/** Hands "Prayed on time" answers to the log, and forgets them only after they were saved. */
+export async function collectPrayerMarks(save: (ids: string[]) => void, bridge: Pick<typeof AzanNative, 'readMarks' | 'clearMarks'> = AzanNative) {
+  const { ids } = await bridge.readMarks();
+  const marks = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+  if (!marks.length) return;
+  save(marks);
+  await bridge.clearMarks({ ids: marks });
+}
 
 export function isNativeAzanSupported() {
   return typeof window !== 'undefined' && Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform();

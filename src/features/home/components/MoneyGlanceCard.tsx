@@ -1,5 +1,6 @@
 'use client'
 
+import { moneyLocale } from '@/features/money/utils'
 import { useMemo } from 'react'
 import Link from 'next/link'
 import { useMoneyStore } from '@/features/money/store/moneyStore'
@@ -13,7 +14,7 @@ export default function MoneyGlanceCard({ bn, today }: { bn: boolean; today: str
   const currency = useSettingsStore((s) => s.currency)
   const { daily, count, unassigned, budget } = useMemo(() => selectTodayMoney(transactions, wallets, budgets, today, currency), [transactions, wallets, budgets, today, currency])
   const locale = bn ? 'bn-BD' : 'en-BD'
-  const amount = (n: number, code: string) => n.toLocaleString(locale, { style: 'currency', currency: code, currencyDisplay: code === 'BDT' ? 'narrowSymbol' : 'code', minimumFractionDigits: 0, maximumFractionDigits: 2 })
+  const amount = (n: number, code: string) => n.toLocaleString(moneyLocale(code, bn), { style: 'currency', currency: code, currencyDisplay: code === 'BDT' ? 'narrowSymbol' : 'code', minimumFractionDigits: 0, maximumFractionDigits: 2 })
   return (
     <section className="today-card" aria-labelledby="today-money">
       <div className="today-card-head"><h2 id="today-money">{bn ? 'আজকের খরচ' : 'Spending today'}</h2><Link className="today-link" href="/money/?action=expense" prefetch={false}>{bn ? '+ খরচ' : '+ Expense'}</Link></div>

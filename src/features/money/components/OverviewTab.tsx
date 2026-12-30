@@ -13,7 +13,7 @@ export default function OverviewTab({
     <div className="space-y-5">
       {/* Weekly Chart */}
       <div className="p-4 rounded-[var(--mon-radius-xl)]" style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)' }}>
-        <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px] mb-4" style={{ color: 'var(--mon-text-3)' }}>Last 7 days</h3>
+        <h3 className="text-[12px] font-semibold uppercase tracking-[1.2px] mb-4" style={{ color: 'var(--mon-text-3)' }}>Last 7 days</h3>
         <div className="flex items-end justify-between gap-2 h-28">
           {weekData.map((d: any, i: number) => (
             <div key={d.day} className="flex-1 flex flex-col items-center gap-1.5">
@@ -25,15 +25,15 @@ export default function OverviewTab({
                   style={{ height: `${(d.expense / maxWeekVal) * 100}%`, background: 'var(--mon-expense)', opacity: 0.7, minHeight: d.expense > 0 ? 2 : 0, animation: `mon-chart-grow 500ms ease-out ${i * 60 + 30}ms both`, transformOrigin: 'bottom' }}
                 />
               </div>
-              <span className="text-[10px] font-medium" style={{ color: 'var(--mon-text-3)' }}>{d.day}</span>
+              <span className="text-[12px] font-medium" style={{ color: 'var(--mon-text-3)' }}>{d.day}</span>
             </div>
           ))}
         </div>
         <div className="flex items-center justify-center gap-4 mt-3">
-          <span className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--mon-text-3)' }}>
+          <span className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--mon-text-3)' }}>
             <span className="w-2 h-2 rounded-full" style={{ background: 'var(--mon-income)' }} /> Income
           </span>
-          <span className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--mon-text-3)' }}>
+          <span className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--mon-text-3)' }}>
             <span className="w-2 h-2 rounded-full" style={{ background: 'var(--mon-expense)' }} /> Expense
           </span>
         </div>
@@ -43,7 +43,7 @@ export default function OverviewTab({
       {Object.keys(spendingByCategory).length > 0 && (
         <div>
           <div className="mon-sticky-header">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>{t.categoryBreakdown}</h3>
+            <h3 className="text-[12px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>{t.categoryBreakdown}</h3>
           </div>
           <div className="flex flex-col gap-3">
             {Object.entries(spendingByCategory).sort(([, a]: any, [, b]: any) => b - a).map(([cat, amt]: any, i: number) => {
@@ -60,7 +60,7 @@ export default function OverviewTab({
                     <div className="h-[3px] rounded-full overflow-hidden" style={{ background: 'var(--mon-surface-3)' }}>
                       <div className="h-full rounded-full" style={{ width: `${pct}%`, background: m.color, transition: 'width 0.8s cubic-bezier(0.34,1.1,0.64,1)' }} />
                     </div>
-                    <span className="text-[10px] mt-0.5 block" style={{ color: 'var(--mon-text-3)' }}>{Math.round(pct)}%</span>
+                    <span className="text-[12px] mt-0.5 block" style={{ color: 'var(--mon-text-3)' }}>{Math.round(pct)}%</span>
                   </div>
                 </div>
               )
@@ -72,20 +72,20 @@ export default function OverviewTab({
       {/* Financial Health */}
       <div className="p-4 rounded-[var(--mon-radius-xl)]" style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)' }}>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>{t.financialHealth}</h3>
+          <h3 className="text-[12px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>{t.financialHealth}</h3>
           <span className="text-[20px] font-black" style={{ color: healthScore >= 70 ? 'var(--mon-income)' : healthScore >= 40 ? 'var(--mon-gold)' : 'var(--mon-expense)' }}>{healthScore}</span>
         </div>
         <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--mon-surface-3)' }}>
           <div className="h-full rounded-full transition-all duration-1000" style={{ width: `${healthScore}%`, background: 'linear-gradient(90deg, var(--mon-expense), var(--mon-gold), var(--mon-income))' }} />
         </div>
-        <div className="flex justify-between mt-2 text-[10px]" style={{ color: 'var(--mon-text-3)' }}><span>Needs Work</span><span>Healthy</span></div>
+        <div className="flex justify-between mt-2 text-[12px]" style={{ color: 'var(--mon-text-3)' }}><span>Needs Work</span><span>Healthy</span></div>
       </div>
 
       {/* Insights */}
       {insights.filter((i: FinancialInsight) => !i.read).length > 0 && (
         <div>
           <div className="mon-sticky-header">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>{t.financialInsights}</h3>
+            <h3 className="text-[12px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>{t.financialInsights}</h3>
           </div>
           <div className="flex flex-col gap-2">
             {insights.filter((i: FinancialInsight) => !i.read).slice(0, 3).map((insight: FinancialInsight) => (
@@ -116,12 +116,12 @@ export default function OverviewTab({
         >
           <div className="flex-1 flex gap-0">
             <div className="flex-1">
-              <span className="text-[11px] block mb-1" style={{ color: 'var(--mon-text-3)' }}>{t.givenRemaining}</span>
+              <span className="text-[12px] block mb-1" style={{ color: 'var(--mon-text-3)' }}>{t.givenRemaining}</span>
               <span className="text-[16px] font-bold" style={{ color: 'var(--mon-income)' }}>{formatCurrency(totalLoanGiven, currency_symbol)}</span>
             </div>
             <div className="w-px mx-4" style={{ background: 'var(--mon-border)' }} />
             <div className="flex-1">
-              <span className="text-[11px] block mb-1" style={{ color: 'var(--mon-text-3)' }}>{t.takenRemaining}</span>
+              <span className="text-[12px] block mb-1" style={{ color: 'var(--mon-text-3)' }}>{t.takenRemaining}</span>
               <span className="text-[16px] font-bold" style={{ color: 'var(--mon-expense)' }}>{formatCurrency(totalLoanTaken, currency_symbol)}</span>
             </div>
           </div>
@@ -132,8 +132,8 @@ export default function OverviewTab({
       {/* Recent Transactions */}
       <div>
         <div className="mon-sticky-header flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>{t.recentTransactions}</h3>
-          <button onClick={() => onSetTab('transactions')} className="text-[11px] font-semibold" style={{ color: 'var(--mon-gold)' }}>{t.seeAll}</button>
+          <h3 className="text-[12px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>{t.recentTransactions}</h3>
+          <button onClick={() => onSetTab('transactions')} className="text-[12px] font-semibold" style={{ color: 'var(--mon-gold)' }}>{t.seeAll}</button>
         </div>
         {monthTxns.length === 0 ? (
           <EmptyState icon="📊" text={t.emptyTx} sub={t.emptySub} />
@@ -152,7 +152,7 @@ export default function OverviewTab({
 function EmptyState({ icon, text, sub }: { icon: string; text: string; sub: string }) {
   return (
     <div className="flex flex-col items-center justify-center py-14 text-center animate-[mon-scale-in_500ms_ease-out]">
-      <div className="w-16 h-16 rounded-[var(--mon-radius-xl)] flex items-center justify-center text-2xl mb-4 animate-[mon-float_4s_ease-in-out_infinite]"
+      <div className="w-16 h-16 rounded-[var(--mon-radius-xl)] flex items-center justify-center text-2xl mb-4 animate-[mon-float_4s_ease-in-out_3]"
         style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)' }}>
         {icon}
       </div>
@@ -172,7 +172,7 @@ function TransactionCard({ txn, index, currency_symbol, language, onDelete }: an
       <div className="w-10 h-10 rounded-xl flex items-center justify-center text-lg flex-shrink-0" style={{ background: m.bg }}>{m.icon}</div>
       <div className="flex-1 min-w-0">
         <p className="text-[14px] font-semibold truncate" style={{ color: 'var(--mon-text-1)' }}>{txn.note || (language === 'bn' ? m.labelBn : m.labelEn)}</p>
-        <p className="text-[11px]" style={{ color: 'var(--mon-text-3)' }}>{txn.date} / {language === 'bn' ? m.labelBn : m.labelEn}</p>
+        <p className="text-[12px]" style={{ color: 'var(--mon-text-3)' }}>{txn.date} / {language === 'bn' ? m.labelBn : m.labelEn}</p>
       </div>
       <div className="text-right">
         <p className={`text-[15px] font-bold ${isIncome ? '' : ''}`} style={{ color: isIncome ? 'var(--mon-income)' : 'var(--mon-expense)' }}>

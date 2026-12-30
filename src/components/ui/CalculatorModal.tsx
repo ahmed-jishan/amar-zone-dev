@@ -1059,7 +1059,7 @@ export default function CalculatorModal() {
                   {/* Memory indicator */}
                   {!isBinary && memory !== 0 && (
                     <div className="flex items-center gap-1 mt-1 justify-end">
-                      <span className="text-[10px] text-amber-400/60 uppercase tracking-wider font-medium">
+                      <span className="text-[12px] text-amber-400/60 uppercase tracking-wider font-medium">
                         M {formatNumber(memory)}
                       </span>
                     </div>
@@ -1075,7 +1075,7 @@ export default function CalculatorModal() {
                         key={base}
                         onClick={() => handleBinaryBaseChange(base)}
                         className={cn(
-                          "px-3 py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-colors",
+                          "px-3 py-1 rounded-lg text-[12px] font-semibold uppercase tracking-wider transition-colors",
                           base === binaryBase
                             ? "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"
                             : "bg-white/[0.04] text-white/40 border border-white/[0.05] hover:bg-white/[0.08]"
@@ -1105,7 +1105,7 @@ export default function CalculatorModal() {
                         key={base}
                         className="bg-white/[0.03] rounded-xl p-2 border border-white/[0.05]"
                       >
-                        <div className="text-[10px] text-white/30 uppercase tracking-wider mb-1">{base}</div>
+                        <div className="text-[12px] text-white/30 uppercase tracking-wider mb-1">{base}</div>
                         <div className="text-white text-sm font-mono truncate">
                           {binaryConversions[base]}
                         </div>

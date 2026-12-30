@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo } from 'react';
 import type { FilterKey, Task } from '../../types';
 import TaskSection from './TaskSection';
+import type { SwipeAction } from '../TaskCard/useCardSwipe';
 import EmptyState from '../EmptyState/EmptyState';
 import BulkActions from '../BulkActions/BulkActions';
 import { useTaskSections } from '../../hooks/useTaskSections';
@@ -16,9 +17,10 @@ interface Props {
   onFocus?: (task: Task) => void;
   onOpenDetails?: (task: Task) => void;
   onReorder?: (orderedIds: string[]) => void;
+  onSwipe?: (task: Task, action: SwipeAction) => void;
 }
 
-export default function TaskList({ tasks, filter, onToggle, onFocus, onOpenDetails, onReorder }: Props) {
+export default function TaskList({ tasks, filter, onToggle, onFocus, onOpenDetails, onReorder, onSwipe }: Props) {
   const sections = useTaskSections(tasks);
   const hasAny = Object.values(sections).some((s) => s.length > 0);
   const bn = useSettingsStore(s => s.language === 'bn');
@@ -95,6 +97,7 @@ export default function TaskList({ tasks, filter, onToggle, onFocus, onOpenDetai
           onToggle={onToggle}
           onFocus={onFocus}
           onOpenDetails={onOpenDetails}
+          onSwipe={onSwipe}
           variant={cfg.variant}
           defaultCollapsed={cfg.defaultCollapsed}
           draggingId={draggingId}

@@ -67,7 +67,7 @@ export default function FastingTracker({
             <Moon size={16} />
             {language === 'bn' ? 'রোজা ট্র্যাকার' : 'Fasting Tracker'}
           </h3>
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400/60 bg-emerald-500/10 rounded-full px-2.5 py-1">
+          <span className="text-[12px] font-semibold uppercase tracking-wider text-emerald-400/60 bg-emerald-500/10 rounded-full px-2.5 py-1">
             {dayOfRamadan
               ? (language === 'bn' ? `দিন ${dayOfRamadan}/৩০` : `Day ${dayOfRamadan}/30`)
               : (language === 'bn' ? 'রমজান' : 'Ramadan')}
@@ -100,7 +100,7 @@ export default function FastingTracker({
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-lg font-black text-white">{dayOfRamadan ?? '—'}</span>
-              <span className="text-[8px] text-white/40 font-semibold uppercase">
+              <span className="text-[12px] text-white/40 font-semibold uppercase">
                 {language === 'bn' ? 'দিন' : 'Days'}
               </span>
             </div>
@@ -111,24 +111,24 @@ export default function FastingTracker({
             <div className="rounded-xl bg-white/5 p-2.5">
               <div className="flex items-center gap-1.5 mb-0.5">
                 <Flame size={10} className="text-emerald-300/60" />
-                <span className="text-[9px] font-semibold uppercase text-emerald-300/50">
+                <span className="text-[12px] font-semibold uppercase text-emerald-300/50">
                   {language === 'bn' ? 'স্ট্রিক' : 'Streak'}
                 </span>
               </div>
               <p className="text-lg font-black text-white">{streak}</p>
-              <p className="text-[9px] text-white/40">
+              <p className="text-[12px] text-white/40">
                 {language === 'bn' ? 'ধারাবাহিক' : 'consecutive'}
               </p>
             </div>
             <div className="rounded-xl bg-white/5 p-2.5">
               <div className="flex items-center gap-1.5 mb-0.5">
                 <CheckCircle2 size={10} className="text-emerald-300/60" />
-                <span className="text-[9px] font-semibold uppercase text-emerald-300/50">
+                <span className="text-[12px] font-semibold uppercase text-emerald-300/50">
                   {language === 'bn' ? 'মোট' : 'Total'}
                 </span>
               </div>
               <p className="text-lg font-black text-white">{totalFasted}</p>
-              <p className="text-[9px] text-white/40">
+              <p className="text-[12px] text-white/40">
                 {language === 'bn' ? 'রোজা রাখা' : 'fasted'}
               </p>
             </div>

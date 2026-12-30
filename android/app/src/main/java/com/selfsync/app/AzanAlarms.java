@@ -40,11 +40,23 @@ final class AzanAlarms {
         // Commit the new authorization before touching AlarmManager. Old intents cannot deliver
         // an event removed from the plan or scheduled for a different instant.
         savePlan(context, payload.toString(), plan);
-        return arm(context, plan, false);
+        return armAndShow(context, plan, false);
     }
 
     static synchronized JSObject refresh(Context context, boolean resetDue) throws Exception {
-        return arm(context, loadPlan(context), resetDue);
+        return armAndShow(context, loadPlan(context), resetDue);
+    }
+
+    /** The next alert the plan would deliver, or null. Does not arm or consume anything. */
+    static synchronized AzanSchedule.Event upcoming(Context context) throws Exception {
+        List<AzanSchedule.Event> next = loadPlan(context).next(System.currentTimeMillis(), TimeZone.getDefault(),
+                state(context).getAll(), Collections.emptySet(), 1);
+        return next.isEmpty() ? null : next.get(0);
+    }
+
+    private static JSObject armAndShow(Context context, AzanSchedule plan, boolean resetDue) throws Exception {
+        try { return arm(context, plan, resetDue); }
+        finally { PrayerWidget.refresh(context); }
     }
 
     static synchronized void fire(Context context, String id, long at) throws Exception {
@@ -63,8 +75,45 @@ final class AzanAlarms {
                 }
             }
         } finally {
-            arm(context, plan, false);
+            armAndShow(context, plan, false);
         }
+    }
+
+    /** Answers wait here until the app is open and unlocked. They hold only a prayer name and date. */
+    private static SharedPreferences marks(Context context) {
+        return context.getSharedPreferences("selfsync_prayer_marks", Context.MODE_PRIVATE);
+    }
+
+    static synchronized void mark(Context context, String id) throws IOException {
+        if (!AzanSchedule.markable(id)) throw new IllegalArgumentException("Invalid prayer mark");
+        commit(marks(context).edit().putBoolean(id, true));
+    }
+
+    static synchronized JSObject readMarks(Context context) {
+        JSObject result = new JSObject();
+        result.put("ids", new JSONArray(marks(context).getAll().keySet()));
+        return result;
+    }
+
+    static synchronized void clearMarks(Context context, JSONArray ids) throws Exception {
+        SharedPreferences.Editor edit = marks(context).edit();
+        for (int i = 0; i < ids.length(); i++) edit.remove(ids.getString(i));
+        commit(edit);
+    }
+
+    /** Turning prayer alerts off empties the plan; quiet hours still apply to a repeat. */
+    static synchronized boolean mayRemindAgain(Context context) throws Exception {
+        AzanSchedule plan = loadPlan(context);
+        return !plan.events.isEmpty() && !plan.quiet(System.currentTimeMillis(), TimeZone.getDefault());
+    }
+
+    static void remindAgain(Context context, PendingIntent reminder) {
+        AlarmManager manager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (manager == null) throw new IllegalStateException("Alarm service unavailable");
+        long at = System.currentTimeMillis() + 600_000L;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) manager.setExact(AlarmManager.RTC_WAKEUP, at, reminder);
+        else if (exactAllowed(manager)) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, reminder);
+        else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, reminder);
     }
 
     private static JSObject arm(Context context, AzanSchedule plan, boolean resetDue) throws Exception {

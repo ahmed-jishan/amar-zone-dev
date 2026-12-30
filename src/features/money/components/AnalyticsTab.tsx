@@ -1,107 +1,66 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Download, Loader2, TrendingDown, TrendingUp } from 'lucide-react'
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import { CATEGORY_META } from '../constants'
-import { formatCurrency, parseLocalDate, toLocalDateISO } from '../utils'
-import { selectMoneyReport } from '../selectors'
-import { saveBlobFile } from '@/lib/native/fileSave'
+import { ChevronLeft, ChevronRight, Download, Loader2 } from 'lucide-react'
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { Transaction } from '@/lib/types'
+import { saveBlobFile } from '@/lib/native/fileSave'
+import { CATEGORY_META } from '../constants'
+import { cents } from '../ledger'
+import { reportDays, reportPeriod, type ReportRange } from '../report'
+import { selectMoneyReport, sharePercents } from '../selectors'
+import { formatCurrency, moneyLocale, parseLocalDate, toLocalDateISO } from '../utils'
 
 type Props = {
   transactions: Transaction[]
   currency_symbol: string
   currency: string
   language: 'bn' | 'en'
-  t: Record<string, string>
 }
 
-type Range = 'week' | 'month'
+const categoryLabel = (category: string, bn: boolean) => {
+  const meta = CATEGORY_META[category] || CATEGORY_META.other
+  return bn ? meta.labelBn : meta.labelEn
+}
 
-const COLORS = ['#c9a84c', '#22c55e', '#6366f1', '#ef4444', '#0ea5e9', '#f59e0b', '#8b5cf6', '#14b8a6']
-
-export default function AnalyticsTab({ transactions, currency, currency_symbol, language, t }: Props) {
-  const [range, setRange] = useState<Range>('month')
+export default function AnalyticsTab({ transactions, currency, currency_symbol, language }: Props) {
+  const [range, setRange] = useState<ReportRange>('month')
+  const [offset, setOffset] = useState(0)
   const [exporting, setExporting] = useState(false)
   const [exportMessage, setExportMessage] = useState('')
   const today = toLocalDateISO()
+  const bn = language === 'bn'
+  const t = (en: string, bangla: string) => bn ? bangla : en
+  const money = (value: number) => formatCurrency(value, currency_symbol, bn)
+  const count = (value: number) => value.toLocaleString(bn ? 'bn-BD' : 'en-US')
+  const day = (iso: string, options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }) => parseLocalDate(iso).toLocaleDateString(bn ? 'bn-BD' : 'en-GB', options)
 
-  const analytics = useMemo(() => {
-    const now = parseLocalDate(today)
-    const start = range === 'week'
-      ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6)
-      : new Date(now.getFullYear(), now.getMonth(), 1)
-
-    const end = now
-    const report = selectMoneyReport(transactions, toLocalDateISO(start), toLocalDateISO(end))
-    const { income, expense, balance: net } = report.summary
-    const categoryData = Object.entries(report.categories.expense)
-      .map(([category, value], index) => ({
-        category,
-        name: labelForCategory(category, language),
-        value,
-        percentage: expense > 0 ? Math.round((value / expense) * 100) : 0,
-        fill: COLORS[index % COLORS.length],
-      }))
-      .sort((a, b) => b.value - a.value)
-
-    const days = range === 'week' ? 7 : now.getDate()
-    const dailyData = Array.from({ length: days }, (_, index) => {
-      const date = range === 'week'
-        ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - index - 1))
-        : new Date(now.getFullYear(), now.getMonth(), index + 1)
-      const iso = toLocalDateISO(date)
-      return {
-        day: range === 'week' ? date.toLocaleDateString('en-US', { weekday: 'short' }) : String(date.getDate()),
-        ...(report.byDay[iso] ?? { income: 0, expense: 0 }),
-      }
-    })
-
-    const previousStart = new Date(start)
-    if (range === 'week') previousStart.setDate(previousStart.getDate() - 7)
-    else previousStart.setMonth(previousStart.getMonth() - 1)
-    const previousEnd = new Date(previousStart)
-    const previousMonthLength = new Date(previousStart.getFullYear(), previousStart.getMonth() + 1, 0).getDate()
-    previousEnd.setDate(previousEnd.getDate() + (range === 'week' ? days : Math.min(days, previousMonthLength)) - 1)
-    const previousExpense = selectMoneyReport(transactions, toLocalDateISO(previousStart), toLocalDateISO(previousEnd)).summary.expense
-    const growth = previousExpense > 0 ? ((expense - previousExpense) / previousExpense) * 100 : null
-
+  const report = useMemo(() => {
+    const period = reportPeriod(range, today, offset)
+    const { summary, categories, byDay } = selectMoneyReport(transactions, period.start, period.end)
+    const spent = Object.entries(categories.expense).sort((a, b) => b[1] - a[1])
+    const shares = sharePercents(spent.map(([, value]) => value))
+    const previous = selectMoneyReport(transactions, period.previousStart, period.previousEnd).summary
     return {
-      period: `${toLocalDateISO(start)} to ${toLocalDateISO(end)}`,
-      income,
-      expense,
-      net,
-      savingsRate: income > 0 ? ((income - expense) / income) * 100 : null,
-      growth,
-      categoryData,
-      dailyData,
-      topCategory: categoryData[0],
+      ...period, ...summary, previous,
+      net: summary.balance,
+      categories: spent.map(([category, value], i) => ({ category, value, share: shares[i] })),
+      days: reportDays(period.start, period.end).map(iso => ({ iso, day: range === 'week' ? iso : String(Number(iso.slice(8))), ...(byDay[iso] ?? { income: 0, expense: 0 }) })),
     }
-  }, [transactions, today, range, language])
+  }, [transactions, today, range, offset])
+
+  const change = (cents(report.expense) - cents(report.previous.expense)) / 100
+  const empty = report.income === 0 && report.expense === 0
+  const share = (value: number) => value === 0 ? `<${count(1)}%` : `${count(value)}%`
+  const oldest = transactions.reduce((first, row) => row.date && row.date < first ? row.date : first, today)
 
   const exportPdf = async () => {
     if (exporting) return
     setExporting(true)
-    setExportMessage('Generating analytics PDF...')
-    const filename = `selfsync-money-${range}-${toLocalDateISO()}.pdf`
-    // The built-in PDF font supports ASCII, not Bengali glyphs. Use ISO currency and English labels.
-    const reportAmount = (amount: number) => formatCurrency(amount, `${currency} `)
+    setExportMessage(t('Preparing the PDF...', 'PDF তৈরি হচ্ছে...'))
+    const filename = `selfsync-money-${range}-${report.start}-to-${report.end}.pdf`
+    // The built-in PDF font has no Bangla letters. Use the ISO currency and English labels.
+    const amount = (value: number) => formatCurrency(value, `${currency} `)
     try {
       const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
       const doc = new jsPDF()
@@ -113,186 +72,112 @@ export default function AnalyticsTab({ transactions, currency, currency_symbol, 
       doc.text('SelfSync Money Report', 14, 16)
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(10)
-      doc.text(`${range === 'week' ? 'Weekly' : 'Monthly'} analytics | ${analytics.period} | ${currency}`, 14, 25)
+      doc.text(`${report.start} to ${report.end} | ${currency}`, 14, 25)
 
       doc.setTextColor(20, 20, 24)
       doc.setFontSize(11)
-      doc.text(`Income: ${reportAmount(analytics.income)}`, 14, 46)
-      doc.text(`Expense: ${reportAmount(analytics.expense)}`, 14, 54)
-      doc.text(`Net flow: ${reportAmount(analytics.net)}`, 14, 62)
-      doc.text(`Top category: ${analytics.topCategory ? labelForCategory(analytics.topCategory.category, 'en') : 'No expenses'}`, 14, 70)
+      doc.text(`Income: ${amount(report.income)}`, 14, 46)
+      doc.text(`Expense: ${amount(report.expense)}`, 14, 54)
+      doc.text(`Net flow: ${amount(report.net)}`, 14, 62)
+      doc.text(`Top category: ${report.categories[0] ? categoryLabel(report.categories[0].category, false) : 'No expenses'}`, 14, 70)
+      doc.setFontSize(8)
+      doc.text('Recorded income and spending only. Transfers, balance corrections, loans and savings are not counted.', 14, 76)
 
       autoTable(doc, {
         startY: 82,
         head: [['Category', 'Amount', 'Share']],
-        body: analytics.categoryData.map((item) => [labelForCategory(item.category, 'en'), reportAmount(item.value), `${item.percentage}%`]),
+        body: report.categories.map(item => [categoryLabel(item.category, false), amount(item.value), item.share === 0 ? '<1%' : `${item.share}%`]),
         styles: { fontSize: 9 },
         headStyles: { fillColor: [201, 168, 76], textColor: [8, 12, 20] },
       })
-
       const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 110
       autoTable(doc, {
         startY: finalY + 10,
-        head: [['Day', 'Income', 'Expense']],
-        body: analytics.dailyData.map((item) => [item.day, reportAmount(item.income), reportAmount(item.expense)]),
+        head: [['Date', 'Income', 'Expense']],
+        body: report.days.map(item => [item.iso, amount(item.income), amount(item.expense)]),
         styles: { fontSize: 8 },
         headStyles: { fillColor: [99, 102, 241] },
       })
 
       const result = await saveBlobFile(filename, doc.output('blob'), 'application/pdf')
-      setExportMessage(result.uri ? `Saved ${result.filename}: ${result.uri}` : `Download requested: ${result.filename}`)
+      setExportMessage(result.uri ? t(`Saved ${result.filename}: ${result.uri}`, `সেভ হয়েছে: ${result.filename} (${result.uri})`) : t(`Download requested: ${result.filename}`, `ডাউনলোড শুরু হয়েছে: ${result.filename}`))
     } catch (error) {
-      setExportMessage(error instanceof Error ? error.message : 'PDF export failed. Please try again.')
+      setExportMessage(bn ? 'PDF তৈরি হয়নি। আবার চেষ্টা করুন।' : error instanceof Error ? error.message : 'PDF export failed. Please try again.')
     } finally {
       setExporting(false)
     }
   }
 
-  return (
-    <div className="space-y-5 animate-[mon-slide-up_400ms_ease-out]">
-      <div className="flex items-center justify-between gap-3">
-        <div className="rounded-[var(--mon-radius-lg)] bg-[var(--mon-surface-1)] p-1 border border-[var(--mon-border)]">
-          {(['week', 'month'] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => setRange(item)}
-              className={`rounded-[10px] px-3 py-2 text-[12px] font-bold capitalize transition-all ${range === item ? 'bg-[var(--mon-gold)] text-[var(--mon-text-1)]' : 'text-[var(--mon-text-3)]'}`}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-        <button type="button" onClick={exportPdf} disabled={exporting} className="inline-flex items-center gap-2 rounded-[var(--mon-radius-lg)] bg-[var(--mon-gold-bg)] px-3 py-2 text-[12px] font-bold text-[var(--mon-gold)] border border-[var(--mon-gold-glow)] disabled:opacity-60">
-          {exporting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} {exporting ? 'Generating' : 'PDF'}
-        </button>
+  return <section className="space-y-3" aria-labelledby="mon-report">
+    <div className="mon-studio-card-head">
+      <h2 className="mon-studio-card-title" id="mon-report">{t('Report', 'রিপোর্ট')}</h2>
+      <button type="button" className="mon-studio-action" onClick={exportPdf} disabled={exporting}>
+        {exporting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}PDF</button>
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <div role="group" aria-label={t('Report length', 'রিপোর্টের সময়')} className="flex gap-2">
+        {(['week', 'month'] as const).map(item => <button key={item} type="button" aria-pressed={range === item} className={range === item ? 'mon-studio-primary' : 'mon-studio-action'}
+          onClick={() => { setRange(item); setOffset(0) }}>{item === 'week' ? t('7 days', '৭ দিন') : t('Month', 'মাস')}</button>)}
       </div>
-
-      <p className="text-xs text-[var(--mon-text-3)]">{analytics.period}. Completed income and spending only. Transfers, adjustments, loan principal and savings allocations are excluded.</p>
-      {exportMessage && (
-        <div className="rounded-[var(--mon-radius-lg)] border border-[var(--mon-border)] bg-[var(--mon-surface-1)] px-3 py-2 text-[12px] font-semibold text-[var(--mon-text-2)]">
-          {exportMessage}
-        </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-3">
-        <StatCard label={t.income || 'Income'} value={formatCurrency(analytics.income, currency_symbol)} color="var(--mon-income)" />
-        <StatCard label={t.expense || 'Expense'} value={formatCurrency(analytics.expense, currency_symbol)} color="var(--mon-expense)" />
-        <StatCard label="Net flow" value={formatCurrency(analytics.net, currency_symbol)} color={analytics.net >= 0 ? 'var(--mon-income)' : 'var(--mon-expense)'} />
-        <StatCard label="Savings rate" value={analytics.savingsRate === null ? 'No income' : `${Math.round(analytics.savingsRate)}%`} color={(analytics.savingsRate ?? 0) >= 20 ? 'var(--mon-income)' : 'var(--mon-gold)'} />
+      <div className="flex min-w-0 items-center gap-1">
+        <button type="button" className="mon-studio-eye" aria-label={t('Earlier period', 'আগের সময়')} disabled={report.start <= oldest} onClick={() => setOffset(offset - 1)}><ChevronLeft size={18} aria-hidden="true" /></button>
+        <p className="font-semibold" aria-live="polite" data-report-period>{range === 'month' ? day(report.start, { month: 'long', year: 'numeric' }) : `${day(report.start, { day: 'numeric', month: 'short' })} – ${day(report.end)}`}</p>
+        <button type="button" className="mon-studio-eye" aria-label={t('Later period', 'পরের সময়')} disabled={offset === 0} onClick={() => setOffset(offset + 1)}><ChevronRight size={18} aria-hidden="true" /></button>
       </div>
+    </div>
+    {exportMessage && <p role="status" className="mon-studio-tab-notice">{exportMessage}</p>}
 
-      <div className="rounded-[var(--mon-radius-xl)] bg-[var(--mon-surface-1)] p-4 border border-[var(--mon-border)]">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px] text-[var(--mon-text-3)]">{range === 'week' ? 'Income vs Expense (7 days)' : 'Income vs Expense (Monthly)'}</h3>
-          {analytics.growth !== null && <TrendBadge growth={analytics.growth} />}
-        </div>
-        <div className="h-56">
+    <div className="grid grid-cols-2 gap-2">
+      <StatCard label={t('Income', 'আয়')} value={money(report.income)} />
+      <StatCard label={t('Expense', 'খরচ')} value={money(report.expense)} />
+    </div>
+    <div className="mon-studio-card space-y-1">
+      <p className="font-bold">{empty ? t('Nothing recorded in this period.', 'এই সময়ে কিছু লেখা হয়নি।') : report.net >= 0
+        ? t(`${money(report.net)} more came in than went out.`, `খরচের চেয়ে আয় ${money(report.net)} বেশি।`)
+        : t(`${money(-report.net)} more went out than came in.`, `আয়ের চেয়ে খরচ ${money(-report.net)} বেশি।`)}</p>
+      {report.income > 0 && report.net >= 0 && <p className="mon-studio-card-note">{t(`${count(Math.floor(report.net / report.income * 100))}% of the income was not spent.`, `আয়ের ${count(Math.floor(report.net / report.income * 100))}% খরচ হয়নি।`)}</p>}
+      {!empty && report.income === 0 && <p className="mon-studio-card-note">{t('No income is recorded for this period, so this is not a full picture.', 'এই সময়ে কোনো আয় লেখা নেই, তাই এটি পুরো চিত্র নয়।')}</p>}
+      {report.previous.expense > 0 && <p className="mon-studio-card-note" data-report-change>{bn ? `${day(report.previousStart, { day: 'numeric', month: 'short' })} – ${day(report.previousEnd, { day: 'numeric', month: 'short' })} সময়ে খরচ ছিল ${money(report.previous.expense)}। ${change === 0 ? 'এবার সমান।' : `এবার ${money(Math.abs(change))} ${change > 0 ? 'বেশি' : 'কম'}।`}` : <>{change === 0 ? 'Spending is the same as' : change > 0
+        ? `Spending is ${money(change)} more than` : `Spending is ${money(-change)} less than`}{' '}
+        {day(report.previousStart, { day: 'numeric', month: 'short' })} – {day(report.previousEnd, { day: 'numeric', month: 'short' })} ({money(report.previous.expense)}).</>}</p>}
+      <p className="mon-studio-card-note">{t('Transfers, balance corrections, loans and savings are not counted.', 'স্থানান্তর, ব্যালান্স সংশোধন, ঋণ ও সঞ্চয় ধরা হয়নি।')}</p>
+    </div>
+
+    {!empty && <>
+      <div className="mon-studio-card">
+        <h3 className="mon-studio-card-title mb-2">{t('Day by day', 'দিনে দিনে')} ({currency})</h3>
+        <div className="mon-chart h-56" aria-hidden="true">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={analytics.dailyData}>
+            <BarChart data={report.days} barGap={2} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
               <CartesianGrid stroke="var(--mon-border)" vertical={false} />
-              <XAxis dataKey="day" tick={{ fill: 'var(--mon-text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
-              <YAxis hide />
-              <Tooltip contentStyle={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', borderRadius: 12, color: 'var(--mon-text-1)' }} labelStyle={{ color: 'var(--mon-text-1)' }} itemStyle={{ color: 'var(--mon-text-2)' }} />
-              <Bar dataKey="income" fill="var(--mon-income)" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="expense" fill="var(--mon-expense)" radius={[6, 6, 0, 0]} />
+              <XAxis dataKey="day" tickFormatter={value => range === 'week' ? day(String(value), { weekday: 'short' }) : count(Number(value))} tick={{ fill: 'var(--mon-text-3)', fontSize: 12 }} axisLine={false} tickLine={false} minTickGap={8} />
+              <YAxis width={48} tickFormatter={value => Number(value).toLocaleString(moneyLocale(currency, bn), { notation: 'compact', maximumFractionDigits: 1 })} tick={{ fill: 'var(--mon-text-3)', fontSize: 12 }} axisLine={false} tickLine={false} />
+              <Tooltip cursor={{ fill: 'var(--mon-surface-2)' }} formatter={value => money(Number(value))} labelFormatter={(_, rows) => rows?.[0] ? day(rows[0].payload.iso) : ''}
+                contentStyle={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', borderRadius: 12, color: 'var(--mon-text-1)' }} itemStyle={{ color: 'var(--mon-text-1)' }} />
+              <Legend verticalAlign="top" align="left" iconType="square" iconSize={10} wrapperStyle={{ paddingBottom: 12 }} formatter={value => <span style={{ color: 'var(--mon-text-2)', fontSize: 13 }}>{value}</span>} />
+              <Bar dataKey="income" name={t('Income', 'আয়')} fill="var(--mon-chart-in)" radius={[4, 4, 0, 0]} maxBarSize={22} />
+              <Bar dataKey="expense" name={t('Expense', 'খরচ')} fill="var(--mon-chart-out)" radius={[4, 4, 0, 0]} maxBarSize={22} />
             </BarChart>
           </ResponsiveContainer>
         </div>
+        <details className="mt-2"><summary className="mon-studio-disclosure text-sm font-semibold">{t('Show as a table', 'তালিকা আকারে দেখুন')}</summary>
+          <table className="mon-report-table"><thead><tr><th scope="col">{t('Date', 'তারিখ')}</th><th scope="col">{t('Income', 'আয়')}</th><th scope="col">{t('Expense', 'খরচ')}</th></tr></thead>
+            <tbody>{report.days.filter(item => item.income || item.expense).map(item => <tr key={item.iso}><th scope="row">{day(item.iso, { day: 'numeric', month: 'short' })}</th><td>{money(item.income)}</td><td>{money(item.expense)}</td></tr>)}</tbody></table>
+        </details>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-[var(--mon-radius-xl)] bg-[var(--mon-surface-1)] p-4 border border-[var(--mon-border)]">
-          <h3 className="mb-4 text-[11px] font-semibold uppercase tracking-[1.2px] text-[var(--mon-text-3)]">Category Breakdown</h3>
-          <div className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={analytics.categoryData} dataKey="value" nameKey="name" innerRadius={48} outerRadius={82} paddingAngle={3}>
-                  {analytics.categoryData.map((entry) => <Cell key={entry.category} fill={entry.fill} />)}
-                </Pie>
-                <Tooltip contentStyle={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', borderRadius: 12, color: 'var(--mon-text-1)' }} labelStyle={{ color: 'var(--mon-text-1)' }} itemStyle={{ color: 'var(--mon-text-2)' }} />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="rounded-[var(--mon-radius-xl)] bg-[var(--mon-surface-1)] p-4 border border-[var(--mon-border)]">
-          <h3 className="mb-4 text-[11px] font-semibold uppercase tracking-[1.2px] text-[var(--mon-text-3)]">Daily Spending Trend</h3>
-          <div className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={analytics.dailyData}>
-                <defs>
-                  <linearGradient id="expenseTrend" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="5%" stopColor="#ef4444" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="day" tick={{ fill: 'var(--mon-text-3)', fontSize: 10 }} axisLine={false} tickLine={false} />
-                <YAxis hide />
-                <Tooltip contentStyle={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', borderRadius: 12, color: 'var(--mon-text-1)' }} labelStyle={{ color: 'var(--mon-text-1)' }} itemStyle={{ color: 'var(--mon-text-2)' }} />
-                <Area type="monotone" dataKey="expense" stroke="var(--mon-expense)" fill="url(#expenseTrend)" strokeWidth={2} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+      <div className="mon-studio-card space-y-3">
+        <h3 className="mon-studio-card-title">{t('Where the money went', 'কোথায় খরচ হয়েছে')}</h3>
+        {report.categories.map(item => <div key={item.category}>
+          <div className="mon-studio-card-head text-sm"><strong>{categoryLabel(item.category, bn)}</strong><span>{money(item.value)} · {share(item.share)}</span></div>
+          <div className="mon-meter mt-1" aria-hidden="true"><span style={{ width: `${item.value / report.expense * 100}%`, background: 'var(--mon-chart-out)' }} /></div>
+        </div>)}
+        {!report.categories.length && <p className="mon-studio-card-note">{t('No spending in this period.', 'এই সময়ে কোনো খরচ নেই।')}</p>}
       </div>
-
-      <div className="rounded-[var(--mon-radius-xl)] bg-[var(--mon-surface-1)] p-4 border border-[var(--mon-border)]">
-        <h3 className="mb-4 text-[11px] font-semibold uppercase tracking-[1.2px] text-[var(--mon-text-3)]">Breakdowns</h3>
-        <div className="space-y-3">
-          {analytics.categoryData.map((item) => (
-            <div key={item.category}>
-              <div className="mb-1 flex items-center justify-between gap-3 text-[12px]">
-                <span className="font-semibold text-[var(--mon-text-2)]">{item.name}</span>
-                <span className="font-bold text-[var(--mon-text-1)]">{formatCurrency(item.value, currency_symbol)} • {item.percentage}%</span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-[var(--mon-surface-3)]">
-                <div className="h-full rounded-full transition-all duration-700" style={{ width: `${item.percentage}%`, background: item.fill }} />
-              </div>
-            </div>
-          ))}
-          {analytics.categoryData.length === 0 && <p className="text-sm text-[var(--mon-text-3)]">No expenses in this period.</p>}
-        </div>
-      </div>
-
-      <div className="rounded-[var(--mon-radius-xl)] bg-[var(--mon-surface-1)] p-4 border border-[var(--mon-border)]">
-        <h3 className="mb-4 text-[11px] font-semibold uppercase tracking-[1.2px] text-[var(--mon-text-3)]">{range === 'week' ? 'Weekly Trend' : 'Monthly Line'}</h3>
-        <div className="h-48">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={analytics.dailyData}>
-              <XAxis dataKey="day" hide />
-              <YAxis hide />
-              <Tooltip contentStyle={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', borderRadius: 12, color: 'var(--mon-text-1)' }} labelStyle={{ color: 'var(--mon-text-1)' }} itemStyle={{ color: 'var(--mon-text-2)' }} />
-              <Line type="monotone" dataKey="income" stroke="var(--mon-income)" strokeWidth={2} dot={false} />
-              <Line type="monotone" dataKey="expense" stroke="var(--mon-expense)" strokeWidth={2} dot={false} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-    </div>
-  )
+    </>}
+  </section>
 }
 
-function labelForCategory(category: string, language: 'bn' | 'en'): string {
-  const meta = CATEGORY_META[category as keyof typeof CATEGORY_META] || CATEGORY_META.other
-  return language === 'bn' ? meta.labelBn : meta.labelEn
-}
-
-function StatCard({ label, value, color }: { label: string; value: string; color: string }) {
-  return (
-    <div className="rounded-[var(--mon-radius-xl)] bg-[var(--mon-surface-1)] p-4 border border-[var(--mon-border)]">
-      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--mon-text-3)]">{label}</p>
-      <p className="text-[20px] font-black leading-tight" style={{ color }}>{value}</p>
-    </div>
-  )
-}
-
-function TrendBadge({ growth }: { growth: number }) {
-  const positive = growth <= 0
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold ${positive ? 'bg-emerald-500/10 text-emerald-500' : 'bg-red-500/10 text-red-500'}`}>
-      {positive ? <TrendingDown size={13} /> : <TrendingUp size={13} />}
-      {Math.abs(Math.round(growth))}% {positive ? 'lower' : 'higher'}
-    </span>
-  )
+function StatCard({ label, value }: { label: string; value: string }) {
+  return <div className="mon-studio-card"><p className="mon-studio-card-note">{label}</p><p className="break-words text-xl font-extrabold leading-tight">{value}</p></div>
 }

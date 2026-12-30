@@ -50,7 +50,7 @@ export default function TierBadge({ streak, size = 'md', language = 'en', showPr
   const label = language === 'bn' ? current.labelBn : current.label;
 
   const sizeMap = { sm: 20, md: 28, lg: 36 };
-  const fontSizeMap = { sm: 7, md: 9, lg: 11 };
+  const fontSizeMap = { sm: 12, md: 13, lg: 14 };
   const iconSizeMap = { sm: 10, md: 13, lg: 16 };
   const px = sizeMap[size];
 
@@ -67,11 +67,11 @@ export default function TierBadge({ streak, size = 'md', language = 'en', showPr
       title={`${language === 'bn' ? 'স্তর' : 'Tier'}: ${label}`}
     >
       <span style={{ fontSize: iconSizeMap[size], lineHeight: 1, color: current.color }}>{current.icon}</span>
-      <span className="font-semibold" style={{ fontSize: fontSizeMap[size], color: current.color, letterSpacing: '0.02em' }}>
+      <span className="font-semibold" style={{ fontSize: fontSizeMap[size], color: 'var(--nz-text)', letterSpacing: '0.02em' }}>
         {label}
       </span>
       {showProgress && next && (
-        <span className="font-medium ml-0.5" style={{ fontSize: fontSizeMap[size] - 1, color: `${current.color}88` }}>
+        <span className="font-medium ml-0.5" style={{ fontSize: 12, color: 'var(--nz-muted)' }}>
           · {progressPct}%
         </span>
       )}

@@ -1,166 +1,143 @@
 'use client'
 
-import { useState } from 'react'
-import { EXPENSE_CATEGORIES, CATEGORY_META } from '../constants'
-import { formatCurrency, getCurrentMonth } from '../utils'
-import type { MonthlyBudget, Transaction } from '@/lib/types'
-import { selectBudgetUsage, selectCategoryBreakdown } from '../selectors'
-import { parseMoneyInput } from '../ledger'
+import { useId, useState, type FormEvent } from 'react'
+import type { CategoryLimit, MonthlyBudget, Transaction } from '@/lib/types'
+import { CATEGORY_META, EXPENSE_CATEGORIES } from '../constants'
+import { cents, parseMoneyInput, type MoneyResult } from '../ledger'
+import { moneyReason } from '../messages'
+import { budgetLevel, selectBudgetUsage, selectCategoryBreakdown, selectEarlierBudget, selectUncappedSpending } from '../selectors'
+import { formatCurrency } from '../utils'
+import MoneyDialog from './MoneyDialog'
 
-export default function BudgetTab({ budgets, transactions, currency_symbol, language, month, t, onSetBudget }: any) {
-  const [editing, setEditing] = useState(false)
-  const [salaryInput, setSalaryInput] = useState('')
-  const [budgetInputs, setBudgetInputs] = useState<Record<string, string>>({})
+type Limits = Partial<MonthlyBudget['budgets']>
+type Props = {
+  budgets: MonthlyBudget[]; transactions: Transaction[]; categoryLimits: CategoryLimit[]
+  currencySymbol: string; today: string; bn: boolean
+  onSetBudget: (budget: MonthlyBudget) => MoneyResult; onCreateTask: (title: string) => void
+}
+
+const levelColor = { none: 'var(--mon-text-2)', ok: 'var(--mon-income)', near: 'var(--mon-gold)', limit: 'var(--mon-gold)', over: 'var(--mon-expense)' }
+
+export default function BudgetTab({ budgets, transactions, categoryLimits, currencySymbol, today, bn, onSetBudget, onCreateTask }: Props) {
+  const [draft, setDraft] = useState<{ income: number; limits: Limits } | null>(null)
   const [error, setError] = useState('')
+  const t = (en: string, bangla: string) => bn ? bangla : en
+  const money = (value: number) => formatCurrency(value, currencySymbol, bn)
+  const count = (value: number) => value.toLocaleString(bn ? 'bn-BD' : 'en-US')
+  const category = (id: string) => (bn ? CATEGORY_META[id]?.labelBn : CATEGORY_META[id]?.labelEn) ?? id
+  const monthName = (key: string) => new Date(`${key}-01T12:00:00`).toLocaleDateString(bn ? 'bn-BD' : 'en-GB', { month: 'long', year: 'numeric' })
 
-  const currentBudget = budgets.find((b: MonthlyBudget) => b.month === month)
+  const month = today.slice(0, 7)
+  const budget = budgets.find(item => item.month === month)
   const spending = selectCategoryBreakdown(transactions, month)
-  const { spent: totalSpent, limit, remaining } = selectBudgetUsage(currentBudget, spending)
-  const salary = currentBudget?.salary || 0
-  const pctUsed = limit > 0 ? (totalSpent / limit) * 100 : 0
-  const statusLabel = pctUsed > 100 ? 'Over budget' : pctUsed === 100 ? 'At limit' : pctUsed >= 80 ? 'Watch closely' : limit > 0 ? 'On track' : 'Not set'
-  const statusColor = pctUsed >= 100 ? 'var(--mon-expense)' : pctUsed >= 80 ? 'var(--mon-gold)' : 'var(--mon-income)'
-  const topCategory = Object.entries(spending).sort((a, b) => b[1] - a[1])[0]
+  const { spent, limit, remaining } = selectBudgetUsage(budget, spending)
+  const uncapped = selectUncappedSpending(budget, spending)
+  const level = budgetLevel(spent, limit)
+  const daysLeft = new Date(Number(month.slice(0, 4)), Number(month.slice(5)), 0).getDate() - Number(today.slice(8, 10)) + 1
+  const earlier = limit ? undefined : selectEarlierBudget(budgets, month)
+  // Standing limits set in the old Planning tools panel, for categories this month does not cover yet.
+  const standing = categoryLimits.filter(item => item.enabled && cents(item.monthlyLimit) > 0 && !(cents(budget?.budgets[item.category] ?? 0) > 0) && (EXPENSE_CATEGORIES as readonly string[]).includes(item.category))
+  const rows = EXPENSE_CATEGORIES.filter(id => cents(budget?.budgets[id] ?? 0) > 0)
+    .map(id => ({ id, spent: spending[id] ?? 0, limit: budget!.budgets[id] }))
+    .sort((a, b) => b.spent / b.limit - a.spent / a.limit)
+  const levelName = { none: t('No limits yet', 'সীমা ঠিক করা নেই'), ok: t('Within budget', 'বাজেটের মধ্যে'), near: t('Close to the limit', 'সীমার কাছাকাছি'),
+    limit: t('Limit reached', 'সীমা শেষ'), over: t('Over budget', 'বাজেট ছাড়িয়ে গেছে') }
+  const percent = (a: number, b: number) => a < b ? Math.floor(a / b * 100) : Math.round(a / b * 100)
 
-  const handleSave = () => {
-    const newBudgets: Record<string, number> = {}
-    for (const cat of EXPENSE_CATEGORIES) {
-      const val = parseMoneyInput(budgetInputs[cat] || '0')
-      if (!Number.isFinite(val)) return setError('Enter nonnegative category limits with at most two decimals.')
-      if (val > 0) newBudgets[cat] = val
-    }
-    const income = parseMoneyInput(salaryInput || '0')
-    if (!Number.isFinite(income)) return setError('Enter valid expected income or leave it blank.')
-    const reason = onSetBudget({ month, salary: income, budgets: newBudgets })
-    if (reason) return setError(reason)
-    setError('')
-    setEditing(false)
+  function use(limits: Limits, income = budget?.salary ?? 0) {
+    const reason = onSetBudget({ month, salary: income, budgets: limits as MonthlyBudget['budgets'] })
+    setError(reason ? moneyReason(reason, bn) : '')
   }
 
-  return (
-    <div className="space-y-5 animate-[mon-slide-up_400ms_ease-out]">
-      <div className="rounded-[var(--mon-radius-xl)] p-4" style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)' }}>
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: 'var(--mon-text-3)' }}>Budget health</p>
-            <h3 className="mt-1 text-[18px] font-black" style={{ color: statusColor }}>{statusLabel}</h3>
-          </div>
-          <span className="rounded-full px-3 py-1 text-[12px] font-bold" style={{ background: 'var(--mon-surface-2)', color: statusColor }}>
-            {limit > 0 ? `${Math.round(pctUsed)}%` : 'Not set'}
-          </span>
-        </div>
-        <p className="mt-2 text-[13px] leading-5" style={{ color: 'var(--mon-text-2)' }}>
-          {limit > 0
-            ? `Spending in capped categories: ${formatCurrency(totalSpent, currency_symbol)} of ${formatCurrency(limit, currency_symbol)} this month.`
-            : 'Set category limits to track a budget. Expected income is not a spending limit.'}
-        </p>
-        {topCategory && (
-          <p className="mt-1 text-[12px]" style={{ color: 'var(--mon-text-3)' }}>
-            Top spending: {CATEGORY_META[topCategory[0]]?.labelEn || topCategory[0]} at {formatCurrency(topCategory[1], currency_symbol)}.
-          </p>
-        )}
-      </div>
+  return <section className="space-y-3" aria-labelledby="mon-budget">
+    <div className="mon-studio-card-head"><h2 className="mon-studio-card-title" id="mon-budget">{t('Budget', 'বাজেট')} · {monthName(month)}</h2>
+      <button type="button" className={limit ? 'mon-studio-action' : 'mon-studio-primary'} aria-haspopup="dialog" onClick={() => setDraft({ income: budget?.salary ?? 0, limits: budget?.budgets ?? {} })}>
+        {limit ? t('Change limits', 'সীমা বদলান') : t('Set limits', 'সীমা ঠিক করুন')}</button></div>
+    {error && <p role="alert" className="text-[var(--mon-expense)]">{error}</p>}
 
-      {/* Budget Header */}
-      <div className="p-4 rounded-[var(--mon-radius-xl)]" style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)' }}>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[1.2px]" style={{ color: 'var(--mon-text-3)' }}>{t.monthlyBudget}</h3>
-          <button onClick={() => {
-            if (!editing) { setSalaryInput(salary.toString()); setBudgetInputs(currentBudget?.budgets ? Object.fromEntries(Object.entries(currentBudget.budgets as Record<string, number>).map(([k, v]) => [k, v.toString()])) : {}) }
-            setEditing(!editing)
-          }} className="text-[12px] font-semibold" style={{ color: 'var(--mon-gold)' }}>
-            {editing ? t.cancel : t.edit}
-          </button>
-        </div>
-
-        {editing ? (
-          <div className="space-y-3">
-            <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wide block mb-1" style={{ color: 'var(--mon-text-3)' }}>{t.amount} (Salary/Income)</label>
-              <input type="number" value={salaryInput} onChange={(e) => setSalaryInput(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--mon-radius-lg)] text-[14px] outline-none"
-                style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)' }}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {EXPENSE_CATEGORIES.map((cat) => (
-                <div key={cat}>
-                  <label className="text-[10px] font-medium block mb-1" style={{ color: 'var(--mon-text-3)' }}>{CATEGORY_META[cat].icon} {language === 'bn' ? CATEGORY_META[cat].labelBn : CATEGORY_META[cat].labelEn}</label>
-                  <input type="number" value={budgetInputs[cat] || ''} onChange={(e) => setBudgetInputs((p: any) => ({ ...p, [cat]: e.target.value }))}
-                    placeholder="0"
-                    className="w-full px-2 py-1.5 rounded-[var(--mon-radius-md)] text-[13px] outline-none"
-                    style={{ background: 'var(--mon-surface-2)', border: '1px solid var(--mon-border)', color: 'var(--mon-text-1)' }}
-                  />
-                </div>
-              ))}
-            </div>
-            {error && <p role="alert" className="text-sm text-[var(--mon-expense)]">{error}</p>}
-            <button onClick={handleSave}
-              className="w-full py-2.5 rounded-[var(--mon-radius-lg)] text-[14px] font-semibold text-white transition-all active:scale-[0.98]"
-              style={{ background: 'linear-gradient(135deg, var(--mon-gold), var(--mon-gold-2))', boxShadow: '0 4px 16px var(--mon-gold-glow)' }}>
-              {t.save}
-            </button>
-          </div>
-        ) : limit > 0 ? (
-          <>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[14px] font-semibold" style={{ color: 'var(--mon-text-2)' }}>{formatCurrency(totalSpent, currency_symbol)} <span className="text-[11px]" style={{ color: 'var(--mon-text-3)' }}>{t.budgetUsed}</span></span>
-              <span className="text-[14px] font-bold" style={{ color: remaining >= 0 ? 'var(--mon-income)' : 'var(--mon-expense)' }}>{formatCurrency(Math.abs(remaining), currency_symbol)} {remaining >= 0 ? t.remaining : t.overspent}</span>
-            </div>
-            <div className="h-3 rounded-full overflow-hidden" style={{ background: 'var(--mon-surface-3)' }}>
-              <div className="h-full rounded-full transition-all duration-700"
-                style={{ width: `${Math.min(pctUsed, 100)}%`, background: pctUsed > 90 ? 'var(--mon-expense)' : pctUsed > 75 ? 'var(--mon-gold)' : 'var(--mon-income)' }}
-              />
-            </div>
-            <p className="text-[11px] mt-1.5" style={{ color: 'var(--mon-text-3)' }}>{Math.round(pctUsed)}% {t.budgetUsed}</p>
-          </>
-        ) : <p className="text-sm">No category limits set.</p>}
-      </div>
-
-      {/* Category Budgets */}
-      {!currentBudget && !editing && (
-        <div className="rounded-[var(--mon-radius-xl)] p-4 text-center" style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)' }}>
-          <p className="text-[15px] font-bold" style={{ color: 'var(--mon-text-1)' }}>Create your first budget</p>
-          <p className="mt-1 text-[13px]" style={{ color: 'var(--mon-text-3)' }}>Start with income, then set limits for food, transport, bills, and shopping.</p>
-          <button
-            type="button"
-            onClick={() => {
-              setSalaryInput('')
-              setBudgetInputs({ food: '6000', transport: '2500', utilities: '2500', shopping: '3000' })
-              setEditing(true)
-            }}
-            className="mt-3 rounded-[var(--mon-radius-lg)] px-4 py-2 text-[13px] font-bold text-white"
-            style={{ background: 'linear-gradient(135deg, var(--mon-gold), var(--mon-gold-2))' }}
-          >
-            Guided setup
-          </button>
-        </div>
-      )}
-
-      {currentBudget && (
-        <div className="flex flex-col gap-3">
-          {EXPENSE_CATEGORIES.filter((cat) => currentBudget.budgets[cat]).map((cat, i) => {
-            const budget = currentBudget.budgets[cat]
-            const spent = spending[cat] || 0
-            const pct = budget > 0 ? (spent / budget) * 100 : 0
-            const m = CATEGORY_META[cat]
-            return (
-              <div key={cat} className="flex items-center gap-3 p-3 rounded-[var(--mon-radius-lg)]" style={{ background: 'var(--mon-surface-1)', border: '1px solid var(--mon-border)', animation: `mon-slide-up 350ms ease-out ${i * 50}ms both` }}>
-                <div className="w-9 h-9 rounded-lg flex items-center justify-center text-base flex-shrink-0" style={{ background: m.bg }}>{m.icon}</div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex justify-between mb-1">
-                    <span className="text-[13px] font-medium" style={{ color: 'var(--mon-text-2)' }}>{language === 'bn' ? m.labelBn : m.labelEn}</span>
-                    <span className="text-[12px] font-semibold" style={{ color: 'var(--mon-text-1)' }}>{formatCurrency(spent, currency_symbol)} / {formatCurrency(budget, currency_symbol)}</span>
-                  </div>
-                  <div className="h-[3px] rounded-full overflow-hidden" style={{ background: 'var(--mon-surface-3)' }}>
-                    <div className="h-full rounded-full" style={{ width: `${Math.min(pct, 100)}%`, background: pct > 100 ? 'var(--mon-expense)' : pct > 80 ? 'var(--mon-gold)' : m.color }} />
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
+    <div className="mon-studio-card space-y-2">
+      {limit > 0 ? <>
+        <p className="font-bold" style={{ color: levelColor[level] }}>{levelName[level]}</p>
+        <p className="text-2xl font-extrabold">{money(Math.abs(remaining))} <span className="text-sm font-semibold">{remaining >= 0 ? t('left', 'বাকি') : t('over', 'বেশি খরচ')}</span></p>
+        <Meter spent={spent} limit={limit} color={levelColor[level]} />
+        <p className="mon-studio-card-note">{t(`${money(spent)} spent of ${money(limit)}`, `${money(limit)} থেকে খরচ ${money(spent)}`)} ({count(percent(spent, limit))}%)</p>
+        {remaining > 0 && <p className="mon-studio-card-note">{t(`About ${money(Math.floor(cents(remaining) / daysLeft) / 100)} a day for the ${daysLeft} days left, today included.`,
+          `আজসহ বাকি ${count(daysLeft)} দিনে দিনে প্রায় ${money(Math.floor(cents(remaining) / daysLeft) / 100)} করে।`)}</p>}
+        <p className="mon-studio-card-note">{t('This is what is left of your limits, not cash in your wallets.', 'এটি সীমার বাকি অংশ, ওয়ালেটের নগদ টাকা নয়।')}</p>
+      </> : <p className="mon-studio-card-note">{t('Set a monthly limit for the categories you want to watch. Your spending is compared with it.', 'যে বিভাগগুলোর খরচ নজরে রাখতে চান সেগুলোর মাসিক সীমা দিন। খরচ তার সঙ্গে মিলিয়ে দেখানো হবে।')}</p>}
+      {uncapped > 0 && <p className="mon-studio-card-note"><strong>{money(uncapped)}</strong> {limit > 0
+        ? t('more was spent in categories without a limit. It is not in the total above.', 'আরও খরচ হয়েছে সীমা না থাকা বিভাগে। উপরের হিসাবে এটি ধরা নেই।')
+        : t('spent so far this month.', 'এই মাসে এখন পর্যন্ত খরচ।')}</p>}
     </div>
-  )
+
+    {earlier && <div className="mon-studio-card space-y-2">
+      <p className="mon-studio-card-note">{t(`You have not set limits for this month. In ${monthName(earlier.month)} they came to ${money(selectBudgetUsage(earlier, {}).limit)}.`,
+        `এই মাসের সীমা ঠিক করা হয়নি। ${monthName(earlier.month)} মাসে মোট সীমা ছিল ${money(selectBudgetUsage(earlier, {}).limit)}।`)}</p>
+      <button type="button" className="mon-studio-primary" onClick={() => use({ ...earlier.budgets }, budget?.salary || earlier.salary)}>{t('Use the same limits', 'একই সীমা রাখুন')}</button>
+    </div>}
+    {standing.length > 0 && <div className="mon-studio-card space-y-2">
+      <p className="mon-studio-card-note">{t('Limits you set earlier in Planning tools are not in this budget:', 'আগে পরিকল্পনার টুলসে দেওয়া এই সীমাগুলো এই বাজেটে নেই:')} {standing.map(item => `${category(item.category)} ${money(item.monthlyLimit)}`).join(', ')}</p>
+      <button type="button" className="mon-studio-action" onClick={() => use({ ...budget?.budgets, ...Object.fromEntries(standing.map(item => [item.category, item.monthlyLimit])) })}>{t('Add them to this month', 'এই মাসে যোগ করুন')}</button>
+    </div>}
+
+    {rows.length > 0 && <ul className="space-y-2">{rows.map(row => {
+      const state = budgetLevel(row.spent, row.limit)
+      const left = (cents(row.limit) - cents(row.spent)) / 100
+      return <li key={row.id} className="mon-studio-card space-y-1.5">
+        <div className="mon-studio-card-head"><strong>{category(row.id)}</strong><span className="text-sm">{money(row.spent)} / {money(row.limit)}</span></div>
+        <Meter spent={row.spent} limit={row.limit} color={levelColor[state]} />
+        <div className="mon-studio-card-head"><p className="mon-studio-card-note">{levelName[state]} · {money(Math.abs(left))} {left >= 0 ? t('left', 'বাকি') : t('over', 'বেশি খরচ')}</p>
+          {state !== 'ok' && <button type="button" className="mon-studio-action" onClick={() => onCreateTask(t(`Review ${category(row.id)} spending`, `${category(row.id)} খরচ যাচাই করুন`))}>{t('Make a task', 'কাজ তৈরি করুন')}</button>}</div>
+      </li>
+    })}</ul>}
+
+    {draft && <BudgetForm {...draft} bn={bn} currency={currencySymbol.trim()} money={money} onClose={() => setDraft(null)} onSave={(salary, limits) => onSetBudget({ month, salary, budgets: limits as MonthlyBudget['budgets'] })} />}
+  </section>
+}
+
+function Meter({ spent, limit, color }: { spent: number; limit: number; color: string }) {
+  return <div className="mon-meter" aria-hidden="true"><span style={{ width: `${Math.min(100, spent / limit * 100)}%`, background: color }} /></div>
+}
+
+function BudgetForm({ income, limits, bn, currency, money, onClose, onSave }: {
+  income: number; limits: Limits; bn: boolean; currency: string; money: (value: number) => string; onClose: () => void; onSave: (income: number, limits: Limits) => MoneyResult
+}) {
+  const form = useId()
+  const t = (en: string, bangla: string) => bn ? bangla : en
+  const [salary, setSalary] = useState(income ? String(income) : '')
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(EXPENSE_CATEGORIES.map(id => [id, limits[id] ? String(limits[id]) : ''])))
+  const [error, setError] = useState('')
+  const read = (text: string) => text.trim() ? parseMoneyInput(text) : 0
+  const total = EXPENSE_CATEGORIES.reduce((sum, id) => sum + cents(read(values[id])), 0) / 100
+  const expected = read(salary)
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const next: Limits = {}
+    for (const id of EXPENSE_CATEGORIES) {
+      const value = read(values[id])
+      if (!Number.isFinite(value)) { setError(t(`Check the ${CATEGORY_META[id].labelEn} limit. Use numbers with at most two decimals.`, `${CATEGORY_META[id].labelBn} বিভাগের সীমা ঠিক করুন। শুধু সংখ্যা দিন, দশমিকের পর সর্বোচ্চ দুই ঘর।`)); return }
+      if (value > 0) next[id] = value
+    }
+    if (!Number.isFinite(expected)) { setError(t('Check the expected income, or leave it empty.', 'সম্ভাব্য আয় ঠিক করুন, অথবা খালি রাখুন।')); return }
+    const reason = onSave(expected, next)
+    if (reason) setError(moneyReason(reason, bn))
+    else onClose()
+  }
+
+  return <MoneyDialog title={t('Monthly limits', 'মাসিক সীমা')} subtitle={t('Leave a category empty if you do not want a limit.', 'সীমা না চাইলে সেই বিভাগ খালি রাখুন।')} onDismiss={onClose} initialFocus="[data-budget-first]" footer={<>
+    <button type="button" className="mon-dialog-neutral" onClick={onClose}>{t('Cancel', 'বাতিল')}</button>
+    <button type="submit" form={form} className="mon-dialog-primary">{t('Save limits', 'সীমা সেভ করুন')}</button>
+  </>}>
+    <form id={form} className="mon-entry-form" onSubmit={submit} noValidate>
+      <div className="mon-entry-fields">{EXPENSE_CATEGORIES.map((id, index) => <label key={id} className="mon-dialog-field">{bn ? CATEGORY_META[id].labelBn : CATEGORY_META[id].labelEn} ({currency})
+        <input {...(index ? {} : { 'data-budget-first': true })} inputMode="decimal" value={values[id]} onChange={e => { setValues({ ...values, [id]: e.target.value }); setError('') }} /></label>)}</div>
+      {Number.isFinite(total) && <p className="mon-entry-hint" role="status">{t('Total of all limits', 'সব সীমার মোট')}: <strong>{money(total)}</strong></p>}
+      <label className="mon-dialog-field">{t('Expected income this month (optional)', 'এই মাসের সম্ভাব্য আয় (ঐচ্ছিক)')} ({currency})<input inputMode="decimal" value={salary} onChange={e => { setSalary(e.target.value); setError('') }} /></label>
+      <p className="mon-entry-hint">{expected > 0 && total > expected
+        ? t(`Your limits are ${money((cents(total) - cents(expected)) / 100)} more than this income.`, `সীমার মোট এই আয়ের চেয়ে ${money((cents(total) - cents(expected)) / 100)} বেশি।`)
+        : t('Only used to compare with your limits. It does not add money to a wallet.', 'শুধু সীমার সঙ্গে তুলনার জন্য। এতে ওয়ালেটে টাকা যোগ হয় না।')}</p>
+      {error && <p role="alert" className="mon-entry-error">{error}</p>}
+    </form>
+  </MoneyDialog>
 }
