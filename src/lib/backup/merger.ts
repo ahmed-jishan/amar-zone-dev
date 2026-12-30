@@ -1,6 +1,6 @@
 import { BACKUP_STORAGE_KEYS as K, type BackupPayload, type BackupDifferences } from './types'
 import { normalizeMergedMoneyCollection } from './money-consistency'
-import { collectBackupPayload, getBackupCounts, getTotalAmount } from './collector'
+import { collectBackupPayload, getBackupCounts, getTotalAmount, hasUserRecords } from './collector'
 import { has, inventory, isObject, portableFields, putField, type Binding, type Fields } from './inventory'
 
 function identity(v: unknown): unknown {
@@ -49,6 +49,8 @@ function combine(local: unknown, incoming: unknown, path: string): unknown {
 
 export function mergeBinding(b: Binding, local: unknown, incoming: unknown): unknown {
   if (local === undefined) return incoming
+  // The empty Cash wallet of a first launch is not a real balance. Keeping its zero would lose the opening cash in the backup.
+  if (b.key === K.money && isObject(incoming) && has(incoming, 'wallets') && !hasUserRecords({ money: local as BackupPayload['money'] })) return { ...local as Fields, ...incoming }
   if (b.key === K.prayerLogs) {
     const days = { ...local as Fields }
     for (const [date, log] of Object.entries(incoming as Fields)) {
@@ -88,5 +90,24 @@ export function computeDifferences(backup: BackupPayload, local = collectBackupP
     newerLocalNotes: absent(local.notes?.notes, backup.notes?.notes), newerLocalBmiRecords: absent(local.health?.bmiRecords, backup.health?.bmiRecords),
     localAmountBdt: getTotalAmount(local), backupAmountBdt: getTotalAmount(backup),
   }
+}
+/** What each restore choice means for records people entered: gone after Replace, or decided one way by Merge. */
+export function compareRecords(incoming: BackupPayload, local: BackupPayload) {
+  let onlyHere = 0, different = 0
+  const pairs: [readonly unknown[] | undefined, readonly unknown[] | undefined][] = [
+    [incoming.tasks?.tasks, local.tasks?.tasks], [incoming.notes?.notes, local.notes?.notes], [incoming.health?.bmiRecords, local.health?.bmiRecords],
+    ...(['transactions', 'loans', 'budgets', 'savingsGoals', 'subscriptions', 'recurringTemplates', 'assets'] as const).map(k =>
+      [incoming.money?.[k], local.money?.[k]] as [readonly unknown[] | undefined, readonly unknown[] | undefined]),
+  ]
+  for (const [theirs, ours] of pairs) {
+    if (!theirs || !ours) continue // An absent section is not touched.
+    const rows = new Map(theirs.map(row => [identity(row), JSON.stringify(row)]))
+    for (const row of ours) {
+      const other = rows.get(identity(row))
+      if (other === undefined) onlyHere++
+      else if (other !== JSON.stringify(row)) different++
+    }
+  }
+  return { onlyHere, different }
 }
 export function getLocalCounts() { return getBackupCounts(collectBackupPayload()) }

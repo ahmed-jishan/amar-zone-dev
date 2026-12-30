@@ -17,6 +17,7 @@ export interface Transaction {
   note?: string
   date: string // YYYY-MM-DD
   createdAt: string
+  updatedAt?: string // Lets a merge keep the later edit.
   isRecurring: boolean
   recurringInterval?: 'daily' | 'weekly' | 'monthly' | 'yearly'
   tags?: string[]

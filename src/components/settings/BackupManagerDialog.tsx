@@ -83,6 +83,7 @@ export default function BackupManagerDialog({ open, onClose, initialAction = 'me
     settings: t('App preferences', 'অ্যাপের পছন্দ'), prefs: t('Prayer preferences and location', 'নামাজের পছন্দ ও অবস্থান'),
     notes: t('Non-password notes', 'পাসওয়ার্ড ছাড়া নোট'), health: t('BMI history', 'বিএমআই ইতিহাস'),
     namazExtras: t('Tasbih, Dua and Quran data', 'তাসবিহ, দোয়া ও কুরআনের ডেটা'), zakat: t('Zakat inputs', 'যাকাতের তথ্য'),
+    market: t('Shopping list', 'বাজারের তালিকা'), calculator: t('Calculator history', 'ক্যালকুলেটরের ইতিহাস'),
   }
   const counts = env ? getBackupCounts(env.data) : undefined
   const back = () => { guard.current = null; setStep('menu'); setEnv(null); setEncrypted(null); setPassword(''); setError('') }

@@ -117,6 +117,8 @@ const zakat = shape(Object.fromEntries(ZAKAT_INPUT_KEYS.map(key => [key,
 export interface Binding {
   key: typeof K[keyof typeof K]; module: BackupModule; field?: string; stateField?: string
   version?: number; text?: boolean; parse: Rule
+  /** A convenience store: unreadable bytes are left out instead of blocking the backup of money, tasks and notes. */
+  optional?: boolean
 }
 // field names a single field in its module; otherwise state fields are inlined. version marks Zustand stores.
 export const inventory: readonly Binding[] = [
@@ -133,11 +135,15 @@ export const inventory: readonly Binding[] = [
   { key: K.health, module: 'health', field: 'bmiRecords', parse: rows({ weightKg: num, heightCm: num, bmi: num, category: choices('underweight', 'normal', 'overweight', 'obese'), date: num }, 'weightKg heightCm bmi date category') },
   { key: K.tasbihData, module: 'namazExtras', field: 'tasbihData', parse: rows(zikr, 'count target') },
   { key: K.namazTasbih, module: 'namazExtras', field: 'tasbih', version: 0, parse: shape({ items: rows(zikr, 'count target'), activeId: str }) },
-  { key: K.namazDua, module: 'namazExtras', field: 'duaState', version: 0, parse: shape({ customDuas: rows({ arabic: str, transliteration: str, translation: str, reference: str, isCustom: bool }, 'arabic'), read: keyed(bool), favorites: keyed(bool) }) },
+  { key: K.namazDua, module: 'namazExtras', field: 'duaState', version: 0, parse: shape({ customDuas: rows({ arabic: str, transliteration: str, translation: str, translationBn: str, reference: str, isCustom: bool }, 'arabic'), read: keyed(bool), favorites: keyed(bool) }) },
   { key: K.namazQuran, module: 'namazExtras', field: 'quranState', version: 0, parse: shape({ bookmarks: array(position), savedSurahs: array(integer(1, 114)), lastRead: nullable(position),
     readingTheme: choices('default', 'warm', 'cool', 'night'), ...fields('readingMode autoScroll showTranslation showPronunciation', bool) }) },
   { key: K.namazNotifications, module: 'namazExtras', field: 'notifications', parse: rows({ prayer, fireAt: num }, 'prayer fireAt') },
   { key: K.zakat, module: 'zakat', parse: zakat },
+  { key: K.market, module: 'market', optional: true, parse: shape({ version: integer(1, 1), marketId: nullable(str), favorites: strings,
+    basket: keyed(shape({ unit: str, quantity: str, shopPrice: str }, 'unit quantity shopPrice')) }) },
+  { key: K.calculator, module: 'calculator', version: 0, optional: true, parse: shape({ history: rows({ expression: str, result: str, timestamp: num, pinned: bool }, 'expression result'),
+    memory: num, isScientific: bool, isBinary: bool }) },
   { key: K.legacyTransactions, module: 'money', field: 'legacyTransactions', parse: transactions },
   { key: K.legacyLoans, module: 'money', field: 'legacyLoans', parse: loans },
 ]

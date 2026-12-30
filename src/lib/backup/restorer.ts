@@ -1,5 +1,5 @@
 import { BACKUP_META_KEYS, BACKUP_STORAGE_KEYS as K, type BackupPayload, type EmergencySnapshot, type RestoreOptions, type RestorePreview, type RestoreResult } from './types'
-import { collectBackupPayload, getBackupCounts, readBinding } from './collector'
+import { collectBackupPayload, getBackupCounts, readBinding, readExisting } from './collector'
 import { computeDifferences, mergeBinding } from './merger'
 import { has, inventory, isObject, portableFields, privateNote, type Fields } from './inventory'
 import { normalizeMoneyCollection } from './money-consistency'
@@ -75,7 +75,7 @@ export function applyRestore(payload: BackupPayload, options: RestoreOptions): R
     if (listSnapshots().length) throw new Error('An unfinished restore needs recovery in File Backup before another restore.')
     for (const [b, incoming] of Array.from(fields)) {
       const raw = localStorage.getItem(b.key)
-      const existing = raw === null ? undefined : readBinding(b, raw)
+      const existing = readExisting(b, raw)
       let next = options.strategy === 'merge' ? mergeBinding(b, existing?.portable, incoming) : incoming
       if (b.key === K.notes) {
         const localNotes: Fields[] = Array.isArray(existing?.value) ? existing.value : []

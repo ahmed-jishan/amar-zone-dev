@@ -51,6 +51,7 @@ jobs:
       - run: npm run build
       - run: npx playwright-core install --with-deps --only-shell chromium
       - run: npm run test:browser
+      - run: npm run test:cloud-backup
       - name: Verify Postroom with synthetic mail, never a live inbox
         run: npm run test:postroom -- ${{ inputs.production && '--require-connected' || '' }}
       - run: npm run cap:sync

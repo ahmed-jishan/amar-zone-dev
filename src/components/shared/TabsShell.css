@@ -262,3 +262,13 @@
   .shell-destination[aria-current], .shell-mail-link[aria-current], .shell-utilities [aria-expanded='true'] { outline: 1px solid Highlight; outline-offset: -1px; box-shadow: none; }
   .shell-nav :focus-visible, .shell-bar :is(.shell-brand, .shell-mail-link, .shell-tool, .shell-header-toggle):focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
 }
+
+.cloud-stale { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .65rem; margin: .5rem; padding: .7rem .85rem; border: 1px solid #b7791f; border-radius: 14px; background: #fffbeb; color: #5f370e; font-size: .85rem; line-height: 1.5; }
+.cloud-stale svg { flex: none; }
+.cloud-stale span { flex: 1 1 12rem; min-width: 0; }
+.cloud-stale a { display: inline-grid; place-items: center; min-height: 44px; padding-inline: .9rem; font-weight: 700; text-decoration: underline; }
+.dark .cloud-stale { background: #33230a; color: #fde9bd; }
+.cloud-warning { padding: .75rem .85rem; border: 1px solid #b7791f; border-radius: 12px; background: #fffbeb; color: #5f370e; font-size: .85rem; line-height: 1.55; }
+.dark .cloud-warning { background: #33230a; color: #fde9bd; }
+.st-cloud-card details summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline; }
+.st-cloud-card details p + p { margin-top: .5rem; }

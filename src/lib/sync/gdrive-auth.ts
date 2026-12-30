@@ -30,10 +30,15 @@ let gisLoading: Promise<void> | undefined
 export function hasWebOAuthConfig() { return Boolean(WEB_ID) }
 export function hasNativeOAuthConfig() { return Boolean(ANDROID_ID) }
 
-export function timedGoogleCall<T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> {
+/** auth: sign in again. quota: Drive is full. Everything else may work later. */
+export class DriveError extends Error {
+  constructor(message: string, readonly kind: 'auth' | 'quota' | 'other' = 'other') { super(message) }
+}
+
+export function timedGoogleCall<T>(call: (signal: AbortSignal) => Promise<T>, limit = TIMEOUT): Promise<T> {
   const controller = new AbortController()
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => { controller.abort(); reject(new Error('Google did not respond in time. Reconnect to try again.')) }, TIMEOUT)
+    const timer = setTimeout(() => { controller.abort(); reject(new Error('Google did not respond in time. Reconnect to try again.')) }, limit)
     Promise.resolve().then(() => call(controller.signal)).then(resolve, reject).finally(() => clearTimeout(timer))
   })
 }
@@ -124,7 +129,9 @@ function discardLegacyCredentials() {
 async function driveResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const hint = response.status === 401 ? ' Reconnect your Drive account.' : response.status === 403 ? ' Check Drive permission and quota.' : ''
-    throw new Error(`Google Drive request failed (${response.status}).${hint}`)
+    const reason = response.status === 403 ? await response.text().catch(() => '') : ''
+    throw new DriveError(`Google Drive request failed (${response.status}).${hint}`,
+      response.status === 401 ? 'auth' : /quota/i.test(reason) ? 'quota' : 'other')
   }
   return response.json() as Promise<T>
 }
@@ -134,6 +141,8 @@ export class GDriveAuth {
   private connecting = false
   private generation = 0
   private nativeInitialized = false
+  private account = ''
+  private resuming: Promise<GDriveUserInfo> | null = null
 
   constructor() { discardLegacyCredentials() }
 
@@ -153,11 +162,7 @@ export class GDriveAuth {
       let token: Token
       let profile: GDriveUserInfo
       if (Capacitor.isNativePlatform()) {
-        const { GoogleAuth } = await import('@codetrix-studio/capacitor-google-auth')
-        if (!this.nativeInitialized) {
-          await timedGoogleCall(() => GoogleAuth.initialize({ clientId: WEB_ID, scopes: ['profile', 'email', DRIVE_SCOPE], grantOfflineAccess: false }))
-          this.nativeInitialized = true
-        }
+        const { GoogleAuth } = await this.native()
         stillConnecting()
         const user = await timedGoogleCall(() => GoogleAuth.signIn())
         const auth = user.authentication as typeof user.authentication & { expires?: number }
@@ -178,6 +183,7 @@ export class GDriveAuth {
       })))
       stillConnecting()
       this.session = { ...token, profile }
+      this.account = profile.email ?? ''
       return profile
     } catch (error) {
       const detail = error as { code?: unknown; message?: unknown } | null
@@ -189,9 +195,50 @@ export class GDriveAuth {
     } finally { this.connecting = false }
   }
 
+  private async native() {
+    const { GoogleAuth } = await import('@codetrix-studio/capacitor-google-auth')
+    if (!this.nativeInitialized) {
+      await timedGoogleCall(() => GoogleAuth.initialize({ clientId: WEB_ID, scopes: ['profile', 'email', DRIVE_SCOPE], grantOfflineAccess: false }))
+      this.nativeInitialized = true
+    }
+    return { GoogleAuth } // Wrapped: awaiting the bare plugin proxy would call its missing then().
+  }
+
+  /** Android can renew the grant for the account already chosen, without a screen. A browser cannot. */
+  resume(email: string): Promise<GDriveUserInfo> {
+    if (this.isConnected() && this.sameAccount(email)) return this.getUserInfo()
+    this.resuming ??= this.renew(email).finally(() => { this.resuming = null })
+    return this.resuming
+  }
+
+  private sameAccount(email: string) { return this.session?.profile.email?.toLowerCase() === email.toLowerCase() }
+
+  private async renew(email: string): Promise<GDriveUserInfo> {
+    if (!email || !this.isConfigured() || !Capacitor.isNativePlatform()) throw new DriveError('Connect Google Drive to continue.', 'auth')
+    if (this.connecting) throw new Error('Google Drive sign-in is already in progress.')
+    const generation = this.generation
+    const { GoogleAuth } = await this.native()
+    const auth = await timedGoogleCall(() => GoogleAuth.refresh()).catch(error => {
+      if (/not logged in/i.test(String(error?.message))) throw new DriveError('Connect Google Drive to continue.', 'auth')
+      throw error
+    }) as { accessToken?: string; expires?: number }
+    if (!auth?.accessToken) throw new DriveError('Connect Google Drive to continue.', 'auth')
+    // The phone may hold several accounts. Never write one person's backup into another account.
+    const identity = await googleIdentity(auth.accessToken)
+    if (identity.email !== email.trim().toLowerCase()) throw new DriveError('A different Google account is signed in. Reconnect the backup account.', 'auth')
+    if (generation !== this.generation) throw new Error('Drive sign-in was cancelled.')
+    // The plugin only returns tokens with at least a minute left.
+    const expiresAt = Number.isFinite(Number(auth.expires)) && auth.expires ? Number(auth.expires) * 1000 - 30000 : Date.now() + 50000
+    const profile = { email, name: identity.name, picture: identity.picture }
+    this.session = { accessToken: auth.accessToken, expiresAt, profile }
+    this.account = email
+    return profile
+  }
+
   async disconnect(): Promise<void> {
     ++this.generation
     this.session = null
+    this.account = ''
     discardLegacyCredentials()
     // GIS revoke also revokes other grants from the same project. Disconnect only this local session.
     if (this.nativeInitialized) {
@@ -204,7 +251,8 @@ export class GDriveAuth {
   isConnected(): boolean { return this.isConfigured() && !!this.session && this.session.expiresAt > Date.now() }
 
   async getValidToken(): Promise<string> {
-    if (!this.isConnected()) throw new Error('Connect Google Drive to continue. No current Drive session.')
+    if (!this.isConnected() && this.account && Capacitor.isNativePlatform()) await this.resume(this.account)
+    if (!this.isConnected()) throw new DriveError('Connect Google Drive to continue. No current Drive session.', 'auth')
     return this.session!.accessToken
   }
 
@@ -224,7 +272,7 @@ export class GDriveAuth {
     ].join('')
     return timedGoogleCall(async signal => driveResponse<GDriveBackupFile>(await fetch(`${UPLOAD}?uploadType=multipart&fields=id,name,size,createdTime,modifiedTime`, {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}` }, body, signal,
-    })))
+    })), TIMEOUT + body.length / 20) // Allow slow mobile data, about 20 KB/s.
   }
 
   async uploadToAppDataFolder(name: string, content: string, mimeType = 'application/json'): Promise<GDriveBackupFile> {
@@ -277,9 +325,9 @@ export class GDriveAuth {
     if (!fileId) throw new Error('drive_file_missing')
     return timedGoogleCall(async signal => {
       const response = await fetch(`${FILES}/${encodeURIComponent(fileId)}?alt=media`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal })
-      if (!response.ok) throw new Error(`Drive download failed (${response.status}).`)
+      if (!response.ok) throw new DriveError(`Drive download failed (${response.status}).`, response.status === 401 ? 'auth' : 'other')
       return response.text()
-    })
+    }, TIMEOUT * 4)
   }
 
   async downloadBackup(): Promise<string> {

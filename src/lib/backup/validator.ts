@@ -1,4 +1,4 @@
-import { BACKUP_SCHEMA_NAME, BACKUP_SCHEMA_VERSION, type BackupEnvelope, type BackupPayload, type ValidationResult } from './types'
+import { BACKUP_SCHEMA_NAME, BACKUP_SCHEMA_VERSION, READABLE_VERSIONS, type BackupEnvelope, type BackupPayload, type ValidationResult } from './types'
 import { has, inventory, isObject, normalizePayload, object, unwrap, type Fields } from './inventory'
 
 function result(error?: string, version: string | null = null): ValidationResult {
@@ -6,7 +6,7 @@ function result(error?: string, version: string | null = null): ValidationResult
 }
 export function validateBackup(data: unknown): ValidationResult {
   if (!isObject(data) || data.schema !== BACKUP_SCHEMA_NAME) return result('Not a SelfSync backup envelope.')
-  if (typeof data.version !== 'string' || !['2.0.0', '2.1.0', BACKUP_SCHEMA_VERSION].includes(data.version)) return result('Unsupported backup version.')
+  if (typeof data.version !== 'string' || !(READABLE_VERSIONS as readonly string[]).includes(data.version)) return result('Unsupported backup version.')
   if (data.checksumAlgorithm !== 'sha256' || typeof data.checksum !== 'string' || !/^[a-f0-9]{64}$/.test(data.checksum)) return result('Missing or unsupported backup checksum.')
   if (typeof data.createdAt !== 'string' || !Number.isFinite(Date.parse(data.createdAt)) || typeof data.appVersion !== 'string' || !isObject(data.data)) return result('Invalid backup metadata or payload.')
   return result(undefined, data.version)
@@ -26,7 +26,7 @@ export function validateBackupData(data: unknown): ValidationResult {
 
 // v2.1 captured three Zustand extras verbatim (including their wrappers) and represented missing extras by null.
 export function envelopeData(env: BackupEnvelope): BackupPayload {
-  if (env.version === BACKUP_SCHEMA_VERSION || !has(object(env.data, 'data'), 'namazExtras')) return normalizePayload(env.data)
+  if ((env.version !== '2.0.0' && env.version !== '2.1.0') || !has(object(env.data, 'data'), 'namazExtras')) return normalizePayload(env.data)
   const extras = { ...object(env.data.namazExtras, 'namazExtras') }
   for (const b of inventory.filter(b => b.module === 'namazExtras' && b.field)) {
     const field = b.field!

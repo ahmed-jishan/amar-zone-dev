@@ -5,10 +5,12 @@ import { Download, RefreshCw, Trash2 } from 'lucide-react'
 import { Modal } from '@/components/shared/Modal'
 import { saveTextFile } from '@/lib/native/fileSave'
 import { syncManager } from '@/lib/sync/sync-manager'
+import { autoBackup, autoCopyDevice } from '@/lib/sync/auto-backup'
 import type { GDriveBackupFile } from '@/lib/sync/gdrive-auth'
 import type { ApplyStrategy, RestoreReview } from '@/lib/sync/restore-review'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
 import RestoreReviewPanel from './RestoreReviewPanel'
+import { backupProblem } from './useAutoBackup'
 
 type Selection = { file: GDriveBackupFile; deletion?: ReturnType<typeof syncManager.reviewDeletion> }
 
@@ -79,6 +81,15 @@ export default function BackupListDialog({ open, onClose }: { open: boolean; onC
           setSelection(null)
         }
       } else if (review && strategy) {
+        // Replace removes records. When automatic backup is on, first make sure Drive already has them.
+        const status = autoBackup.getStatus()
+        if (strategy === 'replace' && status.enabled && !review.fresh && !await autoBackup.run()) {
+          const now = autoBackup.getStatus()
+          if (now.problem && now.problem !== 'local' && now.problem !== 'password') {
+            throw new Error(`${bn ? 'আগে এই ফোনের বর্তমান তথ্যের কপি রাখা যায়নি, তাই কিছুই বদলানো হয়নি।' : 'The current data on this phone could not be saved first, so nothing was changed.'} ${backupProblem(now, bn)}`)
+          }
+        }
+        signal.throwIfAborted()
         await review.confirm(strategy)
         window.location.reload()
       }
@@ -103,6 +114,14 @@ export default function BackupListDialog({ open, onClose }: { open: boolean; onC
     } finally { if (!signal.aborted) setBusy(null) }
   }
 
+  const describe = (file: GDriveBackupFile) => {
+    const device = autoCopyDevice(file.name)
+    const kind = !device ? (bn ? 'নিজে নেওয়া কপি' : 'Manual copy') : device === autoBackup.getStatus().device
+      ? (bn ? 'স্বয়ংক্রিয় · এই ফোন' : 'Automatic · this phone') : (bn ? 'স্বয়ংক্রিয় · অন্য ফোন বা আগের ইনস্টল' : 'Automatic · another phone or earlier install')
+    const size = Number(file.size)
+    return size > 0 ? `${kind} · ${Math.max(1, Math.round(size / 1024)).toLocaleString(bn ? 'bn-BD' : 'en-US')} KB` : kind
+  }
+  const when = (file: GDriveBackupFile) => file.modifiedTime ? new Date(file.modifiedTime).toLocaleString(bn ? 'bn-BD' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : file.name
   const close = () => { if (busy !== 'applying') { cancel(); onClose() } }
   return <Modal open={open} onClose={close} title={bn ? 'ড্রাইভ ব্যাকআপের তালিকা' : 'Drive Backup History'}>
     <div className="space-y-3 text-sm" data-modal-open="true">
@@ -112,8 +131,8 @@ export default function BackupListDialog({ open, onClose }: { open: boolean; onC
         <button type="button" onClick={load} disabled={!!busy} className="btn-ghost flex items-center gap-2"><RefreshCw size={15} />{bn ? 'তালিকা রিফ্রেশ' : 'Refresh List'}</button>
         {backups?.length === 0 && <p>{bn ? 'এই অ্যাকাউন্টে কোনো ব্যাকআপ পাওয়া যায়নি।' : 'No backups found in this Drive account.'}</p>}
         {backups?.map(file => <div key={file.id} className="rounded-2xl border border-[var(--st-border)] p-3">
-          <p className="break-all font-semibold">{file.name}</p>
-          {file.modifiedTime && <p className="st-cloud-sub">{new Date(file.modifiedTime).toLocaleString()}</p>}
+          <p className="font-semibold">{when(file)}</p>
+          <p className="st-cloud-sub">{describe(file)}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={!!busy} onClick={() => choose(file, false)} className="btn-primary text-xs">{bn ? 'রিস্টোরের প্রিভিউ' : 'Preview Restore'}</button>
             <button type="button" disabled={!!busy} onClick={() => download(file)} className="btn-ghost" aria-label={`${bn ? 'ডাউনলোড' : 'Download'} ${file.name}`}><Download size={16} /></button>
@@ -121,13 +140,13 @@ export default function BackupListDialog({ open, onClose }: { open: boolean; onC
           </div>
         </div>)}
       </> : <>
-        <p className="break-all font-semibold">{selection.file.name}</p>
-        <p className="st-cloud-sub break-all">{bn ? 'ড্রাইভ ফাইল আইডি' : 'Drive file ID'}: {selection.file.id}</p>
+        <p className="font-semibold">{when(selection.file)}</p>
+        <p className="st-cloud-sub break-all">{describe(selection.file)} · {selection.file.name}</p>
         {selection.deletion ? <>
           <p>{bn ? 'ড্রাইভ থেকে শুধু এই কপিটি স্থায়ীভাবে মুছে যাবে। এটিই শেষ কপি হলে ড্রাইভে আর ব্যাকআপ থাকবে না। ডিভাইসের ডেটা বদলাবে না।' : 'Permanently delete only this copy from Drive? If it is the last copy, no Drive backup will remain. Data on this device will not change.'}</p>
           <button type="button" className="btn-primary w-full" disabled={!!busy} onClick={() => confirm()}>{bn ? 'এই কপি মুছে ফেলা নিশ্চিত করুন' : 'Confirm Deletion of This Copy'}</button>
         </> : review ? <RestoreReviewPanel review={review} busy={!!busy} onConfirm={confirm} onCancel={cancel} /> : <>
-          <label className="block">{bn ? 'এই কপির পাসওয়ার্ড' : 'Password for this copy'}<input type="password" value={password} disabled={!!busy} onChange={e => setPassword(e.target.value)} className="input" autoComplete="off" /></label>
+          <label className="block">{bn ? 'এই কপি নেওয়ার সময়ের পাসওয়ার্ড' : 'Password used when this copy was made'}<input type="password" value={password} disabled={!!busy} onChange={e => setPassword(e.target.value)} className="input" autoComplete="off" /></label>
           <button type="button" disabled={!password || !!busy} onClick={preview} className="btn-primary w-full">{bn ? 'খুলে দেখুন (কিছু লেখা হবে না)' : 'Unlock Preview (No Changes)'}</button>
         </>}
         {!review && <button type="button" data-back-dismiss disabled={busy === 'applying'} onClick={cancel} className="btn-ghost w-full">{bn ? 'বাতিল' : 'Cancel'}</button>}

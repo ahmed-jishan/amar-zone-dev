@@ -307,7 +307,7 @@ export const useMoneyStore = create<MoneyState>()(
       updateTransaction: (id, updates) => commit(s => {
         const previous = s.transactions.find(t => t.id === id)
         if (!previous) return 'Transaction not found.'
-        const next = { ...previous, ...updates, id, createdAt: previous.createdAt }
+        const next = { ...previous, ...updates, id, createdAt: previous.createdAt, updatedAt: new Date().toISOString() }
         if (managedPosting(previous) || managedPosting(next)) return 'Linked postings cannot be edited as standalone transactions.'
         if (!validDate(next.date) || !(cents(next.amount) > 0) || !s.wallets.some(w => w.id === next.walletId)) return 'Choose a valid wallet, amount and date.'
         if (next.date !== previous.date && next.date > todayISO()) return FUTURE_DATE

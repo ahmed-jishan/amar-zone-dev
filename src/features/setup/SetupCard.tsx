@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { Bell, Check, ChevronRight, Languages, MapPin, X } from 'lucide-react'
+import { Bell, Check, ChevronRight, CloudDownload, Languages, MapPin, X } from 'lucide-react'
 import { useTaskStore } from '@/lib/store/taskStore'
 import { useMoneyStore } from '@/features/money/store/moneyStore'
 import { usePrefsStore } from '@/features/namaz/store/prefsStore'
@@ -32,6 +32,7 @@ export default function SetupCard({ bn }: { bn: boolean }) {
   if (hidden || !fresh || !unused || (located && alerts)) return null
 
   const steps = [
+    { href: '/settings/?section=cloud', icon: CloudDownload, done: false, title: bn ? 'আগের তথ্য ফেরান' : 'Restore earlier data', sub: bn ? 'ড্রাইভে ব্যাকআপ থাকলে' : 'If you have a Drive backup' },
     { href: '/settings/', icon: Languages, done: false, title: bn ? 'ভাষা ও মুদ্রা' : 'Language and currency', sub: bn ? 'বাংলা · বদলাতে চাপুন' : 'English · tap to change' },
     { href: '/namaz/?panel=preferences', icon: MapPin, done: located, title: bn ? 'নামাজের লোকেশন' : 'Prayer location', sub: bn ? 'সঠিক ওয়াক্তের জন্য দরকার' : 'Needed for accurate times' },
     { href: '/settings/', icon: Bell, done: alerts, title: bn ? 'নোটিফিকেশন' : 'Notifications', sub: bn ? 'কাজ, বিল ও নামাজ মনে করাবে' : 'For tasks, bills and prayer' },

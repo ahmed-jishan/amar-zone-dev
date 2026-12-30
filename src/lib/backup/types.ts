@@ -8,7 +8,9 @@ import type { BMIRecord } from '@/features/health/types'
 import type { ZakatInputs } from '@/features/zakat/types'
 import { NAMAZ_STORAGE_KEYS } from '@/features/namaz/constants/storageKeys'
 
-export const BACKUP_SCHEMA_VERSION = '2.2.0'
+// 2.3 adds the shopping list and calculator sections; an older app refuses the file instead of dropping them.
+export const BACKUP_SCHEMA_VERSION = '2.3.0'
+export const READABLE_VERSIONS = ['2.0.0', '2.1.0', '2.2.0', BACKUP_SCHEMA_VERSION] as const
 export const BACKUP_SCHEMA_NAME = 'selfsync-backup'
 export const BACKUP_STORAGE_KEYS = {
   settings: 'selfsync-settings', tasks: 'selfsync-tasks', money: 'selfsync-money-v2', namaz: 'selfsync-namaz',
@@ -16,13 +18,14 @@ export const BACKUP_STORAGE_KEYS = {
   notes: 'az-notes', health: 'az-health', namazTasbih: NAMAZ_STORAGE_KEYS.tasbih, namazDua: NAMAZ_STORAGE_KEYS.dua,
   namazQuran: NAMAZ_STORAGE_KEYS.quran, namazNotifications: NAMAZ_STORAGE_KEYS.notifications,
   travelCombination: 'travel_combination_pref', zakat: 'az-zakat-prefs',
+  market: 'selfsync_market_prefs_v1', calculator: 'selfsync-calculator-v2',
   legacyTransactions: 'money_transactions', legacyLoans: 'money_loans',
 } as const
-export const BACKUP_META_KEYS = { snapshotPrefix: 'selfsync-snapshot-', lastFileCheck: 'selfsync-last-verified-file-restore' } as const
+export const BACKUP_META_KEYS = { snapshotPrefix: 'selfsync-snapshot-', lastFileCheck: 'selfsync-last-verified-file-restore', cloudState: 'selfsync-cloud-backup-v1' } as const
 
 export interface BackupEnvelope {
   schema: typeof BACKUP_SCHEMA_NAME
-  version: '2.0.0' | '2.1.0' | typeof BACKUP_SCHEMA_VERSION
+  version: typeof READABLE_VERSIONS[number]
   createdAt: string
   appVersion: string
   checksum: string
@@ -61,6 +64,8 @@ export interface BackupPayload {
   health?: BackupHealthCollection
   namazExtras?: BackupNamazExtrasCollection
   zakat?: Partial<ZakatInputs>
+  market?: { version?: 1; marketId?: string | null; favorites?: string[]; basket?: Record<string, { unit: string; quantity: string; shopPrice: string }> }
+  calculator?: { history?: { id: string; expression: string; result: string; timestamp?: number; pinned?: boolean }[]; memory?: number; isScientific?: boolean; isBinary?: boolean }
 }
 export type BackupModule = keyof BackupPayload
 export type ModuleSelection = Partial<Record<BackupModule, boolean>>

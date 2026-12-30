@@ -33,6 +33,7 @@ export {
   collectBackupPayload,
   getBackupCounts,
   getTotalAmount,
+  hasUserRecords,
 } from './collector'
 
 // Validator
@@ -60,6 +61,7 @@ export {
 export {
   mergeBackup,
   computeDifferences,
+  compareRecords,
   getLocalCounts,
 } from './merger'
 
@@ -75,12 +77,3 @@ export {
 } from './restorer'
 
 export { clearDeviceData, getDeviceDataKeys } from './device-data'
-
-// Auto Scheduler
-export {
-  triggerAutoBackup,
-  startAutoBackupScheduler,
-  stopAutoBackupScheduler,
-  isAutoBackupRunning,
-  setupVisibilityHandler,
-} from './autoscheduler'

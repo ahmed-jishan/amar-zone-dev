@@ -3,10 +3,10 @@ import { decryptData, encryptData } from './crypto'
 import type { GDriveAuth, GDriveBackupFile } from './gdrive-auth'
 import { reviewRestore } from './restore-review'
 
-const CLOUD_SCHEMA = 'amar-zone.cloud-backup'
+export const CLOUD_SCHEMA = 'amar-zone.cloud-backup'
 type DriveFiles = Pick<GDriveAuth, 'uploadToAppDataFolder' | 'downloadFile' | 'listBackups' | 'deleteFile'>
 
-function cloudEnvelope(input: unknown) {
+export function cloudEnvelope(input: unknown) {
   const value = input as { schema?: unknown; version?: unknown; encrypted?: unknown } | null
   if (value?.schema !== CLOUD_SCHEMA || (value.version !== 1 && value.version !== 2) || typeof value.encrypted !== 'string' || !value.encrypted) {
     throw new Error('Not a supported encrypted Drive backup.')

@@ -1,4 +1,4 @@
-import { collectBackupPayload, getBackupCounts, guardRestorePreview, parsePortableBackup, restoreBackup, type BackupModule, type BackupPayload } from '@/lib/backup'
+import { collectBackupPayload, compareRecords, getBackupCounts, hasUserRecords, guardRestorePreview, parsePortableBackup, restoreBackup, type BackupModule, type BackupPayload } from '@/lib/backup'
 
 export type ApplyStrategy = 'merge' | 'replace'
 export type RestoreReview = Awaited<ReturnType<typeof reviewRestore>>
@@ -26,6 +26,9 @@ export async function reviewRestore(input: unknown, signal?: AbortSignal, option
     fields: Object.fromEntries(modules.map(key => [key, Object.keys(data[key] ?? {})])) as Partial<Record<BackupModule, string[]>>,
     containsLocation: !!data.prefs?.location || data.namaz?.settings?.latitude !== undefined || data.namaz?.settings?.longitude !== undefined,
     incoming: getBackupCounts(data), local: getBackupCounts(local),
+    ...compareRecords(data, local),
+    /** Nothing entered here yet, so an exact copy cannot lose anything. */
+    fresh: !hasUserRecords(local),
     cancel() { canceled = true },
     async confirm(strategy: ApplyStrategy) {
       if (consumed || (strategy !== 'merge' && strategy !== 'replace')) throw new Error('A new restore preview is required.')

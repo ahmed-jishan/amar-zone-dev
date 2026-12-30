@@ -17,6 +17,7 @@ import './TabsShell.css'
 const SearchPanel = dynamic(() => import('./TabsShellSearch'), { ssr: false })
 const CaptureInbox = dynamic(() => import('@/features/capture/CaptureInbox'), { ssr: false })
 const CalculatorModal = dynamic(() => import('@/components/ui/CalculatorModal'), { ssr: false })
+const CloudBackupHost = dynamic(() => import('@/components/sync/CloudBackupHost'), { ssr: false })
 const PrayerReminderSync = dynamic(() => import('@/features/namaz/components/PrayerReminderSync'), { ssr: false })
 const Notifications = dynamic(() => import('./TabsShellNotifications'), {
   ssr: false,
@@ -77,6 +78,9 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
   const calculatorEnabled = useSettingsStore((s) => s.calculatorEnabled)
   const [searchOpen, setSearchOpen] = useState(false)
   const [headerPreference, setHeaderPreference] = useState<boolean | null>(null)
+  // Loaded only after someone turned automatic backup on; Settings starts it the first time.
+  const [cloudBackup, setCloudBackup] = useState(false)
+  useEffect(() => { try { setCloudBackup(localStorage.getItem('selfsync-cloud-backup-v1') !== null) } catch { /* Storage errors have their own notice. */ } }, [route])
   const android = Capacitor.getPlatform() === 'android'
   const headerOpen = headerPreference ?? true
   const isMail = route === '/mail'
@@ -184,6 +188,7 @@ function PrivateShell({ children }: { children: React.ReactNode }) {
         shell.current?.toggleAttribute('data-scrolled', top > 8)
       }}>
         <DurableStorageNotice />
+        {cloudBackup && <SafeRender name="Cloud backup" fallback={null}><CloudBackupHost bn={bn} /></SafeRender>}
         {children}
       </main>
       <nav className="shell-nav" aria-label={bn ? 'প্রধান নেভিগেশন' : 'Main navigation'}>

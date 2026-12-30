@@ -133,7 +133,7 @@ const translations = {
     healthDesc: 'এই ডিভাইসে শেষ যাচাইয়ের তথ্য',
     dataHealth: 'ডেটা হেল্থ',
     drive: 'ড্রাইভ ব্যাকআপ',
-    driveDesc: 'নিজে ব্যাকআপ সংরক্ষণ ও পুনরুদ্ধার করুন',
+    driveDesc: 'স্বয়ংক্রিয় ব্যাকআপ ও তথ্য ফেরানো',
   },
   en: {
     settings: 'Settings',
@@ -234,7 +234,7 @@ const translations = {
     healthDesc: 'Verification history on this device',
     dataHealth: 'Data Health',
     drive: 'Drive backups',
-    driveDesc: 'Save or restore a backup manually',
+    driveDesc: 'Automatic backup and restore',
   }
 }
 
@@ -380,6 +380,8 @@ export default function SettingsPage() {
       const { replaceNativePrayerAlarms } = await import('@/lib/native/azan')
       await replaceNativePrayerAlarms([])
       await cancelAllAppNotifications()
+      // Erasing this phone must not touch the copies in Drive, or keep sending to them.
+      await (await import('@/lib/sync/auto-backup')).autoBackup.turnOff()
       clearDeviceData()
       window.location.reload()
     } catch {
@@ -496,6 +498,10 @@ export default function SettingsPage() {
       return next
     })
   }
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('section') === 'cloud') openSection('cloud')
+  }, [])
 
   useEffect(() => {
     const id = sectionToFocus.current

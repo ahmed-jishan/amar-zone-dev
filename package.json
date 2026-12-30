@@ -20,6 +20,7 @@
     "market:provider:build": "tsc -p tsconfig.market-provider.json",
     "market:provider": "node .market-provider-build/services/market-provider/cli.cjs",
     "test:postroom": "node scripts/smoke-postroom.cjs",
+    "test:cloud-backup": "node scripts/smoke-cloud-backup.cjs",
     "cap:add:android": "npx cap add android && node scripts/ensure-android-permissions.cjs && node scripts/generate-app-icons.cjs",
     "cap:sync": "node scripts/validate-google-auth-env.cjs && node scripts/patch-google-auth-drive-scope.cjs && cap sync android && node scripts/ensure-android-permissions.cjs",
     "cap:open:android": "npx cap open android"

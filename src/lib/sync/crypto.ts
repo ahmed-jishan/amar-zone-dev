@@ -21,6 +21,28 @@ export async function encryptData(data: unknown, password: string): Promise<stri
   return toBase64(TEXT_ENCODER.encode(JSON.stringify(payload)))
 }
 
+// Automatic backups run without asking for the password again. The device keeps only this non-extractable key;
+// the file format is unchanged, so the password alone still opens the copy on any phone.
+export type BackupKey = { key: CryptoKey; salt: Uint8Array; iterations: number }
+const DEVICE_KEY_ITERATIONS = 600000
+
+export async function createBackupKey(password: string): Promise<BackupKey> {
+  if (password.trim().length < 8) throw new Error('Use a backup password of at least 8 characters.')
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES))
+  return { key: await deriveKey(password, salt, DEVICE_KEY_ITERATIONS), salt, iterations: DEVICE_KEY_ITERATIONS }
+}
+
+export async function encryptWithKey(data: unknown, { key, salt, iterations }: BackupKey): Promise<string> {
+  const payload: EncryptedData = { ...await sealWith(JSON.stringify(data), key, salt, iterations), kdf: 'PBKDF2-SHA256' }
+  return toBase64(TEXT_ENCODER.encode(JSON.stringify(payload)))
+}
+
+export async function decryptWithKey(encryptedBase64: string, { key }: BackupKey): Promise<unknown> {
+  const envelope = JSON.parse(TEXT_DECODER.decode(fromBase64(encryptedBase64))) as EncryptedData
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: toArrayBuffer(fromBase64(envelope.iv)) }, key, toArrayBuffer(fromBase64(envelope.ciphertext)))
+  return JSON.parse(TEXT_DECODER.decode(plain))
+}
+
 export async function decryptData<T = unknown>(encryptedBase64: string, password: string): Promise<T> {
   const envelope = JSON.parse(TEXT_DECODER.decode(fromBase64(encryptedBase64))) as EncryptedData
   if (envelope?.kdf !== 'PBKDF2-SHA256') throw new Error('Unsupported encrypted backup format')
@@ -43,8 +65,11 @@ export async function decryptTransferText(raw: string, password: string) {
 async function seal(text: string, password: string, iterations: number) {
   if (!password.trim()) throw new Error('A password is required.')
   const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES))
+  return sealWith(text, await deriveKey(password, salt, iterations), salt, iterations)
+}
+
+async function sealWith(text: string, key: CryptoKey, salt: Uint8Array, iterations: number) {
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
-  const key = await deriveKey(password, salt, iterations)
   const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, TEXT_ENCODER.encode(text))
   return { v: 1, alg: 'AES-GCM', iterations, salt: toBase64(salt), iv: toBase64(iv), ciphertext: toBase64(new Uint8Array(ciphertext)) } as const
 }

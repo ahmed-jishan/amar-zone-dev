@@ -107,6 +107,12 @@ if (!source.includes(nativeScopes) || !source.includes('getAuthToken(account, ac
   throw new Error('[patch-google-auth-drive-scope] Unknown native GoogleAuth implementation; cannot guarantee isolated Drive sign-in.')
 }
 
+// refresh() verifies the token but drops its lifetime. The app needs it to renew before expiry.
+replaceOnce(
+  '        authentication.put(FIELD_ACCESS_TOKEN, accessTokenObject.get(FIELD_ACCESS_TOKEN));\n        authentication.put("refreshToken", "");\n',
+  '        authentication.put(FIELD_ACCESS_TOKEN, accessTokenObject.get(FIELD_ACCESS_TOKEN));\n        authentication.put(FIELD_TOKEN_EXPIRES, accessTokenObject.get(FIELD_TOKEN_EXPIRES));\n        authentication.put("refreshToken", "");\n'
+)
+
 if (process.argv.includes('--dry-run')) {
   console.log('[patch-google-auth-drive-scope] Verified Drive-only native patch in memory; no files written.')
 } else if (changed) {

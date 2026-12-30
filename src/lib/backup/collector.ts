@@ -13,13 +13,38 @@ export function readBinding(b: Binding, raw: string) {
   return { stored, state, value, portable }
 }
 
+/** Unreadable convenience data must neither block a backup nor a restore. */
+export function readExisting(b: Binding, raw: string | null) {
+  if (raw === null) return undefined
+  try { return readBinding(b, raw) } catch (e) {
+    if (b.optional) return undefined
+    throw e
+  }
+}
+
+/** Records a person entered. Defaults written by a first launch do not count. */
+export function hasUserRecords(payload: BackupPayload): boolean {
+  const { money, namazExtras: extras } = payload, c = getBackupCounts(payload)
+  const wallets = money?.wallets ?? []
+  return c.tasks + c.transactions + c.loans + c.savingsGoals + c.subscriptions + c.recurringTemplates + c.assets + c.budgets + c.categoryLimits
+      + c.notes + c.bmiRecords + c.namazRecords > 0
+    || wallets.length > 1 || wallets.some(w => w.balance !== 0)
+    || !!money?.legacyTransactions?.length || !!money?.legacyLoans?.length
+    || !!extras?.tasbihData?.some(row => row.count > 0)
+    || !!(extras?.duaState?.customDuas as unknown[] | undefined)?.length
+    || !!(extras?.quranState?.bookmarks as unknown[] | undefined)?.length || !!(extras?.quranState?.savedSurahs as unknown[] | undefined)?.length
+    || !!payload.market?.favorites?.length || Object.keys(payload.market?.basket ?? {}).length > 0
+    || !!payload.calculator?.history?.length
+}
+
 export function collectBackupPayload(selected?: ModuleSelection): BackupPayload {
   const data: Fields = {}
   for (const b of inventory) {
     if (selected && selected[b.module] !== true) continue
     const raw = localStorage.getItem(b.key)
-    if (raw === null) continue
-    const { portable, value } = readBinding(b, raw)
+    const existing = readExisting(b, raw)
+    if (!existing) continue
+    const { portable, value } = existing
     if (b.module === 'namaz' && !b.field && selected && selected.prefs !== true && isObject(portable)) delete portable.settings
     if (b.module === 'notes' && Array.isArray(value) && value.length && !(portable as unknown[]).length) continue
     if (b.module === 'settings' && isObject(portable) && !Object.keys(portable).length) continue
