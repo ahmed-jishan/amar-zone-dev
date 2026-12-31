@@ -105,8 +105,9 @@ public final class GmailConsentActivity extends Activity {
 
     private void authorize(Account selected) {
         AuthorizationClient client = Identity.getAuthorizationClient(this);
+        String gmail = request.permanentDelete ? GmailConsentPlugin.GMAIL_FULL : GmailConsentPlugin.GMAIL_MODIFY;
         AuthorizationRequest grant = AuthorizationRequest.builder().setAccount(selected)
-                .setRequestedScopes(Arrays.asList(new Scope("openid"), new Scope("email"), new Scope(GmailConsentPlugin.GMAIL_MODIFY)))
+                .setRequestedScopes(Arrays.asList(new Scope("openid"), new Scope("email"), new Scope(gmail)))
                 .setOptOutIncludingGrantedScopes(true).build();
         client.authorize(grant).addOnCompleteListener(this, task -> {
             if (!resumed || isFinishing() || request == null || !request.isLive()) { end(null, Failure.INTERRUPTED); return; }

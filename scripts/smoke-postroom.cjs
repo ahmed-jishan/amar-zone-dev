@@ -14,6 +14,7 @@ const { chromium } = require('playwright-core')
 const root = path.resolve(__dirname, '../out')
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.txt': 'text/plain', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml' }
 const scope = 'https://www.googleapis.com/auth/gmail.modify'
+const fullScope = 'https://mail.google.com/'
 const gis = 'https://accounts.google.com/gsi/client'
 const identity = 'https://www.googleapis.com/oauth2/v3/userinfo'
 const gmail = 'https://gmail.googleapis.com/gmail/v1/users/me/'
@@ -129,15 +130,15 @@ function outgoing(raw) {
 
 function fixture() {
   const boxes = { a: mailbox('Aster'), b: mailbox('Birch') }
-  const f = { boxes, grants: [], tokens: new Map(), reads: [], writes: [], errors: [], nextGrant: null, permission: null, scanOwner: null, replyScanOwner: null, gisLoads: 0 }
+  const f = { boxes, grants: [], tokens: new Map(), reads: [], writes: [], errors: [], nextGrant: null, fullGrant: false, permission: null, scanOwner: null, replyScanOwner: null, gisLoads: 0 }
   f.grant = config => {
     try {
-      assert.deepEqual(config.scope.split(/\s+/).sort(), ['openid', 'email', scope].sort(), 'Only separate Gmail + identity scopes may be requested')
+      assert.deepEqual(config.scope.split(/\s+/).sort(), ['openid', 'email', f.fullGrant ? fullScope : scope].sort(), 'Only separate Gmail + identity scopes may be requested')
       assert.equal(config.include_granted_scopes, false)
       assert.match(config.prompt, /select_account/)
       const owner = f.nextGrant
       assert.ok(owner && boxes[owner], 'No sign-in was requested by the test user')
-      f.nextGrant = null
+      f.nextGrant = null; f.fullGrant = false
       f.grants.push(owner)
       const token = `postroom-test-only-${owner}-${f.grants.length}`
       f.tokens.set(`Bearer ${token}`, owner)
@@ -254,6 +255,24 @@ function fixture() {
       if (!draft) return messageData(row, 'minimal')
       box.drafts.set('saved-draft', row)
       return { id: 'saved-draft', message: messageData(row, 'minimal') }
+    }
+    if (permission.action === 'direct') {
+      const { endpoint: expected, ids, add = [], remove = [] } = permission.steps.shift()
+      assert.equal(endpoint, expected)
+      assert.deepEqual([...body.ids].sort(), [...ids].sort(), 'Only the chosen messages may change')
+      if (endpoint === 'messages/batchDelete') {
+        assert.deepEqual(Object.keys(body), ['ids'])
+        for (const id of ids) { assert.ok(box.messages.get(id).labels.includes('TRASH'), 'Only Trash may be deleted forever'); box.messages.delete(id) }
+      } else {
+        assert.deepEqual([body.addLabelIds, body.removeLabelIds], [add, remove])
+        for (const id of ids) {
+          const row = box.messages.get(id)
+          row.labels = [...new Set([...row.labels.filter(l => !remove.includes(l)), ...add])]
+          box.record(row, 'labelsAdded', 'labelsRemoved')
+        }
+      }
+      if (!permission.steps.length) f.permission = null
+      return undefined
     }
     if (endpoint === 'labels') {
       assert.equal(permission.action, 'trash')
@@ -381,9 +400,7 @@ async function noOverflow(page) {
 }
 
 async function chooseFolder(page, name) {
-  const menu = workspace(page).getByRole('combobox', { name: 'Mailbox folder' })
-  if (await menu.isVisible()) await menu.selectOption({ label: name })
-  else await button(workspace(page), name).click()
+  await button(workspace(page).getByRole('navigation', { name: 'Mail folders' }), name).click()
 }
 
 async function switchTo(page, box) {
@@ -499,16 +516,85 @@ async function compose(page, f, owner, sending) {
   assert.equal(f.permission, null, 'Explicit compose action did not reach Gmail')
 }
 
+// Delete straight from a row, the reader and a selection; undo; restore; then permanent deletion behind its own consent.
+async function directDelete(page, f) {
+  const owner = 'b', box = f.boxes[owner], room = workspace(page), modify = 'messages/batchModify'
+  const [one, two] = ['filing-3', 'filing-5'].map(id => box.messages.get(id)), open = box.messages.get('shared-letter')
+  const labelsOf = mailbox => Object.fromEntries([...mailbox.messages].map(([id, row]) => [id, [...row.labels].sort()]))
+  const before = labelsOf(box), other = labelsOf(f.boxes.a)
+  const allow = (...steps) => { assert.equal(f.permission, null); f.permission = { owner, action: 'direct', steps } }
+  const toTrash = ids => ({ endpoint: modify, ids, add: ['TRASH'], remove: ['INBOX', 'SPAM'] })
+  const undo = ids => ({ endpoint: modify, ids, add: ['INBOX'], remove: ['TRASH'] })
+  const gone = row => readRow(page, row.title).waitFor({ state: 'detached' })
+
+  await chooseFolder(page, 'Inbox')
+  await readRow(page, one.title).waitFor()
+  allow(toTrash([one.id]))
+  await button(room, `Move to Trash: ${one.title}`).click(); await gone(one)
+  await room.getByText('Moved to Trash.', { exact: true }).waitFor()
+  await noOverflow(page)
+  allow(undo([one.id])); await button(room, 'Undo').click()
+  await room.getByText('Put back.', { exact: true }).waitFor(); await readRow(page, one.title).waitFor()
+
+  const reader = await openLetter(page, box)
+  allow(toTrash([open.id])); await button(reader, 'Delete').click()
+  await reader.waitFor({ state: 'hidden' }); await gone(open)
+  allow(undo([open.id])); await button(room, 'Undo').click(); await readRow(page, open.title).waitFor()
+  assert.deepEqual(labelsOf(box), before, 'Undo must put both letters back exactly')
+
+  await chooseFolder(page, 'Spam')
+  const starred = box.messages.get('untouched-spam')
+  await button(room, `Move to Trash: ${starred.title}`).click()
+  const guard = page.getByRole('dialog', { name: 'Check before deleting', exact: true })
+  await guard.waitFor(); await button(guard, 'Cancel').click(); await guard.waitFor({ state: 'hidden' })
+  await readRow(page, starred.title).waitFor()
+
+  await chooseFolder(page, 'Inbox')
+  for (const row of [one, two]) await room.getByRole('checkbox', { name: `Select ${row.title}`, exact: true }).check()
+  await room.getByText('2 selected', { exact: true }).waitFor(); await noOverflow(page)
+  if (process.argv.includes('--screenshots')) await page.screenshot({ path: path.resolve(__dirname, '../android/app/build/reports/postroom/selecting.png'), animations: 'disabled' })
+  allow(toTrash([one.id, two.id])); await button(room, 'Move 2 messages to Trash').click()
+  await room.getByText('2 messages moved to Trash.', { exact: true }).waitFor(); await gone(one); await gone(two)
+
+  await chooseFolder(page, 'Trash')
+  allow({ endpoint: modify, ids: [one.id], add: ['INBOX'], remove: ['TRASH'] })
+  await button(room, `Restore ${one.title}`).click(); await gone(one)
+  await room.getByText('Restored from Trash.', { exact: true }).waitFor()
+  const writes = f.writes.length
+  await button(room, `Delete forever: ${two.title}`).click()
+  const consent = page.getByRole('dialog', { name: 'Google permission needed', exact: true })
+  await consent.waitFor(); await noOverflow(page)
+  f.nextGrant = owner; f.fullGrant = true
+  await button(consent, 'Continue to Google').click()
+  const purge = page.getByRole('dialog', { name: 'Delete forever?', exact: true })
+  await purge.getByText(two.title, { exact: true }).waitFor()
+  assert.equal(f.writes.length, writes, 'Granting access must not delete anything by itself')
+  if (process.argv.includes('--screenshots')) await page.screenshot({ path: path.resolve(__dirname, '../android/app/build/reports/postroom/purge.png'), animations: 'disabled' })
+  await button(purge, 'Cancel').click(); await purge.waitFor({ state: 'hidden' })
+  await button(room, `Delete forever: ${two.title}`).click(); await purge.waitFor()
+  allow({ endpoint: 'messages/batchDelete', ids: [two.id] })
+  await button(purge, 'Delete forever').click()
+  await room.getByText('1 message deleted forever.', { exact: true }).waitFor(); await gone(two)
+  await button(room, 'Empty Trash').click()
+  const empty = page.getByRole('dialog', { name: 'Empty Trash?', exact: true })
+  await empty.getByText('1 message will be deleted. This cannot be undone.', { exact: true }).waitFor()
+  await button(empty, 'Cancel').click(); await empty.waitFor({ state: 'hidden' })
+  const { [two.id]: _deleted, ...expected } = before
+  assert.deepEqual(labelsOf(box), expected, 'Exactly one letter is gone; everything else is where it started')
+  assert.deepEqual(labelsOf(f.boxes.a), other, 'The other mailbox must not change')
+  assert.equal(f.permission, null)
+  console.log('PASS: direct delete from row, reader and selection; Undo; starred check; restore; separate consent before permanent deletion')
+}
+
 async function reviewedTrash(page, f, source) {
-  const owner = 'b', box = f.boxes[owner], room = workspace(page), preset = source === 'spam' || source === 'command'
-  const [folder, ids] = { reader: ['Inbox', ['shared-letter']], bulk: ['All mail', ['selected-letter', 'archived-letter']], spam: ['Spam', ['spam-letter']] }[preset ? 'spam' : source]
+  const owner = 'b', box = f.boxes[owner], room = workspace(page)
+  const folder = 'Spam', ids = ['spam-letter']
   const targets = ids.map(id => box.messages.get(id)), count = ids.length, start = f.writes.length
   const labelsOf = mailbox => Object.fromEntries([...mailbox.messages].map(([id, row]) => [id, [...row.labels].sort()]))
   const before = labelsOf(box), other = labelsOf(f.boxes.a), oldTrash = box.messages.get('untouched-trash')
   const desk = room.getByRole('region', { name: 'Cleaning desk', exact: true })
-  const previewTitle = preset ? 'Review results' : source === 'reader' ? 'Review this message for Trash' : `Review ${count} messages for Trash`
-  const preview = desk.getByRole('region', { name: previewTitle, exact: true })
-  const confirm = preset ? desk.getByRole('region', { name: /^Move up to 1 reviewed messages? to Trash\?$/ }) : preview
+  const preview = desk.getByRole('region', { name: 'Review results', exact: true })
+  const confirm = desk.getByRole('region', { name: /^Move up to 1 reviewed messages? to Trash\?$/ })
   const listReads = () => f.reads.filter(r => r.endpoint === 'messages').length
 
   async function enterReview() {
@@ -525,19 +611,9 @@ async function reviewedTrash(page, f, source) {
       await input.getByText(box.email, { exact: true }).waitFor()
       assert.equal(f.reads.length, beforeCommand, 'The command panel must not read Gmail before the mailbox is reviewed')
       launcher = button(input, 'Review Spam in Mail')
-    } else if (source === 'reader') {
-      const opened = f.reads.length, reader = await openLetter(page, box)
-      assert.deepEqual(f.reads.slice(opened).filter(r => r.format === 'full').map(r => [r.owner, r.endpoint]), [[owner, `messages/${ids[0]}`]])
-      await reader.getByText('More actions',{exact:true}).click()
-      launcher = button(reader, 'Review this message for Trash')
-    } else if (source === 'bulk') {
-      for (const row of targets) await room.getByRole('checkbox', { name: `Select ${row.title}`, exact: true }).check()
-      assert.equal(await room.getByRole('checkbox', { checked: true }).count(), count, 'Select individual rows, not the entire page')
-      launcher = button(room, previewTitle)
     } else {
       const starred = box.messages.get('untouched-spam')
       await readRow(page, starred.title).waitFor()
-      assert.ok(await room.getByRole('checkbox', { name: `Select ${starred.title}`, exact: true }).isDisabled())
       launcher = button(room, 'Review Spam folder')
     }
     const readStart = f.reads.length
@@ -546,18 +622,14 @@ async function reviewedTrash(page, f, source) {
     for (const row of targets) await preview.getByText(row.title, { exact: true }).waitFor()
     const reads = f.reads.slice(readStart)
     assert.ok(reads.every(r => r.owner === owner), 'Review escaped the active mailbox')
-    if (preset) {
-      const searches = reads.filter(r => r.endpoint === 'messages')
-      assert.equal(searches.length, 1); assert.match(searches[0].q, /\bin:spam\b/)
-      if (source === 'command') {
-        assert.equal(new URL(page.url()).search, '', 'The command and mailbox identity must not be in the URL')
-        await desk.getByRole('region', { name: 'Spam command progress', exact: true }).getByText('Ready for review. Confirm before moving mail.', { exact: true }).waitFor()
-      }
-      await button(preview, 'Move to Trash').click()
-      await confirm.getByText(box.email, { exact: true }).waitFor()
-    } else {
-      assert.deepEqual(reads.map(r => `${r.endpoint}:${r.format}`).sort(), ids.map(id => `messages/${id}:metadata`).sort(), 'Manual review must read only these exact IDs, without a mailbox search')
+    const searches = reads.filter(r => r.endpoint === 'messages')
+    assert.equal(searches.length, 1); assert.match(searches[0].q, /\bin:spam\b/)
+    if (source === 'command') {
+      assert.equal(new URL(page.url()).search, '', 'The command and mailbox identity must not be in the URL')
+      await desk.getByRole('region', { name: 'Spam command progress', exact: true }).getByText('Ready for review. Confirm before moving mail.', { exact: true }).waitFor()
     }
+    await button(preview, 'Move to Trash').click()
+    await confirm.getByText(box.email, { exact: true }).waitFor()
     await button(confirm, 'Confirm move to Trash').and(page.locator(':enabled')).waitFor()
     assert.equal(f.writes.length, start, 'Opening, selecting and reviewing must not write to Gmail')
   }
@@ -566,7 +638,7 @@ async function reviewedTrash(page, f, source) {
   await enterReview()
   await button(confirm, 'Cancel').click()
   await confirm.waitFor({ state: 'hidden' })
-  if (preset) await button(desk, 'Back to mailbox').click()
+  await button(desk, 'Back to mailbox').click()
   if (source === 'command') await chooseFolder(page, folder)
   await readRow(page, targets[0].title).waitFor()
   assert.equal(f.writes.length, start, 'Cancel must not create a label or move a message')
@@ -577,7 +649,7 @@ async function reviewedTrash(page, f, source) {
   const beforeMove = listReads(), move = { owner, action: 'trash', remaining: new Set(ids), before }
   assert.equal(f.permission, null); f.permission = move
   await button(confirm, 'Confirm move to Trash').click()
-  const entries = desk.getByRole('article').filter({ has: page.getByRole('heading', { name: preset ? 'Spam' : 'Selected messages', exact: true }) })
+  const entries = desk.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Spam', exact: true }) })
   const moved = entries.filter({ hasText: `${count} moved, 0 restored` })
   await button(moved, 'Undo / check').waitFor()
   if (source === 'command') await desk.getByRole('region', { name: 'Spam command progress', exact: true }).getByText('Result ready. See the recovery ledger.', { exact: true }).waitFor()
@@ -730,7 +802,8 @@ async function journey(page, f) {
 
   await followUpJourney(page,f)
 
-  for (const source of ['reader', 'bulk', 'spam', 'command']) await reviewedTrash(page, f, source)
+  await directDelete(page, f)
+  for (const source of ['spam', 'command']) await reviewedTrash(page, f, source)
   await switchTo(page, a)
   await button(workbar(page), 'Cleanup').click()
   await room.getByText('No saved cleanups for this mailbox.', { exact: true }).waitFor()
@@ -744,10 +817,10 @@ async function journey(page, f) {
   await button(room, 'Connect Gmail').waitFor()
   await button(room, 'Manage accounts').click()
   await button(menu, `Reconnect ${a.email}`).waitFor(); await button(menu, `Reconnect ${b.email}`).waitFor()
-  assert.deepEqual(f.grants, ['a', 'b'], 'Reload must not automatically reconnect')
+  assert.deepEqual(f.grants, ['a', 'b', 'b'], 'Reload must not automatically reconnect')
   assert.equal(f.reads.length, beforeReload, 'Local roster must not trigger a mailbox read')
   assert.equal(f.writes.filter(w => w.endpoint.endsWith('/send')).length, 1, 'Send must never replay')
-  console.log('PASS: independent Cancel and Confirm from the reader, two selected Inbox/Archive rows, and Spam; verified thin label replies, exact Trash contents and Undo; reload retained only disconnected identities')
+  console.log('PASS: independent Cancel and Confirm for a Spam review and command; verified thin label replies, exact Trash contents and Undo; reload retained only disconnected identities')
 
   await page.clock.install()
   f.nextGrant = 'a'; await button(menu, `Reconnect ${a.email}`).click()
@@ -1012,7 +1085,7 @@ async function replyJourney(browser, origin) {
     await page.clock.setFixedTime(at(0))
     await page.goto(origin + '/mail/', { waitUntil: 'domcontentloaded' })
     f.nextGrant = 'a'; await button(room, 'Connect Gmail').click()
-    await room.getByRole('combobox', { name: 'Mailbox folder' }).waitFor()
+    await room.getByRole('navigation', { name: 'Mail folders' }).waitFor()
     await chooseFolder(page, 'Sent'); await readRow(page, sent.title).click()
     await button(reader, 'Follow up').click()
     await reader.getByLabel('Task title', { exact: true }).fill(title)

@@ -4,7 +4,6 @@ import static com.selfsync.app.GmailConsentPlugin.Failure.AUTHORIZATION_FAILED;
 import static com.selfsync.app.GmailConsentPlugin.Failure.CANCELLED;
 import static com.selfsync.app.GmailConsentPlugin.Failure.PLAY_SERVICES_UNAVAILABLE;
 import static com.selfsync.app.GmailConsentPlugin.Failure.SCOPES_REJECTED;
-import static com.selfsync.app.GmailConsentPlugin.validateGrant;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -49,6 +48,19 @@ public class GmailConsentTest {
 
     private AuthorizationResult result(String token, String... granted) {
         return new AuthorizationResult(null, token, null, Arrays.asList(granted), null, null);
+    }
+
+    private GmailConsentPlugin.Failure validateGrant(AuthorizationResult result) {
+        return GmailConsentPlugin.validateGrant(result, false);
+    }
+
+    @Test public void permanentDeleteNeedsFullAccessAndNothingUnrelated() {
+        String full = "https://mail.google.com/";
+        assertNull(GmailConsentPlugin.validateGrant(result("fixture", full, EMAIL, "openid"), true));
+        assertNull(GmailConsentPlugin.validateGrant(result("fixture", full, GMAIL, EMAIL, "openid"), true));
+        assertEquals(SCOPES_REJECTED, GmailConsentPlugin.validateGrant(result("fixture", GMAIL, EMAIL, "openid"), true));
+        assertEquals(SCOPES_REJECTED, GmailConsentPlugin.validateGrant(result("fixture", full, EMAIL), true));
+        assertEquals(SCOPES_REJECTED, GmailConsentPlugin.validateGrant(result("fixture", full, EMAIL, "openid", "profile"), true));
     }
 
     @Test public void acceptsBothGoogleEmailRepresentationsWithoutChangingTheGrant() {

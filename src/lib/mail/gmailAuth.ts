@@ -7,18 +7,22 @@ export type MailAuthSnapshot = Readonly<{
 }>
 export const GMAIL_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const MODIFY = 'https://www.googleapis.com/auth/gmail.modify'
+// Gmail only allows permanent deletion with its full scope. Ask for it when that is chosen, never at sign-in.
+const FULL = 'https://mail.google.com/'
 const EMAIL = 'https://www.googleapis.com/auth/userinfo.email'
 const ROSTER = 'selfsync-gmail-accounts-v1'
 const LOCAL_SESSION_LIMIT_MS = 5 * 60_000
 const CANCELLED = 'Gmail sign-in was cancelled.'
+const FULL_DENIED = 'Google did not grant permission to delete permanently. Nothing was deleted.'
 const INVALID_GRANT = 'Google did not return a Gmail grant with only the required permissions. No mailbox was connected.'
 const WRONG_ACCOUNT = 'The selected Google account does not match the saved mailbox. No mailbox was changed.'
 const INACTIVE = 'The Gmail account changed or the local session ended. Reconnect the same account to continue.'
 
 type Grant = { accessToken: string; expiresAt: number }
-type Entry = { account: MailAccount; grant: Grant | null; remembered: boolean }
+// full stays with the entry after its token expires, so a reconnect in this session asks for the same access.
+type Entry = { account: MailAccount; grant: Grant | null; remembered: boolean; full: boolean }
 type AndroidGrant = { accessToken: string; scopes: string[]; expiresIn?: number }
-type GmailConsent = { authorize(): Promise<AndroidGrant> }
+type GmailConsent = { authorize(options?: { permanentDelete: true }): Promise<AndroidGrant> }
 let consent: GmailConsent | undefined
 
 export function gmailUnavailable(): string | null {
@@ -32,23 +36,24 @@ export function gmailUnavailable(): string | null {
   return null
 }
 
-async function requestAndroidGrant() {
+async function requestAndroidGrant(full: boolean) {
   let grant: AndroidGrant
   try {
     consent ??= registerPlugin<GmailConsent>('GmailConsent')
-    grant = await consent.authorize()
+    grant = await (full ? consent.authorize({ permanentDelete: true }) : consent.authorize())
   } catch (err) {
     const code = (err as { code?: string } | null)?.code
     if (code === 'CANCELLED') throw new Error(CANCELLED)
-    if (code === 'SCOPES_REJECTED') throw new Error(INVALID_GRANT)
+    if (code === 'SCOPES_REJECTED') throw new Error(full ? FULL_DENIED : INVALID_GRANT)
     if (code === 'APK_REGISTRATION_MISMATCH') throw new Error('This installation does not match the registered SelfSync Android client, package and signing certificate. No Gmail account was connected.')
     if (code === 'BUSY') throw new Error('Finish the open Gmail sign-in before trying again.')
     if (code === 'PLAY_SERVICES_UNAVAILABLE') throw new Error('Google Play services are unavailable. No mailbox was connected.')
     throw new Error('Gmail authorization did not finish. No mailbox was connected.')
   }
   const scopes = new Set(Array.isArray(grant?.scopes) ? grant.scopes.map(s => s === EMAIL ? 'email' : s) : [])
+  if (full) scopes.delete(MODIFY) // Already covered by full access.
   if (typeof grant?.accessToken !== 'string' || !/^[!-~]+$/.test(grant.accessToken) || scopes.size !== 3
-    || !scopes.has('openid') || !scopes.has('email') || !scopes.has(MODIFY)) throw new Error(INVALID_GRANT)
+    || !scopes.has('openid') || !scopes.has('email') || !scopes.has(full ? FULL : MODIFY)) throw new Error(full ? FULL_DENIED : INVALID_GRANT)
 
   const now = Date.now()
   // Without SDK expiry this is our local reconnect deadline, not Google's token lifetime.
@@ -135,7 +140,7 @@ function createGmailAuth() {
       if (existing && same(existing.account, account) && !existing.remembered) {
         existing.remembered = true; changed = true
       } else if (!existing && !emails.has(account.email)) {
-        entries.set(account.id, { account: Object.freeze(account), grant: null, remembered: true }); changed = true
+        entries.set(account.id, { account: Object.freeze(account), grant: null, remembered: true, full: false }); changed = true
       }
     }
     if (changed) publish(active && entries.get(active.account.id) !== active ? null : undefined)
@@ -179,20 +184,21 @@ function createGmailAuth() {
     return changed
   }
 
-  async function connect(expected?: MailAccount): Promise<MailAccount> {
+  async function connect(expected?: MailAccount, { permanentDelete = false } = {}): Promise<MailAccount> {
     hydrate()
     cancelConnect()
     const unavailable = gmailUnavailable()
     if (unavailable) throw new Error(unavailable)
     const wanted = expected && { id: expected.id, email: expected.email }
     if (wanted && !validAccount(wanted)) throw new Error(WRONG_ACCOUNT)
+    const full = permanentDelete || !!(wanted && entries.get(wanted.id)?.full)
     let cancel!: () => void
     const cancelled = new Promise<never>((_, reject) => { cancel = () => reject(new Error(CANCELLED)) })
     const attempt = pending = { id: wanted?.id, cancel, removed: new Set<string>() }
     const stillConnecting = () => { if (pending !== attempt) throw new Error(CANCELLED) }
     const wait = <T>(request: Promise<T>) => Promise.race([request, cancelled])
     try {
-      const grant = await wait(Capacitor.isNativePlatform() ? requestAndroidGrant() : requestGoogleWebGrant(MODIFY))
+      const grant = await wait(Capacitor.isNativePlatform() ? requestAndroidGrant(full) : requestGoogleWebGrant(full ? FULL : MODIFY))
       stillConnecting()
       if (typeof grant.accessToken !== 'string' || !/^[!-~]+$/.test(grant.accessToken) || !Number.isSafeInteger(grant.expiresAt) || grant.expiresAt <= Date.now()) {
         throw new Error('Google returned an expired or invalid Gmail grant.')
@@ -219,9 +225,9 @@ function createGmailAuth() {
       for (const e of entries.values()) {
         if (conflicts(e.account, account) || (e.account.id !== account.id && e.grant?.accessToken === grant.accessToken)) throw new Error(WRONG_ACCOUNT)
       }
-      const entry = entries.get(account.id) ?? { account, grant: null, remembered: false }
+      const entry = entries.get(account.id) ?? { account, grant: null, remembered: false, full }
       entry.remembered = persist(entry.account, true) || entry.remembered
-      entry.grant = grant
+      entry.grant = grant; entry.full = full
       entries.set(account.id, entry)
       pending = null
       publish(entry)
@@ -270,6 +276,11 @@ function createGmailAuth() {
     return active.grant.accessToken
   }
 
+  function canDeleteForever(account: MailAccount): boolean {
+    credential(account)
+    return active!.full
+  }
+
   function signalFor(account: MailAccount): AbortSignal {
     credential(account)
     return lease!.signal
@@ -281,7 +292,7 @@ function createGmailAuth() {
     publish(null)
   }
 
-  return { hydrate, snapshot, subscribe, connect, cancelConnect, switchAccount, disconnect, current, expiresAt, credential, signalFor, invalidate }
+  return { hydrate, snapshot, subscribe, connect, cancelConnect, switchAccount, disconnect, current, expiresAt, credential, canDeleteForever, signalFor, invalidate }
 }
 
 export const gmailAuth = createGmailAuth()

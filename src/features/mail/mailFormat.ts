@@ -21,8 +21,28 @@ export function mailDate(stamp: number | null, bn: boolean, full = false) {
   return new Intl.DateTimeFormat(bn ? 'bn-BD' : 'en-GB', style).format(date)
 }
 
-export function cleanable(row: Pick<MailRow, 'labelIds'>) {
-  return !row.labelIds.some(label => ['STARRED', 'IMPORTANT', 'DRAFT', 'SENT', 'TRASH'].includes(label))
+/** Date heading for a run of messages in a list. */
+export function mailDay(stamp: number | null, bn: boolean) {
+  const date = new Date(stamp ?? NaN)
+  if (!Number.isFinite(date.getTime())) return bn ? 'তারিখ নেই' : 'No date'
+  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((start(new Date()) - start(date)) / 86_400_000)
+  if (days === 0) return bn ? 'আজ' : 'Today'
+  if (days === 1) return bn ? 'গতকাল' : 'Yesterday'
+  if (days > 1 && days < 7) return bn ? 'গত ৭ দিন' : 'Last 7 days'
+  return new Intl.DateTimeFormat(bn ? 'bn-BD' : 'en-GB', { month: 'long', year: 'numeric' }).format(date)
+}
+
+/** Lowercase address of a From header, or '' when it does not hold exactly one. */
+export function mailAddress(from: string) {
+  const raw = from.trim(), address = (/^[^<>]*<([^<>]+)>$/.exec(raw)?.[1] ?? raw).trim().toLowerCase()
+  return /^[^\s@<>]+@[^\s@<>]+$/.test(address) ? address : ''
+}
+
+export function senderTint(name: string) {
+  let hash = 0
+  for (const ch of name) hash = (hash * 31 + ch.codePointAt(0)!) % 9973
+  return hash % 6
 }
 
 export function problem(err: unknown, bn: boolean) {

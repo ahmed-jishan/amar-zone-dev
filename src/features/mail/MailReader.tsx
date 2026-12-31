@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { Archive, Bell, BriefcaseBusiness, CheckSquare, Clock, ExternalLink, Forward, Inbox, Mail, MailOpen, Paperclip, ReceiptText, Reply, Star, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BriefcaseBusiness, CheckSquare, Clock, ExternalLink, Forward, Inbox, Mail, MailOpen, Paperclip, ReceiptText, Reply, Star, Trash2 } from 'lucide-react'
 import type { MailSource } from '@/app/(tabs)/tasks/types'
 import type { MailAccount } from '@/lib/mail/gmailAuth'
 import { GmailRequestError } from '@/lib/mail/gmailRequest'
 import { changeMail, openLinkedMail, openMail, originalMailUrl, type MailDetail } from '@/lib/mail/mailbox'
 import { useTaskStore } from '@/lib/store/taskStore'
-import { cleanable, correspondent, mailDate, problem, subjectLine } from './mailFormat'
+import { correspondent, mailDate, problem, subjectLine } from './mailFormat'
 import PostDialog from './PostDialog'
 import MailFollowUpForm from './MailFollowUpForm'
 import { linkedFollowUp, type FollowUpDraft } from './followUp'
@@ -18,9 +18,9 @@ import type { JobCard, JobStage } from './jobs/types'
 const MailReceipt = dynamic(() => import('./MailReceipt'), { ssr: false })
 const ManualJobForm = dynamic(() => import('./jobs/ManualJobForm'), { ssr: false })
 
-export default function MailReader({ account, id, source, expectedThread, bn, onClose, onChange, onCompose, onTrash, onMoved, onLinkedOpen, jobCards, onJobs, onTrackJob }: {
+export default function MailReader({ account, id, source, expectedThread, bn, onClose, onChange, onCompose, onAct, onPurge, onMoved, onLinkedOpen, jobCards, onJobs, onTrackJob }: {
   account: MailAccount; id: string; source?: MailSource; expectedThread?: string; bn: boolean; onClose: () => void; onChange: () => void; onLinkedOpen: () => void
-  onCompose: (kind: 'reply' | 'forward', message: MailDetail) => void; onTrash: (mail: MailDetail) => void; onMoved: (notice: string) => void
+  onCompose: (kind: 'reply' | 'forward', message: MailDetail) => void; onAct: (action: 'trash' | 'restore', mail: MailDetail) => void; onPurge: (mail: MailDetail) => void; onMoved: (notice: string) => void
   jobCards:JobCard[]; onJobs:()=>void; onTrackJob:(mail:MailDetail,input:{company:string;role:string;stage:JobStage})=>void
 }) {
   const [mail, setMail] = useState<MailDetail | null>(null), [labels, setLabels] = useState<readonly string[]>([])
@@ -89,6 +89,17 @@ export default function MailReader({ account, id, source, expectedThread, bn, on
           : (bn ? 'চিঠিটি এখানে খোলা যায়নি। আবার চেষ্টা করুন।' : 'This message could not be opened here. Try again.')}</p>
         <div className="post-tool-row"><button type="button" className="post-btn" onClick={() => setAttempt(n => n + 1)}>{bn ? 'আবার খুলুন' : 'Try again'}</button>{originalLink}</div>
       </> : <p role="status" className="post-deck">{bn ? 'চিঠি খোলা হচ্ছে…' : 'Opening message…'}</p>) : <>
+        <div className="post-reader-tools" role="group" aria-label={bn ? 'চিঠি পরিচালনা' : 'Message actions'}>
+          {trash ? <>
+            <button type="button" className="post-tool" disabled={working} onClick={() => onAct('restore', { ...mail, labelIds: labels })}><ArchiveRestore size={19} aria-hidden="true" />{bn ? 'ফেরান' : 'Restore'}</button>
+            <button type="button" className="post-tool post-text-danger" disabled={working} onClick={() => onPurge(mail)}><Trash2 size={19} aria-hidden="true" />{bn ? 'চিরতরে মুছুন' : 'Delete forever'}</button>
+          </> : !labels.includes('DRAFT') && <button type="button" className="post-tool post-text-danger" disabled={working} onClick={() => onAct('trash', { ...mail, labelIds: labels })}><Trash2 size={19} aria-hidden="true" />{bn ? 'মুছুন' : 'Delete'}</button>}
+          {trash ? null : spam ? <button type="button" className="post-tool" disabled={working} onClick={() => void label('notSpam', bn ? 'স্প্যাম থেকে ইনবক্সে নেওয়া হয়েছে।' : 'Moved from Spam to Inbox.')}><Inbox size={19} aria-hidden="true" />{bn ? 'স্প্যাম নয়' : 'Not spam'}</button>
+            : labels.includes('INBOX') ? <button type="button" className="post-tool" disabled={working} onClick={() => void label('archive', bn ? 'চিঠিটি আর্কাইভ করা হয়েছে।' : 'Message archived.')}><Archive size={19} aria-hidden="true" />{bn ? 'আর্কাইভ' : 'Archive'}</button>
+            : <button type="button" className="post-tool" disabled={working} onClick={() => void label('inbox', bn ? 'ইনবক্সে নেওয়া হয়েছে।' : 'Moved to Inbox.')}><Inbox size={19} aria-hidden="true" />{bn ? 'ইনবক্সে নিন' : 'Move to Inbox'}</button>}
+          <button type="button" className="post-tool" disabled={working} onClick={() => void label(unread ? 'read' : 'unread')}>{unread ? <MailOpen size={19} aria-hidden="true" /> : <Mail size={19} aria-hidden="true" />}{unread ? (bn ? 'পঠিত করুন' : 'Mark read') : (bn ? 'অপঠিত করুন' : 'Mark unread')}</button>
+          {!trash && <button type="button" className="post-tool post-star" disabled={working} aria-pressed={starred} onClick={() => void label(starred ? 'unstar' : 'star')}><Star size={19} fill={starred ? 'currentColor' : 'none'} aria-hidden="true" />{starred ? (bn ? 'তারা সরান' : 'Unstar') : (bn ? 'তারা দিন' : 'Star')}</button>}
+        </div>
         <h3 className="post-subject" dir="auto">{subjectLine(mail.subject, bn)}</h3>
         <div className="post-reader-actions">
           {!trash && <button type="button" className="post-btn post-btn--ink" onClick={() => onCompose('reply', mail)}><Reply size={17} aria-hidden="true" />{bn ? 'উত্তর দিন' : 'Reply'}</button>}
@@ -101,8 +112,6 @@ export default function MailReader({ account, id, source, expectedThread, bn, on
           <button type="button" className="post-btn" onClick={() => show('receipt')}><ReceiptText size={16} />{bn ? 'পরিশোধের রসিদ থেকে খরচ' : 'Record a paid receipt'}</button>
           {!spam && !trash && !labels.includes('DRAFT') && <button type="button" className="post-btn" onClick={() => tracked ? onJobs() : show('job')}><BriefcaseBusiness size={16} />{tracked ? (bn ? 'চাকরির আবেদন দেখুন' : 'View job application') : (bn ? 'চাকরির আবেদন হিসেবে রাখুন' : 'Track as job application')}</button>}
           <button type="button" className="post-btn" onClick={() => onCompose('forward', mail)}><Forward size={16} />{bn ? 'ফরওয়ার্ড' : 'Forward'}</button>
-          {cleanable({ labelIds: labels }) ? <button type="button" className="post-btn post-btn--danger" disabled={working} onClick={() => onTrash(mail)}><Trash2 size={16} />{bn ? 'ট্র্যাশে পাঠানোর আগে যাচাই করুন' : 'Review this message for Trash'}</button>
-            : <span className="post-smallprint">{trash ? (bn ? 'চিঠিটি ইতিমধ্যে ট্র্যাশে আছে।' : 'This message is already in Trash.') : (bn ? 'এই চিঠিটি ট্র্যাশ পর্যালোচনা থেকে সুরক্ষিত।' : 'This message is protected from Trash review.')}</span>}
         </div></details>
         {panel === 'receipt' ? <MailReceipt account={account} mail={mail} bn={bn} onClose={() => setPanel(null)} />
           : panel === 'job' ? <ManualJobForm account={account} mail={mail} bn={bn} onClose={() => setPanel(null)} onSave={input => { onTrackJob(mail,input); setPanel(null); setJobSaved(true) }} />
@@ -125,14 +134,6 @@ export default function MailReader({ account, id, source, expectedThread, bn, on
         {mail.attachments.length > 0 && <section className="post-enclosures"><h4><Paperclip size={15} aria-hidden="true" />{bn ? 'সংযুক্ত ফাইল' : 'Enclosures'}</h4>
           <ul>{mail.attachments.map((file,i) => <li key={i}><span dir="auto">{file.name || (bn ? 'নামহীন ফাইল' : 'Unnamed file')}</span><small>{Number.isFinite(file.size) ? `${(file.size / 1024).toLocaleString(bn ? 'bn-BD' : 'en-GB', {maximumFractionDigits:1})} KB` : ''}</small></li>)}</ul>
           <p className="post-smallprint">{bn ? 'ফাইল ও বাইরের ছবি নিজে থেকে ডাউনলোড হয় না।' : 'Files and remote images are not downloaded automatically.'}</p></section>}
-        <div className="post-reader-tools" aria-label={bn ? 'চিঠি পরিচালনা' : 'Message actions'}>
-          <button type="button" className="post-text-btn" disabled={working} onClick={() => void label(unread ? 'read' : 'unread')}>{unread ? <MailOpen size={16} /> : <Mail size={16} />}{unread ? (bn ? 'পঠিত করুন' : 'Mark read') : (bn ? 'অপঠিত করুন' : 'Mark unread')}</button>
-          {!trash && <button type="button" className="post-text-btn" disabled={working} aria-pressed={starred} onClick={() => void label(starred ? 'unstar' : 'star')}><Star size={16} fill={starred ? 'currentColor':'none'} />{starred ? (bn ? 'তারা সরান' : 'Unstar') : (bn ? 'তারা দিন' : 'Star')}</button>}
-          {trash ? <button type="button" className="post-text-btn" disabled={working} onClick={() => void label('untrash', bn ? 'Trash থেকে ফেরানো হয়েছে।' : 'Restored from Trash.')}><Inbox size={16} />{bn ? 'Trash থেকে ফেরান' : 'Restore from Trash'}</button>
-          : spam ? <button type="button" className="post-text-btn" disabled={working} onClick={() => void label('notSpam', bn ? 'স্প্যাম থেকে ইনবক্সে নেওয়া হয়েছে।' : 'Moved from Spam to Inbox.')}><Inbox size={16} />{bn ? 'স্প্যাম নয়' : 'Not spam'}</button>
-          : labels.includes('INBOX') ? <button type="button" className="post-text-btn" disabled={working} onClick={() => void label('archive', bn ? 'চিঠিটি আর্কাইভ করা হয়েছে।' : 'Message archived.')}><Archive size={16} />{bn ? 'আর্কাইভ' : 'Archive'}</button>
-          : <button type="button" className="post-text-btn" disabled={working} onClick={() => void label('inbox', bn ? 'ইনবক্সে নেওয়া হয়েছে।' : 'Moved to Inbox.')}><Inbox size={16} />{bn ? 'ইনবক্সে নিন' : 'Move to Inbox'}</button>}
-        </div>
       </>}
     </div>
   </PostDialog>

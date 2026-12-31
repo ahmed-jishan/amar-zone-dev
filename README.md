@@ -27,7 +27,11 @@ In the reader's **More actions**, an **unpaid bill** creates a timed task withou
 
 Compose always shows the sender; saving a draft and confirming a send are separate, explicit actions. If authorization expires before submission, unsent edits can be recovered as a new letter after reconnecting the **same** account while this unlocked Mail screen remains open. Leaving or locking the app can discard this memory-only copy. Forwards are text only. Drafts containing unsupported formatting or attachments are not silently overwritten. If the result of sending is unknown, check Sent instead of sending another copy.
 
-Tap the subject to read; use the checkbox to select. Review a single message beside its subject, check multiple rows on the same page, or review a preset such as Spam. Confirm the **mailbox, single subject or eligible count** before moving to Trash. Starred, Important, protected senders, sent mail and drafts are excluded. If an older cleanup stopped while verifying its Undo label, use **Recovery ledger → Retry remaining** in the same mailbox. Do not clear app data. Gmail normally empties Trash after 30 days. SelfSync never issues permanent-delete requests.
+Tap a message to read it. Use the bin beside it, or **Delete** in the reader, to move it to Trash; **Undo** puts it back where it was. To handle several at once, tap the sender circles (or hold a message on a phone) and use the bar at the top. A selection can span pages. SelfSync asks first when it includes starred mail or a protected sender. Drafts are not included.
+
+Open **Trash** to restore messages, delete them forever, or empty it. Permanent deletion cannot be undone and always asks for confirmation. Gmail allows it only with the `https://mail.google.com/` permission, which SelfSync requests the first time you choose it in a session, not at sign-in. The OAuth consent screen in Google Cloud must list that scope as well as `gmail.modify`; both are [restricted scopes](https://developers.google.com/workspace/gmail/api/auth/scopes), so a public app needs Google's verification. Messages that have left Trash in the meantime are skipped. Gmail normally empties Trash after 30 days.
+
+**Cleanup** reviews a preset such as Spam. Confirm the **mailbox and eligible count** before moving to Trash. Starred, Important, protected senders, sent mail and drafts are excluded there. If an older cleanup stopped while verifying its Undo label, use **Recovery ledger → Retry remaining** in the same mailbox. Do not clear app data.
 
 ### Replies received
 

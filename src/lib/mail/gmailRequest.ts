@@ -4,7 +4,7 @@ type RequestOptions = { method?: 'GET' | 'POST' | 'PUT'; body?: object; signal?:
 const id = '[A-Za-z0-9_-]{1,200}'
 const routes = {
   GET: new RegExp(`^/(?:messages(?:/${id}(?:/attachments/[A-Za-z0-9_-]{1,2048})?)?|drafts(?:/${id})?|threads/${id}|profile|history)$`),
-  POST: new RegExp(`^/(?:messages/(?:send|${id}/(?:modify|untrash))|drafts(?:/send)?)$`),
+  POST: new RegExp(`^/(?:messages/(?:send|batchModify|batchDelete|${id}/(?:modify|untrash))|drafts(?:/send)?)$`),
   PUT: new RegExp(`^/drafts/${id}$`),
 }
 const readParams = new Set(['fields', 'q', 'labelIds', 'includeSpamTrash', 'maxResults', 'pageToken', 'format', 'metadataHeaders'])
@@ -32,7 +32,8 @@ export async function gmailRequest<T>(account: MailAccount, path: string, { meth
   const write = method !== 'GET'
   const endpoint = typeof path === 'string' && path.length <= 20_000 ? path.split('?', 1)[0] : ''
   if (!endpoint || /[\s\\#\u0000-\u001f\u007f]/u.test(path)
-    || typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(routes, method) || !routes[method].test(endpoint) || (!write && body !== undefined)) {
+    || typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(routes, method) || !routes[method].test(endpoint) || (!write && body !== undefined)
+    || (endpoint === '/messages/batchDelete' && !gmailAuth.canDeleteForever(account))) {
     throw new Error('Unsupported Gmail request.')
   }
   const url = new URL(`${GMAIL_BASE}${path}`)
@@ -63,7 +64,7 @@ export async function gmailRequest<T>(account: MailAccount, path: string, { meth
       const hint = status === 401 ? 'Reconnect this mailbox.' : ambiguous ? 'Check this mailbox before trying again.' : 'Check the mailbox and Gmail permissions.'
       throw new GmailRequestError(`Gmail request failed (${status}). ${hint}`, status, ambiguous)
     }
-    if (status === 204) return undefined as T
+    if (status === 204 || endpoint.startsWith('/messages/batch')) return undefined as T // Batches answer with an empty body.
 
     // Count decompressed bytes as they arrive; Content-Length may be compressed, absent, or inaccurate.
     const limit = url.searchParams.get('format') === 'full' ? 2 * 1024 * 1024 : 256 * 1024

@@ -18,6 +18,8 @@ import java.util.List;
 @CapacitorPlugin(name = "GmailConsent")
 public final class GmailConsentPlugin extends Plugin {
     static final String GMAIL_MODIFY = "https://www.googleapis.com/auth/gmail.modify";
+    // Required by Gmail for permanent deletion only. Requested when the user chooses that, not at sign-in.
+    static final String GMAIL_FULL = "https://mail.google.com/";
     static final String REQUEST = "com.selfsync.app.gmail.REQUEST";
     private Request active;
 
@@ -50,11 +52,12 @@ public final class GmailConsentPlugin extends Plugin {
                 Failure.INTERRUPTED.reject(call);
                 return;
             }
-            if (call.getData().length() != 0 || !privateBridge(bridge)) {
+            boolean permanentDelete = Boolean.TRUE.equals(call.getBoolean("permanentDelete"));
+            if (call.getData().length() != (permanentDelete ? 1 : 0) || !privateBridge(bridge)) {
                 Failure.AUTHORIZATION_FAILED.reject(call);
                 return;
             }
-            active = new Request(bridge, call);
+            active = new Request(bridge, call, permanentDelete);
             bridge.saveCall(call);
             Bundle args = new Bundle();
             args.putBinder(REQUEST, active);
@@ -80,7 +83,7 @@ public final class GmailConsentPlugin extends Plugin {
         return page != null && origin != null && (page.equals(origin) || page.startsWith(origin + "/"));
     }
 
-    static Failure validateGrant(AuthorizationResult result) {
+    static Failure validateGrant(AuthorizationResult result, boolean permanentDelete) {
         if (result == null || result.hasResolution()) return Failure.AUTHORIZATION_FAILED;
         String token = result.getAccessToken();
         if (token == null || token.trim().isEmpty()) return Failure.AUTHORIZATION_FAILED;
@@ -90,7 +93,8 @@ public final class GmailConsentPlugin extends Plugin {
         for (Object scope : scopes) {
             if ("openid".equals(scope)) openid = true;
             else if ("email".equals(scope) || "https://www.googleapis.com/auth/userinfo.email".equals(scope)) email = true;
-            else if (GMAIL_MODIFY.equals(scope)) gmail = true;
+            else if ((permanentDelete ? GMAIL_FULL : GMAIL_MODIFY).equals(scope)) gmail = true;
+            else if (permanentDelete && GMAIL_MODIFY.equals(scope)) continue; // Already covered by full access.
             else return Failure.SCOPES_REJECTED;
         }
         return openid && email && gmail ? null : Failure.SCOPES_REJECTED;
@@ -101,8 +105,13 @@ public final class GmailConsentPlugin extends Plugin {
     static final class Request extends Binder {
         private Bridge bridge;
         private PluginCall call;
+        final boolean permanentDelete;
 
-        Request(Bridge bridge, PluginCall call) { this.bridge = bridge; this.call = call; }
+        Request(Bridge bridge, PluginCall call, boolean permanentDelete) {
+            this.bridge = bridge;
+            this.call = call;
+            this.permanentDelete = permanentDelete;
+        }
 
         private boolean isBound() {
             // Capacitor clears its saved calls when the document navigates or reloads.
@@ -119,7 +128,7 @@ public final class GmailConsentPlugin extends Plugin {
             call = null;
             bridge = null;
             if (target == null) return;
-            if (error == null) error = validateGrant(result);
+            if (error == null) error = validateGrant(result, permanentDelete);
             if (error != null) { error.reject(target); return; }
             target.resolve(new JSObject().put("accessToken", result.getAccessToken()).put("scopes", new JSArray(result.getGrantedScopes())));
         }

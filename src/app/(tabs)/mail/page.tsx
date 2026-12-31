@@ -13,7 +13,10 @@ import { useTaskStore } from '@/lib/store/taskStore'
 import type { LetterFields } from '@/lib/mail/gmailCompose'
 import type { ComposeSeed } from '@/features/mail/MailComposer'
 import MailAccounts from '@/features/mail/MailAccounts'
-import MailboxList, { type MailSelection } from '@/features/mail/MailboxList'
+import MailboxList from '@/features/mail/MailboxList'
+import { MailToast, TrashGuard } from '@/features/mail/MailActionLayer'
+import type { PurgeRequest } from '@/features/mail/PurgeDialog'
+import useMailActions from '@/features/mail/useMailActions'
 import { problem } from '@/features/mail/mailFormat'
 import useJobTracker from '@/features/mail/jobs/useJobTracker'
 import { currentJob, editJob, eraseJobs, readJobs, remindJob, trackJobMail } from '@/features/mail/jobs/jobStore'
@@ -24,12 +27,14 @@ import '@/features/mail/postroom.css'
 const MailReader = dynamic(() => import('@/features/mail/MailReader'), { ssr: false })
 const MailComposer = dynamic(() => import('@/features/mail/MailComposer'), { ssr: false })
 const MailDrafts = dynamic(() => import('@/features/mail/MailDrafts'), { ssr: false })
+const PurgeDialog = dynamic(() => import('@/features/mail/PurgeDialog'), { ssr: false })
 const TriagePanel = dynamic(() => import('@/features/mail/TriagePanel'), { ssr: false })
 const JobsPanel = dynamic(() => import('@/features/mail/jobs/JobsPanel'), { ssr: false })
 const ReplyPanel = dynamic(() => import('@/features/mail/replies/ReplyPanel'), { ssr: false })
 
 type Folder = MailFolder | 'drafts'
 type View = { folder: Folder; query: string; unread: boolean }
+type PurgeAccess = { resume: PurgeRequest | null; connecting: boolean; error: string; allow: (request: PurgeRequest) => void; cancel: () => void; resumed: () => void }
 type RecoveryBook = Map<string, { email: string; fields: Readonly<LetterFields> }>
 const inbox: View = { folder: 'inbox', query: '', unread: false }
 const accountKey = (account: MailAccount) => JSON.stringify([account.id, account.email])
@@ -57,32 +62,42 @@ function EnvelopeArt() {
   </svg>
 }
 
-function Workspace({ account, bn, initial, remember, recovery, linked, clearRequest, showReplies }: { account: MailAccount; bn: boolean; initial: View; remember: (v: View) => void; recovery: RecoveryBook; linked?: MailSource; clearRequest: () => void; showReplies: boolean }) {
+function Workspace({ account, bn, initial, remember, recovery, linked, clearRequest, showReplies, access }: { account: MailAccount; bn: boolean; initial: View; remember: (v: View) => void; recovery: RecoveryBook; linked?: MailSource; clearRequest: () => void; showReplies: boolean; access: PurgeAccess }) {
   const [view, setView] = useState(initial), [mode, setMode] = useState<'mailbox' | 'cleanup' | 'jobs' | 'replies'>(showReplies ? 'replies' : 'mailbox')
   const jobs = useJobTracker(account,bn)
   const replies = useReplyTracker(account,bn)
-  const [selection, setSelection] = useState<MailSelection>(), [reader, setReader] = useState<{ id: string; source?: MailSource; expectedThread?: string } | null>(null), [seed, setSeed] = useState<ComposeSeed | null>(null)
+  const [reader, setReader] = useState<{ id: string; source?: MailSource; expectedThread?: string } | null>(null), [seed, setSeed] = useState<ComposeSeed | null>(null)
   const [initialPreset, setInitialPreset] = useState<'spam'>()
   const [commandReview, setCommandReview] = useState<'opening' | 'active' | 'expired' | 'idle'>(() => spamReviewPending() ? 'opening' : 'idle')
   const [unsent, setUnsent] = useState(() => { const copy = recovery.get(account.id); return copy?.email === account.email ? copy.fields : undefined })
   const [restoring, setRestoring] = useState(false), [discarding, setDiscarding] = useState(false)
   const [notice, setNotice] = useState(''), [revision, setRevision] = useState(0)
   const refresh = useCallback(() => setRevision(n => n + 1), [])
+  const { act, say, toast, dismiss, guard } = useMailActions(account, bn, refresh)
+  // Google consent starts a new mailbox session, so a delete that was waiting for it is reopened here to be confirmed.
+  const [purge, setPurge] = useState<PurgeRequest | null>(access.resume), [purged, setPurged] = useState<ReadonlySet<string>>(() => new Set())
+  const { resumed } = access
+  useEffect(resumed, [resumed])
   const folder = folders.find(f => f.id === view.folder) || folders[0]
   useEffect(() => { if (linked?.accountId === account.id) setReader({ id: linked.messageId, source: linked }) }, [account.id, linked])
   useEffect(() => { if (showReplies) { setMode('replies'); setReader(null) } }, [showReplies])
   useEffect(() => {
     const request = takeSpamReview(account)
     if (request === 'open') {
-      setReader(null); setSelection(undefined); setInitialPreset('spam'); setMode('cleanup')
+      setReader(null); setInitialPreset('spam'); setMode('cleanup')
     }
     setCommandReview(previous => request === 'open' ? 'active' : request === 'expired' ? 'expired' : previous === 'opening' ? 'idle' : previous)
   }, [account])
+  const foldersNav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const nav = foldersNav.current, chip = nav?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (nav && chip) nav.scrollLeft = chip.offsetLeft - nav.offsetLeft - (nav.clientWidth - chip.offsetWidth) / 2
+  }, [mode, view.folder])
   function update(next: View) { setView(next); remember(next); setNotice('') }
-  function openFolder(id: Folder) { setMode('mailbox'); setSelection(undefined); setReader(null); update({ ...inbox, folder: id }) }
-  function cleanup(selected?: MailSelection, preset?: 'spam') { setReader(null); setSelection(selected); setInitialPreset(preset); setMode('cleanup'); setNotice(''); setCommandReview('idle') }
-  function openJobs() { setReader(null); setSelection(undefined); setNotice(''); setMode('jobs'); if (mode !== 'jobs') void jobs.sync() }
-  function openReplies() { setReader(null); setSelection(undefined); setNotice(''); setMode('replies'); if (mode !== 'replies') void replies.sync() }
+  function openFolder(id: Folder) { setMode('mailbox'); setReader(null); update({ ...inbox, folder: id }) }
+  function cleanup(preset?: 'spam') { setReader(null); setInitialPreset(preset); setMode('cleanup'); setNotice(''); setCommandReview('idle') }
+  function openJobs() { setReader(null); setNotice(''); setMode('jobs'); if (mode !== 'jobs') void jobs.sync() }
+  function openReplies() { setReader(null); setNotice(''); setMode('replies'); if (mode !== 'replies') void replies.sync() }
   function compose() { openEditor({kind:'new'}) }
   function resume() { if (unsent) { setReader(null); setRestoring(true); setSeed({kind:'new'}); setNotice('') } }
   function openEditor(next: ComposeSeed) {
@@ -98,7 +113,7 @@ function Workspace({ account, bn, initial, remember, recovery, linked, clearRequ
   }
   useEffect(() => {
     if (mode === 'mailbox') return
-    const back = (e: Event) => { if (document.querySelector('dialog[open]')) return; e.preventDefault(); setMode('mailbox'); setSelection(undefined); refresh() }
+    const back = (e: Event) => { if (document.querySelector('dialog[open]')) return; e.preventDefault(); setMode('mailbox'); refresh() }
     window.addEventListener('selfsync:back', back)
     return () => window.removeEventListener('selfsync:back', back)
   }, [mode, refresh])
@@ -106,7 +121,7 @@ function Workspace({ account, bn, initial, remember, recovery, linked, clearRequ
   return <>
     <div className="post-workbar">
       <div className="post-mode" role="group" aria-label={bn ? 'ডাকঘরের অংশ' : 'Postroom sections'}>
-        <button type="button" aria-pressed={mode === 'mailbox'} onClick={() => { setMode('mailbox'); setSelection(undefined) }}><Mail size={16} aria-hidden="true" />{bn ? 'মেইলবক্স' : 'Mailbox'}</button>
+        <button type="button" aria-pressed={mode === 'mailbox'} onClick={() => { setMode('mailbox') }}><Mail size={16} aria-hidden="true" />{bn ? 'মেইলবক্স' : 'Mailbox'}</button>
         <button type="button" aria-pressed={mode === 'jobs'} onClick={openJobs}><BriefcaseBusiness size={16} aria-hidden="true" />{bn ? 'চাকরির আবেদন' : 'Job applications'}</button>
         <button type="button" aria-pressed={mode === 'replies'} aria-describedby={replies.cards.length ? 'post-reply-count' : undefined} onClick={openReplies}><MailCheck size={16} aria-hidden="true" />{bn ? 'উত্তর এসেছে' : 'Replies received'}
           {!!replies.cards.length && <span className="post-mode-count" aria-hidden="true">{replies.cards.length.toLocaleString(bn ? 'bn-BD' : 'en')}</span>}</button>
@@ -124,7 +139,7 @@ function Workspace({ account, bn, initial, remember, recovery, linked, clearRequ
       </div></section>}
     {commandReview === 'expired' && <p role="status" className="post-notice">{bn ? 'Spam যাচাইয়ের অনুরোধটির মেয়াদ শেষ অথবা মেইলবক্স বদলেছে। কোনো চিঠি সরানো হয়নি।' : 'The Spam request expired or the mailbox changed. No mail was moved.'}</p>}
     {commandReview === 'opening' ? <p role="status" className="post-notice">{bn ? 'Spam যাচাইয়ের জন্য প্রস্তুত হচ্ছে…' : 'Preparing Spam review…'}</p>
-      : mode === 'cleanup' ? <TriagePanel account={account} bn={bn} selection={selection?.ids} listedMessage={selection?.single} initialPreset={initialPreset} reviewOnEntry={selection !== undefined || initialPreset === 'spam'} fromCommand={commandReview === 'active'} onRefresh={refresh} onBack={() => { setMode('mailbox'); setSelection(undefined); refresh() }} />
+      : mode === 'cleanup' ? <TriagePanel account={account} bn={bn} initialPreset={initialPreset} reviewOnEntry={initialPreset === 'spam'} fromCommand={commandReview === 'active'} onRefresh={refresh} onBack={() => { setMode('mailbox'); refresh() }} />
       : mode === 'jobs' ? <JobsPanel email={account.email} bn={bn} enabled={jobs.enabled} cards={jobs.cards} lastSync={jobs.lastSync} busy={jobs.busy} progress={jobs.progress} error={jobs.error}
           onEnable={jobs.enable} onDisable={jobs.disable} onSync={() => void jobs.sync()} onCancel={jobs.cancel}
           onOpen={(card, messageId?: string) => { try {
@@ -139,26 +154,33 @@ function Workspace({ account, bn, initial, remember, recovery, linked, clearRequ
           checkedAt={replies.checkedAt} busy={replies.busy} error={replies.error} onEnable={replies.enable} onDisable={replies.disable} onCheck={() => void replies.sync()} onCancel={replies.cancel}
           onOpen={card => setReader(replies.open(card))} onDecision={replies.decide} />
       : <div className="post-desk">
-        <nav className="post-folders" aria-label={bn ? 'মেইল ফোল্ডার' : 'Mail folders'}><p className="post-eyebrow">{bn ? 'চিঠির খোপ' : 'Pigeonholes'}</p>
+        <nav ref={foldersNav} className="post-folders" aria-label={bn ? 'মেইল ফোল্ডার' : 'Mail folders'}><p className="post-eyebrow">{bn ? 'চিঠির খোপ' : 'Pigeonholes'}</p>
           {folders.map(({id,en,bn:label,Icon}) => <button key={id} type="button" aria-pressed={view.folder === id} onClick={() => openFolder(id)}><Icon size={17} aria-hidden="true" />{bn ? label : en}</button>)}
         </nav>
         <section className="post-shelf" aria-label={bn ? folder.bn : folder.en}>
-          <header className="post-folder-head"><div><span className="post-eyebrow">{bn ? 'বর্তমান খোপ' : 'Current folder'}</span><h2>{bn ? folder.bn : folder.en}</h2></div>
-            <label className="post-folder-picker"><span>{bn ? 'ফোল্ডার' : 'Folders'}</span><ChevronDown size={15} aria-hidden="true" />
-              <select aria-label={bn ? 'মেইলবক্স ফোল্ডার' : 'Mailbox folder'} value={view.folder} onChange={e => { const next = folders.find(f => f.id === e.target.value); if (next) openFolder(next.id) }}>
-                {folders.map(f => <option value={f.id} key={f.id}>{bn ? f.bn : f.en}</option>)}
-              </select></label>
-          </header>
+          <header className="post-folder-head"><h2>{bn ? folder.bn : folder.en}</h2></header>
           {view.folder === 'all' && <p className="post-folder-note">{bn ? 'ইনবক্স, পাঠানো ও আর্কাইভ একসঙ্গে খুঁজুন। ড্রাফট, স্প্যাম ও ট্র্যাশ আলাদা খোপে থাকে।' : 'Search Inbox, Sent and Archive together. Drafts, Spam and Trash have separate folders.'}</p>}
-          {view.folder === 'spam' && <div className="post-spam-entry"><p>{bn ? 'স্প্যাম ফোল্ডার পরিষ্কারের আগে সুরক্ষিত চিঠি বাদ দিয়ে যাচাই করুন।' : 'Review the Spam folder first. Protected messages stay out of the cleanup.'}</p><button type="button" className="post-btn" onClick={() => cleanup(undefined, 'spam')}><ShieldAlert size={16} />{bn ? 'স্প্যাম যাচাই করুন' : 'Review Spam folder'}</button></div>}
+          {view.folder === 'trash' && <p className="post-folder-note">{bn ? 'Gmail ৩০ দিন পর ট্র্যাশের চিঠি নিজে থেকেই মুছে দেয়।' : 'Gmail deletes messages in Trash after 30 days.'}</p>}
+          {view.folder === 'spam' && <div className="post-spam-entry"><p>{bn ? 'স্প্যাম ফোল্ডার পরিষ্কারের আগে সুরক্ষিত চিঠি বাদ দিয়ে যাচাই করুন।' : 'Review the Spam folder first. Protected messages stay out of the cleanup.'}</p><button type="button" className="post-btn" onClick={() => cleanup('spam')}><ShieldAlert size={16} />{bn ? 'স্প্যাম যাচাই করুন' : 'Review Spam folder'}</button></div>}
           {view.folder === 'drafts' ? <MailDrafts bn={bn} account={account} revision={revision} onOpen={id => openEditor({kind:'draft', id})} />
             : <MailboxList key={JSON.stringify(view)} account={account} bn={bn} folder={view.folder} query={view.query} unread={view.unread} revision={revision}
-                onSearch={query => update({...view, query})} onUnread={() => update({...view, unread:!view.unread})} onOpen={setReader} onReview={cleanup} />}
+                onSearch={query => update({...view, query})} onUnread={() => update({...view, unread:!view.unread})} onOpen={setReader} act={act} purged={purged} onPurge={setPurge} />}
         </section>
       </div>}
-    {reader && <MailReader key={reader.id} bn={bn} account={account} id={reader.id} source={reader.source} expectedThread={reader.expectedThread} onLinkedOpen={clearRequest} onClose={() => { setReader(null); if (linked) clearRequest() }} onChange={refresh} onCompose={(kind, message) => openEditor({kind, message})} onTrash={({id, from, subject}) => cleanup({ ids: [id], single: {id, from, subject} })}
+    {reader && <MailReader key={reader.id} bn={bn} account={account} id={reader.id} source={reader.source} expectedThread={reader.expectedThread} onLinkedOpen={clearRequest} onClose={() => { setReader(null); if (linked) clearRequest() }} onChange={refresh} onCompose={(kind, message) => openEditor({kind, message})}
+      onAct={(action, mail) => { setReader(null); void act(action, [mail]) }} onPurge={mail => { setReader(null); setPurge({ ids: [mail.id], subject: mail.subject }) }}
       jobCards={jobs.cards} onJobs={openJobs} onTrackJob={(mail,input) => jobs.setBook(trackJobMail(account,mail,input))}
-      onMoved={msg => { setReader(null); refresh(); setNotice(msg) }} />}
+      onMoved={msg => { setReader(null); refresh(); say(msg) }} />}
+    {guard && <TrashGuard guard={guard} bn={bn} email={account.email} />}
+    {purge && <PurgeDialog account={account} bn={bn} request={purge} connecting={access.connecting} authError={access.error} onAllow={() => access.allow(purge)}
+      onClose={() => { access.cancel(); setPurge(null) }} onDone={({ done, failed, kept, error }) => {
+        const n = (value: number) => value.toLocaleString(bn ? 'bn-BD' : 'en-GB'), missed = failed.length
+        setPurge(null); setPurged(prev => new Set([...prev, ...done])); refresh()
+        say([done.length > 0 && (bn ? `${n(done.length)}টি চিঠি চিরতরে মোছা হয়েছে।` : `${n(done.length)} ${done.length === 1 ? 'message' : 'messages'} deleted forever.`),
+          kept.length > 0 && (bn ? `${n(kept.length)}টি আর ট্র্যাশে নেই, তাই রাখা হয়েছে।` : `${n(kept.length)} no longer in Trash, so kept.`),
+          missed > 0 && (bn ? `${n(missed)}টি মোছা যায়নি।` : `${n(missed)} could not be deleted.`), !!error && problem(error, bn)].filter(Boolean).join(' '), missed > 0)
+      }} />}
+    <MailToast toast={toast} bn={bn} act={act} onDismiss={dismiss} />
     {seed && <MailComposer bn={bn} account={account} seed={seed} initialFields={restoring ? unsent : undefined} onInterrupted={interrupted}
       onDiscard={() => { if (restoring) clearCopy() }} onWriteStart={() => { if (restoring) clearCopy() }} onClose={() => setSeed(null)}
       onSent={() => { refresh(); void replies.sync(); setNotice(bn ? 'Gmail এই অ্যাকাউন্ট থেকে মেইল পাঠানোর অনুরোধ গ্রহণ করেছে।' : 'Gmail accepted the message from this account.') }}
@@ -194,18 +216,21 @@ function Postroom() {
     const kept = new Set(state.accounts.map(e => accountKey(e.account)))
     for (const key of views.current.keys()) if (!kept.has(key)) views.current.delete(key)
   }, [state.accounts])
-  async function connect(expected?: MailAccount) {
+  const waitingPurge = useRef<PurgeRequest | null>(null)
+  const resumed = useCallback(() => { waitingPurge.current = null }, [])
+  async function connect(expected?: MailAccount, purge?: PurgeRequest) {
     if (connecting.current || support) return
     const ticket = {}; connecting.current = ticket; setBusy(true); setError('')
     try {
-      await gmailAuth.connect(expected)
+      waitingPurge.current = purge ?? null
+      await gmailAuth.connect(expected, { permanentDelete: !!purge })
       if (ticket === connecting.current) setAccountsOpen(false)
-    } catch (err) { if (ticket === connecting.current) setError(problem(err, bn)) }
+    } catch (err) { if (ticket === connecting.current) { waitingPurge.current = null; setError(problem(err, bn)) } }
     finally { if (ticket === connecting.current) { connecting.current = null; setBusy(false) } }
   }
   function cancel() {
     if (connecting.current) gmailAuth.cancelConnect()
-    connecting.current = null; setBusy(false); setError(''); setAccountsOpen(false)
+    connecting.current = null; waitingPurge.current = null; setBusy(false); setError(''); setAccountsOpen(false)
   }
   function accounts() { setError(''); setAccountsOpen(true) }
   function switchTo(account: MailAccount, connected: boolean) {
@@ -241,7 +266,8 @@ function Postroom() {
         {error && <p role="alert" className="post-notice post-notice--error">{error}</p>}
         <div className="post-tool-row">{target && !target.connected && <button type="button" className="post-btn post-btn--ink" disabled={busy || !!support} onClick={() => void connect(target.account)}>{bn ? 'এই মেইলবক্স আবার যুক্ত করুন' : 'Reconnect this mailbox'}</button>}
           <button type="button" className="post-btn" onClick={() => { cancel(); clearRequest() }}>{bn ? 'মেইলবক্সে ফিরুন' : 'Back to mailbox'}</button></div></section>
-       : active ? <Workspace key={`${state.epoch}:${active.id}`} account={active} bn={bn} initial={views.current.get(accountKey(active)) || inbox} remember={view => views.current.set(accountKey(active), view)} recovery={recovery.current} linked={linked} clearRequest={clearRequest} showReplies={showReplies} />
+       : active ? <Workspace key={`${state.epoch}:${active.id}`} account={active} bn={bn} initial={views.current.get(accountKey(active)) || inbox} remember={view => views.current.set(accountKey(active), view)} recovery={recovery.current} linked={linked} clearRequest={clearRequest} showReplies={showReplies}
+          access={{ resume: waitingPurge.current, connecting: busy, error, allow: request => void connect(active, request), cancel, resumed }} />
         : <>
           <div className="post-welcome"><div className="post-intro"><span className="post-eyebrow">{bn ? 'নিজস্ব মেইল ডেস্ক' : 'Your mail desk'}</span>
             <h2>{bn ? 'এক ডেস্কে, আলাদা মেইলবক্স।' : 'One desk. Separate mailboxes.'}</h2>
@@ -258,7 +284,7 @@ function Postroom() {
           <div className="post-guide"><div><span className="post-eyebrow">{bn ? 'কীভাবে কাজ করে' : 'Desk notes'}</span><h3>{bn ? 'আপনার নিয়ন্ত্রণে' : 'You stay in control'}</h3></div><ol>
             <li><span aria-hidden="true">01</span><p>{bn ? 'পড়ার মতো চিঠি খুললে সেটি পঠিত হয়। বাইরের ছবি ও ট্র্যাকিং পিক্সেল লোড হয় না।' : 'Opening a readable letter marks it read. Remote images and tracking pixels stay off.'}</p></li>
             <li><span aria-hidden="true">02</span><p>{bn ? 'মেইল পাঠানোর আগে প্রেরক ও প্রাপক দেখুন। Gmail-এর অনুমতি Drive ব্যাকআপ থেকে আলাদা।' : 'See the sending address before you send. Gmail permission is separate from Drive backup.'}</p></li>
-            <li><span aria-hidden="true">03</span><p>{bn ? 'স্প্যাম বা বাছাই করা মেইল আগে পর্যালোচনা করুন। SelfSync Trash-এ সরায়, স্থায়ীভাবে মুছে না।' : 'Review spam or a selection before moving it to Trash. SelfSync does not permanently delete mail.'}</p></li>
+            <li><span aria-hidden="true">03</span><p>{bn ? 'মোছা চিঠি আগে Trash-এ যায়, সাথে সাথে ফেরানোও যায়। Trash থেকে চিরতরে মুছতে আলাদা অনুমতি ও নিশ্চিতকরণ লাগে।' : 'Deleted mail goes to Trash first, and you can undo it. Deleting it forever takes a separate permission and a confirmation.'}</p></li>
           </ol></div>
         </>}
       <footer className="post-footer"><span lang="en">SELFSYNC / POSTROOM</span><a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{bn ? 'Google-এর অনুমতি' : 'Google permissions'}<ArrowUpRight size={13} aria-hidden="true" /></a></footer>
