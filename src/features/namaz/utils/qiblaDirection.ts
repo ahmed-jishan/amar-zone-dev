@@ -49,40 +49,62 @@ export function compassPoint(degrees: number, radius: number) {
   return { x: radius * Math.sin(angle), y: -radius * Math.cos(angle) };
 }
 
-export const ORIENTATION_FRESH_MS = 2000;
+export function kaabaDistanceKm(latitude: number, longitude: number): number {
+  const lat = latitude * RAD, kaabaLat = KAABA.latitude * RAD;
+  const a = Math.sin((kaabaLat - lat) / 2) ** 2
+    + Math.cos(lat) * Math.cos(kaabaLat) * Math.sin((KAABA.longitude - longitude) * RAD / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
 
-type OrientationEvent = Pick<DeviceOrientationEvent, 'type' | 'absolute' | 'isTrusted' | 'alpha' | 'beta' | 'gamma' | 'timeStamp'>
-  & { webkitCompassAccuracy?: number };
+/** Signed shortest turn from one direction to another: positive is clockwise (right), in (-180, 180]. */
+export function turnBetween(from: number, to: number): number {
+  const turn = normalizeDegrees(to - from);
+  return turn > 180 ? turn - 360 : turn;
+}
 
-type OrientationContext = {
-  now: number;
-  since: number;
-  visible: boolean;
-  screenAngle: number | undefined;
-  screenType: string | undefined;
-};
+/** W3C device orientation angles as a row-major device-to-world matrix (east, north, up). */
+export function orientationMatrix(alpha: number, beta: number, gamma: number): number[] {
+  const [ca, sa] = [Math.cos(alpha * RAD), Math.sin(alpha * RAD)];
+  const [cb, sb] = [Math.cos(beta * RAD), Math.sin(beta * RAD)];
+  const [cg, sg] = [Math.cos(gamma * RAD), Math.sin(gamma * RAD)];
+  return [
+    ca * cg - sa * sb * sg, -sa * cb, ca * sg + sa * sb * cg,
+    sa * cg + ca * sb * sg, ca * cb, sa * sg - ca * sb * cg,
+    -cb * sg, sb, cb * cg,
+  ];
+}
 
-export type OrientationReading = { heading: number; timeStamp: number; confirmed: boolean };
+/**
+ * The direction the user faces, clockwise from the matrix's north. Lying flat that is where the top of
+ * the screen points; held upright, the top points at the sky, so it is where the back of the phone points.
+ */
+export function screenHeading(matrix: readonly number[], screenAngle = 0): number {
+  if (matrix.length !== 9 || !matrix.every(Number.isFinite)) return NaN;
+  const x = Math.round(Math.sin(screenAngle * RAD)), y = Math.round(Math.cos(screenAngle * RAD));
+  const up = [0, 3, 6].map(row => matrix[row] * x + matrix[row + 1] * y);
+  const [east, north] = Math.abs(up[2]) < Math.SQRT1_2 ? up : [-matrix[2], -matrix[5]];
+  return Math.hypot(east, north) < 0.2 ? NaN : normalizeDegrees(Math.atan2(east, north) / RAD);
+}
 
-export function readDeviceOrientation(
-  event: OrientationEvent,
-  { now, since, visible, screenAngle, screenType }: OrientationContext,
-  previous: OrientationReading | null,
-): OrientationReading | null {
-  const { type, absolute, isTrusted, alpha, beta, gamma, timeStamp, webkitCompassAccuracy } = event;
-  if (!visible || screenAngle !== 0 || screenType !== 'portrait-primary'
-    || type !== 'deviceorientationabsolute' || absolute !== true || isTrusted !== true) return null;
-  if (!Number.isFinite(timeStamp) || timeStamp <= since || timeStamp > now || now - timeStamp >= ORIENTATION_FRESH_MS
-    || (previous && timeStamp <= previous.timeStamp)) return null;
-  if (alpha === null || !Number.isFinite(alpha) || alpha < 0 || alpha >= 360
-    || beta === null || !Number.isFinite(beta) || Math.abs(beta) > 15
-    || gamma === null || !Number.isFinite(gamma) || Math.abs(gamma) > 15) return null;
-  if (webkitCompassAccuracy !== undefined
-    && (!Number.isFinite(webkitCompassAccuracy) || webkitCompassAccuracy < 0 || webkitCompassAccuracy > 15)) return null;
+/** Follows a new heading without jitter. The result is unwrapped, so a dial never spins the long way past north. */
+export function followHeading(previous: number | null, next: number): number {
+  if (previous === null) return next;
+  const turn = turnBetween(previous, next);
+  // Settle small sensor noise, but keep up with a real turn.
+  return previous + turn * Math.min(1, 0.15 + Math.abs(turn) / 60);
+}
 
-  // For a face-up device in its natural portrait orientation, the projected top edge is -alpha.
-  const heading = normalizeDegrees(-alpha);
-  const confirmed = previous !== null && now - previous.timeStamp < ORIENTATION_FRESH_MS
-    && Math.abs(normalizeDegrees(heading - previous.heading + 180) - 180) <= 25;
-  return { heading, timeStamp, confirmed };
+export const QIBLA_ALIGNED_DEGREES = 4;
+
+/** Alignment is released a little later than it is reached, so it does not flicker at the edge. */
+export function isFacingQibla(turn: number, wasFacing: boolean): boolean {
+  return Math.abs(turn) <= QIBLA_ALIGNED_DEGREES + (wasFacing ? 3 : 0);
+}
+
+export type CompassQuality = 'good' | 'calibrate' | 'interference';
+
+/** Android accuracy is 0 (unreliable) to 3 (high), -1 when unknown. Earth's field is about 25 to 65 microtesla. */
+export function compassQuality(accuracy: number, field: number): CompassQuality {
+  if (field >= 0 && (field < 18 || field > 75)) return 'interference';
+  return accuracy === 0 || accuracy === 1 ? 'calibrate' : 'good';
 }

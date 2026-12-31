@@ -23,6 +23,7 @@ const AzanNative = registerPlugin<{
   replacePlan(options: { items: PrayerAlarm[]; quietStart?: string; quietEnd?: string; coverage?: PrayerAlarmCoverage }): Promise<unknown>;
   readMarks(): Promise<{ ids?: unknown }>;
   clearMarks(options: { ids: string[] }): Promise<void>;
+  testAzan(options: { language: 'en' | 'bn' }): Promise<{ muted?: boolean }>;
 }>('AzanNative');
 
 /** Hands "Prayed on time" answers to the log, and forgets them only after they were saved. */
@@ -73,4 +74,9 @@ export async function replaceNativePrayerAlarms(items: PrayerAlarm[], quietStart
 
 export async function openExactAlarmSettings() {
   if (isNativeAzanSupported()) await LocalNotifications.changeExactNotificationSetting();
+}
+
+/** Plays the Azan now, with the same lock-screen controls as a real one. */
+export async function testNativeAzan(language: 'en' | 'bn') {
+  return AzanNative.testAzan({ language });
 }

@@ -5,7 +5,9 @@ import { ChevronRight } from 'lucide-react'
 import { PRAYER_NAMES, PRAYER_NAME_LABELS } from '@/features/namaz/constants/prayerNames'
 import { usePrayerClock, usePrayerTimes } from '@/features/namaz/hooks/usePrayerTimes'
 import { getCompletedPrayerCount, getPrayerStatusFromLog, useLogsStore } from '@/features/namaz/store/logsStore'
-import { formatPrayerTime12h, getNextPrayer } from '@/features/namaz/utils/prayerSchedule'
+import { usePrefsStore } from '@/features/namaz/store/prefsStore'
+import { prayerOverview } from '@/features/namaz/utils/prayerOverview'
+import { formatPrayerTime12h } from '@/features/namaz/utils/prayerSchedule'
 import { parseLocalDateKey, shiftDateKey } from '@/features/namaz/utils/dateHelpers'
 import { calculateCurrentStreak } from '@/features/namaz/utils/streakCalculator'
 import { useSettingsStore } from '@/features/settings/store/settingsStore'
@@ -20,7 +22,8 @@ export default function NamazPulseCard() {
   const logs = useLogsStore(s => s.logs)
   const { data, days, date, error } = usePrayerTimes()
   const now = usePrayerClock()
-  const next = getNextPrayer(days, now)
+  const preferences = usePrefsStore(s => s.prayerTimePreferences)
+  const { current, next } = prayerOverview(days, data?.timezone, now, preferences)
   const bn = language === 'bn'
   const locale = bn ? 'bn-BD' : 'en-GB'
   const number = (n: number) => n.toLocaleString(locale)
@@ -36,7 +39,8 @@ export default function NamazPulseCard() {
     </div>
     <div className="mt-3 mb-3">
       {next && data ? <>
-        <div className="next-prayer-label">{bn ? 'পরের ওয়াক্ত' : 'Next prayer'}: {PRAYER_NAME_LABELS[next.name][language]}</div>
+        {current && <p className="text-xs mb-1" style={{ color: 'var(--hm-green)' }}>{bn ? 'এখন চলছে' : 'Now'}: <strong>{PRAYER_NAME_LABELS[current.prayer][language]}</strong> · {bn ? `${formatPrayerTime12h(current.endTime, { banglaDigits: true })} পর্যন্ত` : `until ${current.displayEnd}`}</p>}
+        <div className="next-prayer-label">{bn ? 'পরের আজান' : 'Next Azan'}: {PRAYER_NAME_LABELS[next.name][language]}</div>
         <p className="next-prayer-time">{formatPrayerTime12h(next.time, { banglaDigits: bn })} <span className="text-xs">{data.timezone}</span></p>
         <p className="text-xs" style={{ color: 'var(--hm-muted)' }}>{hoursLeft > 0 && `${number(hoursLeft)} ${bn ? 'ঘণ্টা' : 'hr'} `}{number(minutesLeft % 60)} {bn ? 'মিনিট বাকি' : 'min left'}</p>
       </> : <p className="text-sm">{bn ? 'সময়সূচি নেই। নামাজের লোকেশন ও সময় অঞ্চল দেখুন।' : error || 'No upcoming prayer time available.'} <ChevronRight className="inline" size={14} /></p>}

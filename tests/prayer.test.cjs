@@ -111,6 +111,31 @@ test('dashboard keeps the current window and next prayer separate across saved-z
   assert.deepEqual(prayerOverview(days, 'Invalid/Zone', now), { current: null, next: null })
 })
 
+test('the next Azan follows the times the user set, so Asr is never skipped for Maghrib', () => {
+  const zone = 'Asia/Dhaka'
+  const location = { latitude: 23.8103, longitude: 90.4125, timezone: zone, source: 'manual' }
+  const { days, data } = prayerScheduleFor(location, 5, 'shafi', '2026-12-31')
+  const prefs = structuredClone(DEFAULT_PRAYER_TIME_PREFERENCES)
+  const next = at => prayerOverview(days, zone, new Date(at), prefs)
+  const asr = epoch(data.timings.asr.timestamp)
+  assert.equal(next(epoch(data.timings.dhuhr.timestamp)).next.name, 'asr', 'Right after the Dhuhr Azan')
+  assert.equal(next(asr).next.name, 'maghrib', 'The default Asr Azan is at the start of its window')
+
+  prefs.asr = { ...prefs.asr, azanOffsetMinutes: 45 }
+  const waiting = next(asr + 10 * minute)
+  assert.equal(waiting.current.prayer, 'asr')
+  assert.equal(waiting.next.name, 'asr', 'The window is open but the Azan is still to come')
+  assert.equal(epoch(waiting.next.timestamp), asr + 45 * minute)
+  assert.notEqual(waiting.next.time, data.timings.asr.time)
+  assert.equal(next(asr + 45 * minute).next.name, 'maghrib')
+
+  prefs.asr = { ...prefs.asr, azanMode: 'fixed', azanFixedTime: '01:00' }
+  assert.deepEqual(next(asr - minute).next, data.timings.asr, 'An unusable Azan time falls back to the prayer start')
+  const last = next(epoch(data.timings.isha.timestamp))
+  assert.equal(last.next.name, 'fajr')
+  assert.equal(zonedDateKey(new Date(last.next.timestamp), zone), '2027-01-01')
+})
+
 test('Home and Namaz count live marks under the unchanged prayer log key', () => {
   const store = useLogsStore.getState(), date = '2026-12-31'
   const legacy = localStorage.getItem('selfsync-namaz')
@@ -293,6 +318,9 @@ test('global, per-prayer, quiet hours, invalid fixed Azan, changed offsets and p
   assert.ok(!changed.some(a => a.id.includes(':fajr:') || a.id.endsWith(':dhuhr:azan')))
   assert.ok(changed.some(a => a.id.endsWith(':dhuhr:reminder')))
   assert.equal(changed.find(a => a.id.endsWith(':asr:azan')).time, epoch(day.timings.asr.timestamp) + 15 * minute)
+  const asrAzan = changed.find(a => a.id.endsWith(':asr:azan'))
+  assert.equal(asrAzan.timeString, computePrayerTimeConfig(day, 'asr', preferences.asr).azanTime, 'The widget shows when the Azan sounds')
+  assert.equal(changed.find(a => a.id.endsWith(':asr:reminder')).timeString, day.timings.asr.time)
   assert.equal(computePrayerTimeConfig(day, 'dhuhr', preferences.dhuhr).azanTime, '--:--')
   assert.deepEqual(buildPrayerAlerts([], options, now), [])
 })
@@ -349,6 +377,48 @@ test('Quran text is joined by verified surah, edition and verse identity; a vali
   payload[1].ayahs[0].number++
   await assert.rejects(fetchSurahAyahs(b.number), /do not match/)
   assert.equal(JSON.parse(localStorage.getItem(NAMAZ_STORAGE_KEYS.quranCache))[b.number], undefined)
+})
+
+test('one recitation keeps one player across ayahs and into the next surah', async () => {
+  const tracks = [], jobs = []
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const text = n => Array.from({ length: SURAHS[n - 1].verses }, (_, i) => ({ number: i + 1, numberInSurah: i + 1, arabic: 'a', bangla: 'b' }))
+  const reader = new QuranReader(n => { const job = delayed(); jobs.push({ ...job, n }); return job.promise },
+    url => { const audio = { src: url, async play() {}, pause() {}, removeAttribute() {}, load() {} }; tracks.push(audio); return audio })
+  const open = reader.select(SURAHS[0], 6, true); jobs[0].resolve(text(1)); await open
+  const id = reader.snapshot().playbackId
+  const seen = []
+  const unsubscribe = reader.subscribe(() => seen.push(reader.snapshot()))
+  tracks[0].ended = tracks[0].paused = true
+  tracks[0].onpause(); tracks[0].onended(); await settle()
+  assert.equal(reader.snapshot().audioAyah, 7)
+  assert.match(tracks[0].src, /001007\.mp3$/)
+  tracks[0].onended()
+  assert.equal(reader.snapshot().surah.number, 2, 'The next surah follows the last ayah')
+  jobs[1].resolve(text(2)); await settle()
+  assert.match(tracks[0].src, /002001\.mp3$/)
+  assert.ok(seen.every(s => s.playbackId === id && s.playing && s.audioAyah), 'The player never closes or blinks in between')
+  assert.equal(tracks.length, 1, 'One audio element')
+
+  reader.mediaAction({ action: 'next', playbackId: id }); await settle()
+  assert.equal(reader.snapshot().audioAyah, 2)
+  reader.mediaAction({ action: 'nextSurah', playbackId: id })
+  assert.equal(reader.snapshot().surah.number, 3)
+  reader.mediaAction({ action: 'playPause', playing: false, playbackId: id })
+  jobs[2].resolve(text(3)); await settle()
+  assert.equal(reader.snapshot().playing, false, 'Pausing while a surah loads keeps it paused')
+  assert.equal(reader.snapshot().playbackId, id)
+  reader.mediaAction({ action: 'playPause', playing: true, playbackId: id }); await settle()
+  assert.match(tracks[0].src, /003001\.mp3$/); assert.equal(reader.snapshot().playing, true)
+  tracks[0].onerror()
+  assert.equal(reader.snapshot().playbackId, id, 'After a lost connection Play in the notification can retry')
+  await reader.resume(); assert.equal(reader.snapshot().playing, true)
+  unsubscribe(); reader.stop(); assert.equal(reader.snapshot().playbackId, null)
+
+  const last = reader.select(SURAHS[113], 6, true); jobs[3].resolve(text(114)); await last
+  tracks.at(-1).onended(); await settle()
+  assert.equal(reader.snapshot().playbackId, null, 'The recitation ends after An-Nas')
+  reader.close()
 })
 
 test('rapid Quran A -> B offline -> C cannot attach A text, audio, ended handlers or a bookmark position to another header', async () => {

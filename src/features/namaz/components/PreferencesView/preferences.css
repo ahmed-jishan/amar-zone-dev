@@ -264,3 +264,5 @@
   .nprefs .nprefs-switch-input:focus-visible + .nprefs-switch-track, .nprefs .nprefs-choice:has(input:focus-visible) { outline-color: Highlight; }
   .nprefs .nprefs-choice:has(:checked) { border-color: Highlight; }
 }
+
+.nprefs-azan-test { display: grid; justify-items: start; gap: .5rem; padding-block: .25rem .5rem; }

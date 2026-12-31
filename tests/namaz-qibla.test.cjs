@@ -4,7 +4,8 @@ const { createElement } = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
 const { Coordinates, Qibla } = require('adhan')
 const {
-  cardinalIndex, compassPoint, ORIENTATION_FRESH_MS, readDeviceOrientation, savedQiblaBearing,
+  cardinalIndex, compassPoint, compassQuality, followHeading, isFacingQibla, kaabaDistanceKm, normalizeDegrees,
+  orientationMatrix, savedQiblaBearing, screenHeading, turnBetween,
 } = require('@/features/namaz/utils/qiblaDirection')
 const QiblaCompass = require('@/features/namaz/components/QiblaView/QiblaCompass').default
 const prefsStore = require('@/features/namaz/store/prefsStore')
@@ -73,49 +74,59 @@ test('north and all three quarter turns share the same SVG coordinates for label
   assert.equal(cardinalIndex(359.9), 0)
 })
 
-const event = {
-  type: 'deviceorientationabsolute', isTrusted: true, absolute: true,
-  alpha: 0, beta: 0, gamma: 0, timeStamp: 2800,
-}
-const context = { now: 3000, since: 500, visible: true, screenAngle: 0, screenType: 'portrait-primary' }
+const heading = (alpha, beta, gamma, angle) => screenHeading(orientationMatrix(alpha, beta, gamma), angle)
+const near = (actual, expected, tolerance = 0.001) => assert.ok(Math.abs(turnBetween(expected, actual)) < tolerance, `Expected ${actual} to be close to ${expected}`)
 
-test('only a second consistent absolute sample confirms orientation and alpha is counterclockwise', () => {
-  for (const [alpha, expected] of [[0, 0], [270, 90], [180, 180], [90, 270]]) {
-    const first = readDeviceOrientation({ ...event, alpha }, context, null)
-    assert.deepEqual(first, { heading: expected, timeStamp: event.timeStamp, confirmed: false })
-    const second = readDeviceOrientation({ ...event, alpha, timeStamp: 2900 }, context, first)
-    assert.deepEqual(second, { heading: expected, timeStamp: 2900, confirmed: true })
+test('heading is where the user faces, whether the phone lies flat, is tilted or is held upright', () => {
+  for (const [alpha, expected] of [[0, 0], [270, 90], [180, 180], [90, 270], [82.43, 277.57]]) {
+    for (const beta of [0, 20, 40, 44, 46, 60, 90]) near(heading(alpha, beta, 0), expected)
   }
-  const from359 = readDeviceOrientation({ ...event, alpha: 1 }, context, null)
-  assert.equal(readDeviceOrientation({ ...event, alpha: 359, timeStamp: 2900 }, context, from359).confirmed, true)
-  assert.equal(readDeviceOrientation({ ...event, alpha: 55, timeStamp: 2900 }, context, from359).confirmed, false)
+  near(heading(0, 0, 30), 0) // Rolling a flat phone sideways does not turn it.
+  // Turned a quarter left into landscape, the screen's top is the phone's right edge.
+  near(heading(90, 0, 0, 90), 0)
+  near(heading(270, 0, 0, 270), 0)
+  near(heading(180, 0, 0, 180), 0)
 })
 
-test('relative, synthetic, incomplete, implausible and low-quality events do not qualify', () => {
-  const first = readDeviceOrientation({ ...event, timeStamp: 2700 }, context, null)
-  for (const invalid of [
-    { type: 'deviceorientation' }, { absolute: false, webkitCompassHeading: 91 }, { isTrusted: false },
-    { alpha: null }, { alpha: NaN }, { alpha: Infinity }, { alpha: '0' }, { alpha: -1 }, { alpha: 360 },
-    { beta: null }, { beta: 180 }, { beta: 16 }, { gamma: null }, { gamma: -16 }, { gamma: NaN },
-    { webkitCompassAccuracy: -1 }, { webkitCompassAccuracy: 25 }, { webkitCompassAccuracy: NaN },
-  ]) {
-    assert.equal(readDeviceOrientation({ ...event, ...invalid }, context, first), null, JSON.stringify(invalid))
-  }
+test('incomplete or directionless samples never produce a heading', () => {
+  assert.ok(Number.isNaN(screenHeading([])))
+  assert.ok(Number.isNaN(heading(NaN, 0, 0)))
+  // Standing on its side edge with the screen facing the sky line, neither axis lies on the horizon.
+  assert.ok(Number.isNaN(screenHeading([1, 0, 0, 0, 0, 0, 0, 1, 1])))
 })
 
-test('old, out-of-order, hidden or rotated screen samples cannot keep orientation live', () => {
-  const first = readDeviceOrientation(event, context, null)
-  assert.equal(readDeviceOrientation(event, context, first), null)
-  assert.equal(readDeviceOrientation({ ...event, timeStamp: 2700 }, context, first), null)
-  for (const timeStamp of [0, NaN, 500, context.now - ORIENTATION_FRESH_MS, context.now + 1]) {
-    assert.equal(readDeviceOrientation({ ...event, timeStamp }, context, null), null)
+test('turn guidance takes the short way and the dial never spins back across north', () => {
+  assert.equal(turnBetween(350, 10), 20)
+  assert.equal(turnBetween(10, 350), -20)
+  assert.equal(turnBetween(0, 180), 180)
+  assert.equal(turnBetween(725, 10), 5)
+  let shown = followHeading(null, 350)
+  for (let i = 0; i < 60; i++) {
+    const next = followHeading(shown, 10)
+    assert.ok(next >= shown && next <= 370)
+    shown = next
   }
-  for (const invalid of [{ visible: false }, { since: event.timeStamp }, { screenType: 'landscape-primary' },
-    { screenType: undefined }, ...[90, 180, 270, undefined].map(screenAngle => ({ screenAngle }))]) {
-    assert.equal(readDeviceOrientation(event, { ...context, ...invalid }, null), null)
-  }
-  const later = event.timeStamp + ORIENTATION_FRESH_MS
-  assert.equal(readDeviceOrientation({ ...event, timeStamp: later }, { ...context, now: later }, first).confirmed, false)
+  close(normalizeDegrees(shown), 10, 0.1)
+  assert.ok(followHeading(100, 101) - 100 < 0.3, 'Small jitter is damped')
+  assert.ok(followHeading(100, 160) - 100 > 55, 'A real turn is followed at once')
+})
+
+test('alignment does not flicker, and bad magnetic readings are reported', () => {
+  assert.equal(isFacingQibla(5, false), false)
+  assert.equal(isFacingQibla(-4, false), true)
+  assert.equal(isFacingQibla(6, true), true)
+  assert.equal(isFacingQibla(8, true), false)
+  assert.deepEqual([[3, 45], [-1, -1], [1, 45], [0, 45], [3, 120], [3, 5]].map(args => compassQuality(...args)),
+    ['good', 'good', 'calibrate', 'calibrate', 'interference', 'interference'])
+  close(kaabaDistanceKm(dhaka.latitude, dhaka.longitude), 5190, 60)
+})
+
+test('a live dial turns against the phone and keeps the Qibla marker on the Qibla', () => {
+  const html = renderToStaticMarkup(createElement(QiblaCompass, { bearing: 278, heading: 278, facing: true, labels: ['N', 'E', 'S', 'W'] }))
+  assert.match(html, /data-live="true" data-facing="true"/)
+  assert.match(html, /class="qp-dial-rose" style="transform:rotate\(-278deg\)"/)
+  assert.match(html, /qp-dial-pointer/)
+  assert.doesNotMatch(renderToStaticMarkup(createElement(QiblaCompass, { bearing: 278, labels: ['N', 'E', 'S', 'W'] })), /qp-dial-pointer|data-live/)
 })
 
 test('the view offers a text fallback in both locales and never labels a saved GPS fix live', t => {
@@ -126,7 +137,7 @@ test('the view offers a text fallback in both locales and never labels a saved G
 
   assert.match(render('en'), /Set a location to see the Qibla/)
   assert.match(render('en', true), /Waiting for a saved location/)
-  assert.doesNotMatch(render('en'), /qp-dial|Check device orientation/)
+  assert.doesNotMatch(render('en'), /qp-dial|Starting the compass/)
   location = { ...dhaka, source: 'device' }
   const english = render('en')
   assert.match(english, /Calculated bearing to the Kaaba/)
@@ -134,11 +145,12 @@ test('the view offers a text fallback in both locales and never labels a saved G
   assert.match(english, /Clockwise from true north/)
   assert.match(english, /Saved GPS location/)
   assert.match(english, /North-up diagram\. Not a device heading/)
-  assert.match(english, /Sensor is off/)
-  assert.doesNotMatch(english, /Live device orientation|<canvas/)
+  assert.match(english, /Starting the compass/)
+  assert.match(english, /Distance to the Kaaba.*5,\d{3} km/)
+  assert.doesNotMatch(english, /Live compass|You are facing|Turn (left|right)|<canvas/)
   assert.match(render('bn'), /lang="bn".*২৭৮°.*পশ্চিম/)
 
   location = { ...dhaka, latitude: 90 }
   assert.match(render('en'), /No unique bearing from this location/)
-  assert.doesNotMatch(render('en'), /qp-dial|Check device orientation/)
+  assert.doesNotMatch(render('en'), /qp-dial|Starting the compass/)
 })

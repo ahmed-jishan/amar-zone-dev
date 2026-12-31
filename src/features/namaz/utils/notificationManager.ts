@@ -27,14 +27,15 @@ export function buildPrayerAlerts(days: PrayerTimesResponse[], options: PrayerAl
       if (!pref || pref.alertsEnabled === false) continue;
       const entry = day.timings[name];
       const start = Date.parse(entry.timestamp);
-      const azan = options.azanEnabled ? computePrayerTimeConfig(day, name, pref).azanAt : null;
-      const add = (kind: PrayerAlarm['kind'], time: number) => {
+      const config = options.azanEnabled ? computePrayerTimeConfig(day, name, pref) : null;
+      const azan = config?.azanAt ?? null;
+      const add = (kind: PrayerAlarm['kind'], time: number, timeString: string) => {
         if (!(time > now) || (options.quietHoursEnabled && isWithinQuietHours(new Date(time), options.quietHoursStart, options.quietHoursEnd))) return;
-        alarms.push({ id: `prayer:${day.date}:${name}:${kind}`, kind, time, label: PRAYER_NAME_LABELS[name][options.language], timeString: entry.time });
+        alarms.push({ id: `prayer:${day.date}:${name}:${kind}`, kind, time, label: PRAYER_NAME_LABELS[name][options.language], timeString });
       };
-      if (azan !== null) add('azan', azan);
+      if (config && azan !== null) add('azan', azan, config.azanTime);
       if (options.remindersEnabled && Number.isInteger(lead) && lead >= 0 && lead <= 60 && start - lead * 60_000 !== azan) {
-        add('reminder', start - lead * 60_000);
+        add('reminder', start - lead * 60_000, entry.time);
       }
     }
   }

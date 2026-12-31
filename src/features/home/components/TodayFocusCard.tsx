@@ -6,7 +6,8 @@ import { Check, Play } from 'lucide-react'
 import type { Task } from '@/app/(tabs)/tasks/types'
 import { isActive } from '@/app/(tabs)/tasks/utils/taskFilters'
 import { usePrayerClock, usePrayerTimes } from '@/features/namaz/hooks/usePrayerTimes'
-import { getNextPrayer } from '@/features/namaz/utils/prayerSchedule'
+import { usePrefsStore } from '@/features/namaz/store/prefsStore'
+import { getNextAzan } from '@/features/namaz/utils/prayerOverview'
 import { useTaskStore, type TaskState } from '@/lib/store/taskStore'
 import { minutesBeforePrayer, selectTodayTasks } from '../today'
 import { focusFailure, TodayStartButton } from './TodayDayline'
@@ -41,7 +42,8 @@ function TaskRows({ bn, today, minutes, onComplete, onFocusFailure }: DayProps &
 function PrayerFitRows({ bn, today, ...actions }: DayProps & ActionProps) {
   const now = usePrayerClock()
   const { days } = usePrayerTimes()
-  const minutes = minutesBeforePrayer(getNextPrayer(days, now)?.timestamp, now)
+  const preferences = usePrefsStore(s => s.prayerTimePreferences)
+  const minutes = minutesBeforePrayer(getNextAzan(days, preferences, now)?.timestamp, now)
   if (minutes === null) return <p className="today-empty">{bn ? 'ওয়াক্তের সময় জানা নেই।' : 'No prayer time is available.'} <Link className="today-link" href="/namaz/?panel=preferences" prefetch={false}>{bn ? 'নামাজের সেটিংস' : 'Prayer settings'}</Link></p>
   if (!minutes) return <p className="today-empty">{bn ? 'পরের ওয়াক্তের প্রস্তুতির জন্য ১০ মিনিট রাখলে এখন কাজ শুরুর সময় নেই।' : 'No time left for a task after allowing 10 minutes for prayer preparation.'}</p>
   return <><p className="today-empty">{bn ? `ওয়াক্তের আগে ১০ মিনিট বাদ দিলে ${minutes.toLocaleString('bn-BD')} মিনিট থাকে।` : `${minutes} minutes until prayer, after setting aside 10 minutes to prepare.`}</p><TaskRows bn={bn} today={today} minutes={minutes} {...actions} /></>

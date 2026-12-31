@@ -3,11 +3,11 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 type QuranMediaNotificationPlugin = {
-  update(options: { playbackId: string; title: string; subtitle?: string; ayahLine?: string; playing: boolean }): Promise<void>;
+  update(options: { playbackId: string; title: string; subtitle?: string; playing: boolean; language: 'en' | 'bn'; hasPrevious: boolean; hasNext: boolean; hasNextSurah: boolean }): Promise<void>;
   hide(): Promise<void>;
   addListener(
     eventName: 'quranMediaAction',
-    listenerFunc: (event: { playbackId: string; action: 'playPause' | 'stop' | 'next' | 'previous'; playing?: boolean }) => void
+    listenerFunc: (event: { playbackId: string; action: 'playPause' | 'stop' | 'next' | 'previous' | 'nextSurah'; playing?: boolean }) => void
   ): Promise<PluginListenerHandle>;
 };
 

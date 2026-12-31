@@ -15,6 +15,7 @@ public class MainActivity extends BridgeActivity {
             setTheme(R.style.AppTheme_NoActionBar);
         }
         registerPlugin(AzanNativePlugin.class);
+        registerPlugin(CompassPlugin.class);
         registerPlugin(NativeFileSavePlugin.class);
         registerPlugin(QuranMediaNotificationPlugin.class);
         registerPlugin(CaptureInboxPlugin.class);

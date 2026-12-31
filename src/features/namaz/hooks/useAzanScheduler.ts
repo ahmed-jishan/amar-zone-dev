@@ -25,6 +25,12 @@ const checking: PrayerDelivery = { state: 'checking', alarms: [], blockedKinds: 
 export const usePrayerDelivery = create<PrayerDelivery>(() => checking);
 const ANDROID_DAYS = 366;
 const BROWSER_DAYS = 7;
+// Outlives a re-plan: returning to the tab rebuilds the timers and must not cut off a playing Azan.
+let browserAzan: HTMLAudioElement | undefined;
+function stopBrowserAzan() {
+  browserAzan?.pause();
+  browserAzan = undefined;
+}
 
 export function useAzanScheduler() {
   const enabled = useSettingsStore(s => s.notificationsEnabled && s.notificationCategories.prayer);
@@ -59,6 +65,7 @@ export function useAzanScheduler() {
     }).catch(() => undefined);
     return () => {
       live = false;
+      stopBrowserAzan();
       void nativeResume?.remove();
       permission?.removeEventListener('change', resume);
       window.removeEventListener('focus', resume);
@@ -70,7 +77,7 @@ export function useAzanScheduler() {
   useEffect(() => {
     let current = true;
     const timers: number[] = [];
-    let audio: HTMLAudioElement | undefined;
+    if (!enabled || !azanEnabled) stopBrowserAzan();
     const report = (state: DeliveryState, alarms: PrayerAlarm[] = [], blockedKinds: BlockedPrayerChannels = [], coverageThrough?: string) => {
       if (current) usePrayerDelivery.setState({ ...checking, state, alarms, blockedKinds, timezone, coverageThrough });
     };
@@ -113,9 +120,9 @@ export function useAzanScheduler() {
           try { new BrowserNotification(item.label, { tag: item.id, body: azan ? 'Azan time' : `Prayer starts at ${item.timeString}`, silent: azan }); }
           catch { reportBrowserFailure(); }
           if (azan) {
-            audio?.pause();
-            audio = new Audio('/azan1.mp3');
-            void audio.play().catch(reportBrowserFailure);
+            stopBrowserAzan();
+            browserAzan = new Audio('/azan1.mp3');
+            void browserAzan.play().catch(reportBrowserFailure);
           }
         }, Math.max(0, item.time - Date.now())));
       }
@@ -126,7 +133,6 @@ export function useAzanScheduler() {
     return () => {
       current = false;
       timers.forEach(id => window.clearTimeout(id));
-      audio?.pause();
       usePrayerDelivery.setState(checking, true);
     };
   }, [active, android, planDays, days, date, timezone, enabled, azanEnabled, remindersEnabled, reminderMinutesBefore, quietHoursEnabled, quietHoursStart, quietHoursEnd, preferences, language, revision]);

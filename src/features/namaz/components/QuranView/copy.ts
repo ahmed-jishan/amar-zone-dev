@@ -30,7 +30,7 @@ export const quranCopy = {
     recitation: 'Recitation controls', starting: 'Loading audio...', playing: 'Playing', paused: 'Paused', failed: 'Audio unavailable',
     audioError: 'Recitation could not play. Check your connection and try again.',
     retryAudio: 'Retry audio', resumeAudio: 'Resume recitation', pauseAudio: 'Pause recitation', stopAudio: 'Stop recitation',
-    previous: 'Previous ayah', next: 'Next ayah',
+    previous: 'Previous ayah', next: 'Next ayah', nextSurah: 'Next surah',
   },
   bn: {
     title: 'কুরআন', eyebrow: 'কুরআন পাঠাগার', description: 'আয়াত ধরে পড়ুন বা তিলাওয়াত শুনুন।',
@@ -58,7 +58,7 @@ export const quranCopy = {
     recitation: 'তিলাওয়াত নিয়ন্ত্রণ', starting: 'অডিও লোড হচ্ছে...', playing: 'চলছে', paused: 'বিরতিতে', failed: 'অডিও পাওয়া যায়নি',
     audioError: 'তিলাওয়াত চালানো যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
     retryAudio: 'অডিও আবার চালান', resumeAudio: 'তিলাওয়াত চালিয়ে যান', pauseAudio: 'তিলাওয়াতে বিরতি দিন', stopAudio: 'তিলাওয়াত বন্ধ করুন',
-    previous: 'আগের আয়াত', next: 'পরের আয়াত',
+    previous: 'আগের আয়াত', next: 'পরের আয়াত', nextSurah: 'পরের সূরা',
   },
 };
 

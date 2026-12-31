@@ -1,5 +1,6 @@
 package com.selfsync.app;
 
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -11,6 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
+import androidx.annotation.RequiresApi;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 
@@ -18,24 +20,41 @@ public class AzanReceiver extends BroadcastReceiver {
     static final String PRAYED = "com.selfsync.app.AZAN_PRAYED";
     static final String SNOOZE = "com.selfsync.app.AZAN_SNOOZE";
     static final String SNOOZED = "com.selfsync.app.AZAN_SNOOZED";
-    private static String channel(String kind) { return "selfsync_prayer_" + kind; }
+    /** Silent on purpose: AzanPlayerService owns the sound. A channel's sound cannot be changed after creation. */
+    static final String AZAN_CHANNEL = "selfsync_prayer_azan_player";
+    private static final String OLD_AZAN_CHANNEL = "selfsync_prayer_azan";
+    private static String channel(String kind) { return "azan".equals(kind) ? AZAN_CHANNEL : "selfsync_prayer_" + kind; }
 
-    private static Uri sound(Context context, String kind) {
-        return "azan".equals(kind) ? Uri.parse("android.resource://" + context.getPackageName() + "/raw/azan1") : Settings.System.DEFAULT_NOTIFICATION_URI;
+    static int azanImportance(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return NotificationManager.IMPORTANCE_HIGH;
+        NotificationChannel azan = context.getSystemService(NotificationManager.class).getNotificationChannel(AZAN_CHANNEL);
+        return azan == null ? NotificationManager.IMPORTANCE_NONE : azan.getImportance();
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private static NotificationChannel createChannel(NotificationManager manager, String kind) {
+        boolean azan = "azan".equals(kind);
+        int importance = NotificationManager.IMPORTANCE_HIGH;
+        NotificationChannel old = azan ? manager.getNotificationChannel(OLD_AZAN_CHANNEL) : null;
+        // Keep the user's earlier choice to turn off or quiet the Azan.
+        if (old != null) importance = old.getSound() == null ? Math.min(old.getImportance(), NotificationManager.IMPORTANCE_LOW) : old.getImportance();
+        NotificationChannel created = new NotificationChannel(channel(kind), azan ? "Prayer Azan" : "Pre-prayer reminders", importance);
+        if (azan) {
+            created.setSound(null, null);
+            created.enableVibration(true);
+            created.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        } else created.setSound(Settings.System.DEFAULT_NOTIFICATION_URI, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
+        manager.createNotificationChannel(created);
+        if (old != null) manager.deleteNotificationChannel(OLD_AZAN_CHANNEL);
+        return manager.getNotificationChannel(channel(kind));
     }
 
     static boolean channelEnabled(Context context, String kind) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return false;
-        String id = channel(kind);
-        NotificationChannel existing = manager.getNotificationChannel(id);
-        if (existing == null) {
-            NotificationChannel created = new NotificationChannel(id, "azan".equals(kind) ? "Prayer Azan" : "Pre-prayer reminders", NotificationManager.IMPORTANCE_HIGH);
-            created.setSound(sound(context, kind), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
-            manager.createNotificationChannel(created);
-            existing = manager.getNotificationChannel(id);
-        }
+        NotificationChannel existing = manager.getNotificationChannel(channel(kind));
+        if (existing == null) existing = createChannel(manager, kind);
         return existing != null && existing.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
@@ -60,8 +79,7 @@ public class AzanReceiver extends BroadcastReceiver {
         AzanAlarms.RECEIVER.execute(() -> {
             try {
                 boolean bn = intent.getBooleanExtra("azan_bn", false);
-                AzanSchedule.Event event = new AzanSchedule.Event(intent.getStringExtra("azan_id"), intent.getLongExtra("azan_time", 0),
-                        "azan", intent.getStringExtra("azan_label"), intent.getStringExtra("azan_clock"));
+                AzanSchedule.Event event = unpack(intent);
                 if (SNOOZED.equals(action)) {
                     if (AzanAlarms.mayRemindAgain(context)) post(context, event, bn, true);
                     return;
@@ -70,18 +88,27 @@ public class AzanReceiver extends BroadcastReceiver {
                 if (PRAYED.equals(action)) AzanAlarms.mark(context, event.id);
                 else AzanAlarms.remindAgain(context, answer(context, event, bn, SNOOZED));
                 NotificationManagerCompat.from(context).cancel(event.id, 1);
+                AzanPlayerService.dismiss(context, event);
             } catch (Exception error) {
                 Log.w("PrayerAlarms", "Prayer notification response could not be processed", error);
             } finally { pending.finish(); }
         });
     }
 
-    private static PendingIntent answer(Context context, AzanSchedule.Event item, boolean bn, String action) {
+    static Intent pack(Intent intent, AzanSchedule.Event item, boolean bn) {
+        return intent.setData(Uri.fromParts("selfsync-prayer-answer", item.id, null)).putExtra("azan_id", item.id).putExtra("azan_time", item.time)
+                .putExtra("azan_label", item.label).putExtra("azan_clock", item.timeString).putExtra("azan_bn", bn);
+    }
+
+    static AzanSchedule.Event unpack(Intent intent) {
+        return new AzanSchedule.Event(intent.getStringExtra("azan_id"), intent.getLongExtra("azan_time", 0),
+                "azan", intent.getStringExtra("azan_label"), intent.getStringExtra("azan_clock"));
+    }
+
+    static PendingIntent answer(Context context, AzanSchedule.Event item, boolean bn, String action) {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
-        return PendingIntent.getBroadcast(context, 0, new Intent(context, AzanReceiver.class).setAction(action)
-                .setData(Uri.fromParts("selfsync-prayer-answer", item.id, null)).putExtra("azan_id", item.id).putExtra("azan_time", item.time)
-                .putExtra("azan_label", item.label).putExtra("azan_clock", item.timeString).putExtra("azan_bn", bn), flags);
+        return PendingIntent.getBroadcast(context, 0, pack(new Intent(context, AzanReceiver.class).setAction(action), item, bn), flags);
     }
 
     static PendingIntent openApp(Context context) {
@@ -100,9 +127,9 @@ public class AzanReceiver extends BroadcastReceiver {
         String channelKind = again ? "reminder" : item.kind;
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled() || !channelEnabled(context, channelKind)) return;
         boolean azan = "azan".equals(item.kind);
+        if (azan && !again) { AzanPlayerService.announce(context, item, bn); return; }
         String time = AzanSchedule.clock12(item.timeString);
-        boolean call = azan && !again;
-        String title = item.label + (bn ? (call ? " আজান" : " রিমাইন্ডার") : (call ? " Azan" : " reminder"));
+        String title = item.label + (bn ? " রিমাইন্ডার" : " reminder");
         String text = azan ? (bn ? "নামাজের সময় হয়েছে।" : "It is time to pray.")
                 : (bn ? "নামাজ শুরু " : "Prayer starts at ") + time;
         // Android owns the sound and honours the channel, volume, quiet hours and DND.
@@ -110,10 +137,10 @@ public class AzanReceiver extends BroadcastReceiver {
                 .setSmallIcon(R.drawable.ic_stat_selfsync).setContentIntent(openApp(context)).setAutoCancel(true)
                 .setColor(0xff28735b).setWhen(again ? System.currentTimeMillis() : item.time).setShowWhen(true).setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setCategory(call ? NotificationCompat.CATEGORY_ALARM : NotificationCompat.CATEGORY_REMINDER)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setSubText(bn ? "নামাজ" : "Prayer schedule").setContentTitle(title).setContentText(text)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text));
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) note.setSound(sound(context, channelKind));
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) note.setSound(Settings.System.DEFAULT_NOTIFICATION_URI);
         if (azan) note.addAction(0, bn ? "সময়মতো পড়েছি" : "Prayed on time", answer(context, item, bn, PRAYED))
                 .addAction(0, bn ? "১০ মিনিট পরে" : "In 10 minutes", answer(context, item, bn, SNOOZE));
         NotificationManagerCompat.from(context).notify(item.id, 1, note.build());

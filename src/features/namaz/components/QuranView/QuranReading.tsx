@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, Bookmark, Headphones, Loader2, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, Square } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChevronsRight, Headphones, Loader2, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, Square } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useHaptics } from '@/hooks/useHaptics';
 import { SURAHS } from '../../data/surahs';
@@ -135,8 +135,9 @@ export default function QuranReading({ reader, state, language, onBack }: {
     void reader.play(ayah);
   }
 
-  const playLabel = audioError ? copy.retryAudio : audioPending ? copy.starting : playing ? copy.pauseAudio : copy.resumeAudio;
-  const playbackStatus = audioError ? copy.failed : audioPending ? copy.starting : playing ? copy.playing : copy.paused;
+  const starting = audioPending && !playing;
+  const playLabel = audioError ? copy.retryAudio : starting ? copy.starting : playing ? copy.pauseAudio : copy.resumeAudio;
+  const playbackStatus = audioError ? copy.failed : starting ? copy.starting : playing ? copy.playing : copy.paused;
 
   return <div className="qv-reader prayer-stack" lang={language} data-reading-theme={readingTheme} data-calm={readingMode || undefined}>
     <header ref={toolbar} className="prayer-glass qz-reading-toolbar qv-toolbar">
@@ -174,7 +175,7 @@ export default function QuranReading({ reader, state, language, onBack }: {
           const n = ayah.numberInSurah;
           const saved = bookmarks.some(bookmark => bookmark.surah === surah.number && bookmark.ayah === n);
           const isPlaying = playing && audioAyah === n;
-          const isStarting = audioPending && audioAyah === n;
+          const isStarting = starting && audioAyah === n;
           const versePlayLabel = isStarting ? copy.starting : `${isPlaying ? copy.pauseAyah : copy.playAyah} ${number(n)}`;
           return <li key={ayah.number} data-quran-ayah={n} data-audio={audioAyah === n && !audioError || undefined} className="qv-ayah">
             <div className="qv-ayah-head">
@@ -204,21 +205,23 @@ export default function QuranReading({ reader, state, language, onBack }: {
     </>}
 
     {audioAyah !== null && <div ref={transport} className="prayer-glass qv-transport" role="group" aria-label={copy.recitation}>
-      <div className="qv-track" role="status" aria-atomic="true">
+      <div className="qv-track">
         <Headphones size={16} aria-hidden="true" />
-        <div><strong>{copy.ayah} {number(audioAyah)} &middot; {playbackStatus}</strong>
-          <p>{audioError ? copy.audioError : reciterNames[reciter]?.[language]}</p></div>
+        <div><strong>{surah.transliteration} &middot; {copy.position(number(audioAyah), number(surah.verses))}</strong>
+          <p role="status">{audioError ? copy.audioError : `${playbackStatus} · ${reciterNames[reciter]?.[language]}`}</p></div>
       </div>
       <div className="qv-actions qv-transport-actions">
         <button type="button" className="prayer-button prayer-icon-button" aria-label={copy.previous} title={copy.previous}
           disabled={surah.number === 1 && audioAyah === 1} onClick={() => reader.adjacent(-1)}><SkipBack size={17} aria-hidden="true" /></button>
         <button type="button" className={`prayer-button prayer-primary${audioError ? '' : ' prayer-icon-button'}`}
-          disabled={audioPending} aria-label={playLabel} title={playLabel} onClick={() => play(audioAyah)}>
-          {audioPending ? <Loader2 size={17} aria-hidden="true" /> : playing ? <Pause size={17} aria-hidden="true" /> : <Play size={17} aria-hidden="true" />}
+          disabled={starting} aria-label={playLabel} title={playLabel} onClick={() => { haptics.impact(); reader.toggle(); }}>
+          {starting ? <Loader2 size={17} aria-hidden="true" /> : playing ? <Pause size={17} aria-hidden="true" /> : <Play size={17} aria-hidden="true" />}
           {audioError && playLabel}
         </button>
         <button type="button" className="prayer-button prayer-icon-button" aria-label={copy.next} title={copy.next}
           disabled={surah.number === SURAHS.length && audioAyah === surah.verses} onClick={() => reader.adjacent(1)}><SkipForward size={17} aria-hidden="true" /></button>
+        <button type="button" className="prayer-button qv-next-surah" disabled={surah.number === SURAHS.length}
+          onClick={() => { haptics.tap(); reader.nextSurah(); }}>{copy.nextSurah}<ChevronsRight size={17} aria-hidden="true" /></button>
         <button type="button" className="prayer-button prayer-icon-button" aria-label={copy.stopAudio} title={copy.stopAudio}
           onClick={() => { reader.stop(); optionsButton.current?.focus({ preventScroll: true }); }}><Square size={15} aria-hidden="true" /></button>
       </div>

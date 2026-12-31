@@ -92,7 +92,7 @@ export default function DashboardView({ date: today, days, onConfigure, prayerTi
         <div className="sahn-stack">
           {prayerData && <section aria-labelledby="sahn-five-heading" className="sahn-stack">
             <h2 className="sahn-section-title" id="sahn-five-heading">{bn ? 'পাঁচ ওয়াক্তের সময়' : 'The five prayer times'}</h2>
-            <PrayerTimeCard date={today} prayerTimes={prayerData} prayerTimesResponse={prayerTimesResponse} onMarkPrayer={handleMarkPrayer} language={language} />
+            <PrayerTimeCard date={today} prayerTimes={prayerData} prayerTimesResponse={prayerTimesResponse} onMarkPrayer={handleMarkPrayer} language={language} onConfigure={onConfigure} />
           </section>}
           {prayerTimesResponse && <details className="sahn-card sahn-disclosure" onToggle={event => setEditingTimes(event.currentTarget.open)}>
             <summary>{bn ? 'আজান ও জামাতের সময় ঠিক করুন' : 'Adjust Azan and congregational times'}</summary>

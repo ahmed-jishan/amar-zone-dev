@@ -3,6 +3,8 @@ package com.selfsync.app;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.app.NotificationManager;
+import android.media.AudioManager;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
@@ -23,6 +25,17 @@ public class AzanScheduleTest {
         for (String id : new String[] { null, "", "prayer:2026-12-30:fajr:reminder", "prayer:2026-12-30:witr:azan", "x:prayer:2026-12-30:fajr:azan" }) {
             assertTrue(!AzanSchedule.markable(id));
         }
+    }
+
+    @Test public void azanStartsAloudOnlyWhenThePhoneMaySound() {
+        int normal = AudioManager.RINGER_MODE_NORMAL, all = NotificationManager.INTERRUPTION_FILTER_ALL,
+                high = NotificationManager.IMPORTANCE_HIGH, idle = AudioManager.MODE_NORMAL;
+        assertTrue(AzanSound.mayStartAloud(normal, all, high, idle));
+        assertTrue(!AzanSound.mayStartAloud(AudioManager.RINGER_MODE_VIBRATE, all, high, idle));
+        assertTrue(!AzanSound.mayStartAloud(AudioManager.RINGER_MODE_SILENT, all, high, idle));
+        assertTrue(!AzanSound.mayStartAloud(normal, NotificationManager.INTERRUPTION_FILTER_PRIORITY, high, idle));
+        assertTrue(!AzanSound.mayStartAloud(normal, all, NotificationManager.IMPORTANCE_LOW, idle));
+        assertTrue(!AzanSound.mayStartAloud(normal, all, high, AudioManager.MODE_IN_CALL));
     }
 
     @Test public void showsTwelveHourTimes() {

@@ -28,7 +28,7 @@
   overflow-wrap: anywhere;
 }
 
-.qp-root :is(.qp-header, .qp-sensor) {
+.qp-root .qp-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -36,14 +36,13 @@
   gap: .85rem 1rem;
 }
 
-.qp-header > div,
-.qp-sensor-copy {
-  flex: 1 1 15rem;
+.qp-header > div {
+  flex: 1 1 9rem;
   min-width: 0;
 }
 
 .qp-root .qp-header h2 + p,
-.qp-root :is(.qp-sensor, .qp-empty) h3 + p {
+.qp-root .qp-empty h3 + p {
   margin-top: .3rem;
 }
 
@@ -64,7 +63,7 @@
   cursor: wait;
 }
 
-.qp-root :is(.qp-bearing, .qp-sensor, .qp-empty) {
+.qp-root :is(.qp-bearing, .qp-live, .qp-empty) {
   min-width: 0;
   padding: clamp(.875rem, 3vw, 1.5rem);
 }
@@ -121,58 +120,90 @@
   text-align: center;
 }
 
+.qp-live {
+  display: grid;
+  gap: 1rem 2rem;
+  align-items: center;
+  transition: border-color .2s;
+}
+
+.qp-live[data-facing] { border-color: var(--sahn-accent); }
+
+.qp-guide {
+  display: grid;
+  justify-items: center;
+  gap: .5rem;
+  min-width: 0;
+  text-align: center;
+}
+
+.qp-root .qp-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  color: var(--sahn-accent);
+  font-size: .8rem;
+  font-weight: 700;
+}
+
+.qp-live-badge span {
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.qp-root .qp-turn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  color: var(--sahn-ink);
+  font-size: clamp(1.35rem, 5.5vw, 1.9rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.qp-turn svg { flex: none; color: var(--sahn-accent); }
+.qp-live[data-facing] .qp-turn { color: var(--sahn-accent); }
+.qp-heading strong { color: var(--sahn-ink); font-variant-numeric: tabular-nums; }
+
+.qp-root .qp-warning {
+  padding: .5rem .75rem;
+  border: 1px solid var(--sahn-gold);
+  border-radius: .75rem;
+  color: var(--sahn-gold);
+  font-weight: 650;
+}
+
 .qp-dial {
   display: block;
   width: min(100%, 17rem);
   height: auto;
 }
 
-.qp-dial-face {
-  fill: var(--sahn-alt);
-  stroke: var(--sahn-rim);
-}
+/* Sensor samples arrive about every 60 ms; the transition joins them into one movement. */
+.qp-dial-rose,
+.qp-dial-upright,
+.qp-dial-kaaba { transition: transform 90ms linear; }
 
-.qp-dial-rings,
-.qp-dial-axis,
-.qp-dial-tick {
-  fill: none;
-  stroke: var(--sahn-line);
-}
-
-.qp-dial-axis {
-  stroke-dasharray: 2 4;
-}
-
-.qp-dial-major {
-  stroke: var(--sahn-gold);
-  stroke-width: 2;
-}
-
-.qp-dial-label {
-  fill: var(--sahn-ink);
-  font-weight: 650;
-  font-size: 14px;
-}
-
-.qp-dial-ray {
-  stroke: var(--sahn-accent);
-  stroke-width: 2.5;
-}
-
-.qp-dial-tip {
-  fill: var(--sahn-accent);
-}
-
-.qp-root .qp-sensor-status {
-  margin-top: .55rem;
-  color: var(--sahn-ink);
-  font-weight: 650;
-}
+.qp-dial-upright { transform-box: fill-box; transform-origin: center; }
+.qp-dial-face { fill: var(--sahn-alt); stroke: var(--sahn-rim); }
+.qp-dial-glow { fill: none; stroke: transparent; stroke-width: 6; transition: stroke .2s; }
+.qp-dial[data-facing] .qp-dial-glow { stroke: var(--sahn-accent); }
+.qp-dial-ring, .qp-dial-tick { fill: none; stroke: var(--sahn-line); }
+.qp-dial-major { stroke: var(--sahn-gold); stroke-width: 2; }
+.qp-dial-label { fill: var(--sahn-ink); font-weight: 650; font-size: 15px; }
+.qp-dial-upright[data-north] .qp-dial-label { fill: var(--sahn-gold); font-weight: 800; }
+.qp-dial-ray { stroke: var(--sahn-accent); stroke-width: 3; stroke-linecap: round; }
+.qp-dial-hub, .qp-dial-pointer { fill: var(--sahn-accent); }
+.qp-dial-kaaba circle { fill: var(--sahn-paper); stroke: var(--sahn-accent); stroke-width: 2; }
+.qp-dial-kaaba rect { fill: #1b1b1b; stroke: var(--sahn-line); stroke-width: .75; }
+.qp-dial-kaaba path { stroke: #d9b44a; stroke-width: 2.5; }
 
 @media (min-width: 40rem) {
-  .qp-bearing {
-    grid-template-columns: minmax(0, 1fr) minmax(12rem, 17rem);
-  }
+  .qp-live { grid-template-columns: minmax(14rem, 21rem) minmax(0, 1fr); }
+  .qp-dial { width: min(100%, 21rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -180,12 +211,13 @@
     transition: none;
     animation: none;
   }
+  .qp-dial-rose, .qp-dial-upright, .qp-dial-kaaba, .qp-dial-glow, .qp-live { transition: none; }
 }
 
 @media (forced-colors: active) {
   .qp-dial-face { fill: Canvas; stroke: CanvasText; }
   .qp-dial-label { fill: CanvasText; }
   .qp-dial-ray { stroke: CanvasText; }
-  .qp-dial-tip { fill: CanvasText; }
+  .qp-dial-hub, .qp-dial-pointer { fill: CanvasText; }
   .qp-root .sahn-button:focus-visible { outline-color: Highlight; }
 }

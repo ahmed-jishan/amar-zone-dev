@@ -17,6 +17,7 @@ import { triggerHaptic, vibrateBrowser } from '@/lib/native/haptics';
 interface PrayerEntry {
   prayerStart: string;
   adhan: string;
+  azanAt: number | null;
   jamaat: string;
   endTime: string;
   status: PrayerStatus;
@@ -36,6 +37,7 @@ interface Props {
   prayerTimesResponse?: PrayerTimesResponse | null;
   onMarkPrayer: MarkDashboardPrayer;
   language: 'bn' | 'en';
+  onConfigure: () => void;
 }
 
 type LogSelection = ReturnType<typeof bindPrayerLogSelection> & { current: PrayerStatus; opener: HTMLButtonElement };
@@ -190,12 +192,10 @@ const STATUS_DESC_BN: Record<PrayerStatus, string> = {
 };
 
 function RemainingText({
-  isActive,
   label,
   language,
   target,
 }: {
-  isActive: boolean;
   label: string;
   language: 'bn' | 'en';
   target?: Date;
@@ -206,10 +206,7 @@ function RemainingText({
   return (
     <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50/70 px-1.5 py-0.5 text-[12px] font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200">
       <Clock size={10} />
-      {isActive
-        ? (language === 'bn' ? `${label} শেষ:` : `${label} ends:`)
-        : (language === 'bn' ? `${label} শুরু:` : `${label} starts:`)
-      }
+      {label}:
       <span className="font-mono tabular-nums">
         {language === 'bn' ? toBN(formatRemaining(target, now)) : formatRemaining(target, now)}
       </span>
@@ -218,7 +215,7 @@ function RemainingText({
 }
 
 // ─── Main Component ───
-export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse, onMarkPrayer, language }: Props) {
+export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse, onMarkPrayer, language, onConfigure }: Props) {
   const now = usePrayerClock();
   const [activeSheet, setActiveSheet] = useState<LogSelection | null>(null);
   const listId = useId();
@@ -229,6 +226,10 @@ export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse,
   );
   const completedCount = PRAYER_ORDER.filter((key) => ['onTime', 'late', 'jamaat'].includes(prayerTimes[key].status)).length;
   const totalCount = PRAYER_ORDER.length;
+
+  // Until the open window's own Azan has been called, that Azan is next, not the following prayer.
+  const azanPending = PRAYER_ORDER.some((key) => (prayerTimes[key].azanAt ?? 0) > +now
+    && windows.some((item) => item.prayer === LEGACY_TO_CANONICAL[key] && item.isCurrent));
 
   // Progress ring segments
   const progressPct = (completedCount / totalCount) * 100;
@@ -260,8 +261,8 @@ export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse,
         </div>
         <p className="text-[12px] font-medium leading-relaxed text-[var(--sahn-muted)]">
           {language === 'bn'
-            ? 'শুরুর সময় আজান, শেষ সময় পরবর্তী ওয়াক্তের সীমা।'
-            : 'Azan and Jamaat follow your saved settings.'}
+            ? 'আজান ও জামাত আপনার সেটিংস অনুযায়ী। শুরু ও শেষ হলো ওয়াক্তের সীমা।'
+            : 'Azan and Jamaat follow your settings. Starts and Ends mark the prayer window.'}
         </p>
       </div>
 
@@ -272,9 +273,13 @@ export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse,
           const meta = PRAYER_META[key];
           const window = windows.find((item) => item.prayer === LEGACY_TO_CANONICAL[key]);
           const isActive = window?.status === 'active';
-          const isUpcoming = window?.isNext;
-          const target = isActive ? window?.end : window?.start;
+          const isUpcoming = window?.isNext && !azanPending;
           const label = PRAYER_NAME_LABELS[key]?.[language] ?? key;
+          // Within an open window, the Azan the user has set may still be ahead.
+          const azanAhead = entry.azanAt !== null && entry.azanAt > +now ? new Date(entry.azanAt) : null;
+          const target = azanAhead ?? (isActive ? window?.end : window?.start);
+          const targetLabel = azanAhead ? (language === 'bn' ? 'আজানের বাকি' : 'Azan in')
+            : isActive ? (language === 'bn' ? 'শেষ হতে বাকি' : 'Ends in') : (language === 'bn' ? 'শুরু হতে বাকি' : 'Starts in');
           const periodLabel = meta.period[language];
           const statusLabel = STATUS_LABELS[language][entry.status];
           const timesId = `${listId}-${key}-times`;
@@ -325,8 +330,7 @@ export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse,
                   {/* Compact remaining timer */}
                   {(isActive || isUpcoming) && target && (
                     <RemainingText
-                      isActive={Boolean(isActive)}
-                      label={label}
+                      label={targetLabel}
                       language={language}
                       target={target}
                     />
@@ -345,6 +349,7 @@ export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse,
               </span>
               <span id={timesId} className="prayer-times">
                 {([
+                  [language === 'bn' ? 'শুরু' : 'Starts', entry.prayerStart, Sunrise],
                   [language === 'bn' ? 'আজান' : 'Azan', entry.adhan, BellRing],
                   [language === 'bn' ? 'জামাত' : 'Jamaat', entry.jamaat, UsersRound],
                   [language === 'bn' ? 'শেষ' : 'Ends', entry.endTime, Clock],
@@ -357,6 +362,12 @@ export default function PrayerTimeCard({ date, prayerTimes, prayerTimesResponse,
           );
         })}
       </div>
+
+      {prayerTimesResponse && <div className="prayer-asr-school">
+        <p>{language === 'bn' ? 'আসরের হিসাব:' : 'Asr calculated as:'} <strong>{prayerTimesResponse.madhab === 'hanafi'
+          ? (language === 'bn' ? 'হানাফি' : 'Hanafi') : (language === 'bn' ? 'স্ট্যান্ডার্ড (শাফিঈ)' : "Standard (Shafi'i)")}</strong></p>
+        <button type="button" className="sahn-button" onClick={onConfigure}>{language === 'bn' ? 'বদলান' : 'Change'}</button>
+      </div>}
 
       {activeSheet && <PrayerStatusSheet selection={activeSheet} language={language} onClose={() => setActiveSheet(null)} />}
     </div>

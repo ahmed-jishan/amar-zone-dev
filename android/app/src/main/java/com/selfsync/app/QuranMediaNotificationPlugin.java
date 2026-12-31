@@ -12,6 +12,7 @@ import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.core.content.ContextCompat;
@@ -31,7 +32,7 @@ public class QuranMediaNotificationPlugin extends Plugin {
 
     private synchronized void dispatch(String id, String action, boolean desiredPlayback) {
         if (id == null || !id.equals(activeId) || session == null || !hasListeners("quranMediaAction")) return;
-        if (!"playPause".equals(action) && !"stop".equals(action) && !"next".equals(action) && !"previous".equals(action)) return;
+        if (!"playPause".equals(action) && !"stop".equals(action) && !"next".equals(action) && !"previous".equals(action) && !"nextSurah".equals(action)) return;
         JSObject event = new JSObject();
         event.put("playbackId", id);
         event.put("action", action);
@@ -66,6 +67,7 @@ public class QuranMediaNotificationPlugin extends Plugin {
             @Override public void onStop() { dispatch(id, "stop", false); }
             @Override public void onSkipToNext() { dispatch(id, "next", false); }
             @Override public void onSkipToPrevious() { dispatch(id, "previous", false); }
+            @Override public void onCustomAction(String action, Bundle extras) { dispatch(id, action, false); }
         }, new Handler(Looper.getMainLooper()));
         session.setActive(true);
     }
@@ -87,15 +89,21 @@ public class QuranMediaNotificationPlugin extends Plugin {
 
             String title = call.getString("title", "Quran");
             String subtitle = call.getString("subtitle", "");
-            String ayahLine = call.getString("ayahLine", "");
+            boolean bn = "bn".equals(call.getString("language"));
+            boolean hasPrevious = call.getBoolean("hasPrevious", true), hasNext = call.getBoolean("hasNext", true), hasNextSurah = call.getBoolean("hasNextSurah", true);
             boolean playing = call.getBoolean("playing", false);
             prepare(context, id);
             session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle).build());
-            session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE |
-                PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_STOP)
-                .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, playing ? 1f : 0f).build());
+            // Android 13 and later draws the player from this state; earlier versions use the notification's actions.
+            String nextSurah = bn ? "পরের সূরা" : "Next surah", stop = bn ? "বন্ধ করুন" : "Stop";
+            PlaybackState.Builder state = new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE |
+                PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP | (hasNext ? PlaybackState.ACTION_SKIP_TO_NEXT : 0) | (hasPrevious ? PlaybackState.ACTION_SKIP_TO_PREVIOUS : 0))
+                .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, playing ? 1f : 0f);
+            if (hasNextSurah) state.addCustomAction("nextSurah", nextSurah, R.drawable.ic_next_surah);
+            session.setPlaybackState(state.addCustomAction("stop", stop, android.R.drawable.ic_menu_close_clear_cancel).build());
 
+            PendingIntent stopIntent = control(context, id, "stop", false);
             Intent openApp = new Intent(context, MainActivity.class);
             openApp.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -106,19 +114,27 @@ public class QuranMediaNotificationPlugin extends Plugin {
             builder.setSmallIcon(R.drawable.ic_stat_selfsync)
                 .setContentTitle(title)
                 .setContentText(subtitle)
-                .setSubText(ayahLine)
+                .setSubText(bn ? "কুরআন" : "Quran")
+                .setDeleteIntent(stopIntent)
                 .setOngoing(playing)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
-                .addAction(android.R.drawable.ic_media_previous, "Previous", control(context, id, "previous", false))
-                .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pause" : "Play", control(context, id, "playPause", !playing))
-                .addAction(android.R.drawable.ic_media_next, "Next", control(context, id, "next", false))
-                .addAction(android.R.drawable.ic_delete, "Stop", control(context, id, "stop", false))
-                .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2))
                 .setContentIntent(openPending);
+            int shown = 0;
+            if (hasPrevious) { builder.addAction(android.R.drawable.ic_media_previous, bn ? "আগের আয়াত" : "Previous ayah", control(context, id, "previous", false)); shown++; }
+            int first = shown;
+            builder.addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                playing ? (bn ? "থামান" : "Pause") : (bn ? "চালান" : "Play"), control(context, id, "playPause", !playing)); shown++;
+            if (hasNext) { builder.addAction(android.R.drawable.ic_media_next, bn ? "পরের আয়াত" : "Next ayah", control(context, id, "next", false)); shown++; }
+            if (hasNextSurah) { builder.addAction(R.drawable.ic_next_surah, nextSurah, control(context, id, "nextSurah", false)); shown++; }
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, stop, stopIntent); shown++;
+            // Collapsed: Play or Pause, then the two ways forward.
+            int[] compact = new int[Math.min(3, shown - first)];
+            for (int i = 0; i < compact.length; i++) compact[i] = first + i;
+            builder.setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(compact));
 
-            notifications.notify(NOTIFICATION_ID, builder.build());
+            QuranPlaybackService.show(context, NOTIFICATION_ID, builder.build(), playing);
             call.resolve();
         } catch (Exception error) {
             clear();
@@ -139,6 +155,7 @@ public class QuranMediaNotificationPlugin extends Plugin {
             try { getContext().unregisterReceiver(receiver); } catch (IllegalArgumentException ignored) { }
             receiver = null;
         }
+        QuranPlaybackService.end(getContext());
         NotificationManager notifications = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
         if (notifications != null) notifications.cancel(NOTIFICATION_ID);
     }

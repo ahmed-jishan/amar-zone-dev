@@ -231,7 +231,11 @@ dialog.prayer-dialog {
   :is(.prayer-button, .prayer-segment button, .prayer-more-items button):is([aria-pressed='true'], [aria-selected='true'], [aria-current]) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
-.prayer-times { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-space-2); }
+.prayer-asr-school { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem .75rem; padding: .6rem 1rem; border-top: 1px solid var(--sahn-line); color: var(--sahn-muted); font-size: .8rem; }
+.prayer-asr-school strong { color: var(--sahn-ink); }
+.prayer-times { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ui-space-2); }
 .prayer-times > span { min-width: 0; }
 .prayer-times-label { display: flex; align-items: center; gap: .25rem; color: var(--sahn-muted); font-size: .75rem; font-weight: 600; }
 .prayer-times-value { display: block; color: var(--sahn-ink); font-size: var(--ui-text-md); font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { .prayer-times-value { font-size: .8125rem; } }
+@media (max-width: 345px) { .prayer-times { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
